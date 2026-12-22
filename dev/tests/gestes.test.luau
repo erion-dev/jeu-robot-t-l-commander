@@ -39,17 +39,53 @@ local bras = Combat.bras(Equilibre.Pieds, tous, 0, false)
 local cote = Vector3.new(if Equilibre.pied(bras).X < 0 then -1 else 1, 0, 0)
 local avant = Vector3.new(0, 0, -1)
 local function monde(x) return cote * x.X + HAUT * x.Y + avant * x.Z end
-local function tenir(pince, dir, fil, poignee)
-	local dos = dir * fil:Dot(dir) - fil
-	assert(dos.Magnitude > 0.05, "tranchant dans l'axe de l'arme")
-	dos = dos.Unit
-	return CFrame.fromMatrix(pince, dos:Cross(-dir), dos, -dir) * CFrame.new(0, 0, -poignee)
+local function tenir(pince, dir, fil)
+	assert((dir * fil:Dot(dir) - fil).Magnitude > 0.05, "tranchant dans l'axe de l'arme")
+	return Membre.repere(pince, dir, fil) * CFrame.new(0, 0, -Membre.Poignee)
+end
+-- Les deux pinces d'un robot qui en porte un autre, comme `porterADeux`. `lacet` : son regard.
+local function aDeux(place, lacet, absentes)
+	local droite = Combat.direction(lacet, 0):Cross(HAUT)
+	local un, deux = Combat.bras(Equilibre.Pieds, absentes, lacet, false), Combat.bras(Equilibre.Pieds, absentes, lacet, true)
+	local gestes, prises = {}, {}
+	local sens = if place.RightVector:Dot(droite) < 0 then -1 else 1
+	for _, i in if un ~= deux then { un, deux } else { un } do
+		local autre = if un == deux then nil elseif i == un then deux else un
+		local c = if Equilibre.pied(i):Dot(droite) > (if autre then Equilibre.pied(autre):Dot(droite) else 0) then sens else -sens
+		local prise = place * Vector3.new(c * Membre.Epave.Poignee, 0, 0)
+		local hanche = racine * (Arachnide.Pattes[i].Hanche - Vector3.new(0, Arachnide.Racine.Hauteur, 0))
+		gestes[i], prises[i] = { Cible = Membre.cheville(hanche, prise), Part = 1, Bascule = 1.8, Roule = true }, prise
+	end
+	return gestes, prises
+end
+local function ecartPrises(s, prises)
+	local pire = 0
+	for i, prise in prises do pire = math.max(pire, (s.Pattes[i].Pince * Vector3.new(0, -0.8, 0) - prise).Magnitude) end
+	return pire
+end
+-- Dans toutes les directions du regard, au repos et prêt à lancer, les deux pinces touchent vraiment les turbos.
+for _, tenue in { Gestes.repos("Epave"), Gestes.armer("Epave") } do
+	local pire = 0
+	for degres = 0, 345, 15 do
+		local lacet = math.rad(degres)
+		local devant = Combat.direction(lacet, 0)
+		local function vers(x) return devant:Cross(HAUT) * x.X + HAUT * x.Y + devant * x.Z end
+		local place = Membre.repere(racine.Position + vers(tenue.Main), vers(tenue.Dir.Unit), vers(tenue.Fil.Unit))
+		local gestes, prises = aDeux(place, lacet, tous)
+		local s = Demarche.new(Arachnide, Fiche, racine, function() return 0 end):avancer(racine, 1 / 60, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Bras = gestes })
+		pire = math.max(pire, ecartPrises(s, prises))
+	end
+	print(`épave tenue : pinces à {math.round(pire * 100) / 100} stud des turbos au pire`)
+	assert(pire < 0.6, "les pinces ne touchent pas l'épave")
 end
 local GENRES = { "Epee", "Marteau", "Hache", "Patte", "Epave" }
 for _, genre in GENRES do
 	local arme = Armes.Liste[genre]
 	assert(arme.Contact < arme.Duree and arme.Duree < arme.Recharge, genre .. " : le mouvement dure plus que la recharge")
 	local repos = Gestes.repos(genre)
+	local epave = genre == "Epave"
+	local cote = if epave then avant:Cross(HAUT) else cote
+	local function monde(x) return cote * x.X + HAUT * x.Y + avant * x.Z end
 	for rang = 0, 3 do
 		local marche, vise = Demarche.new(Arachnide, Fiche, racine, function() return 0 end), viseur()
 		local coup = if rang > 0 then Gestes.coup(genre, rang) else nil
@@ -70,9 +106,13 @@ for _, genre in GENRES do
 			end
 			assert(dir.Magnitude > 0.1, genre .. " : l'arme se retourne d'un coup")
 			dir = dir.Unit
-			local s = marche:avancer(racine, 1 / 60, { Absentes = tous, Penche = Vector3.zero, Baisse = appui, Bras = { [bras] = { Cible = racine.Position + main, Part = 1, Bascule = 1.8, Roule = true } } })
-			local pince = s.Pattes[bras].Pince * Vector3.new(0, -0.8, 0)
-			local place = tenir(pince, dir, fil, if genre == "Epave" then Membre.Epave.Poignee else Membre.Poignee)
+			local place = if epave then Membre.repere(racine.Position + main, dir, fil) else nil
+			local gestes, prises = { [bras] = { Cible = racine.Position + main, Part = 1, Bascule = 1.8, Roule = true } }, {}
+			if epave then gestes, prises = aDeux(place, 0, tous) end
+			local s = marche:avancer(racine, 1 / 60, { Absentes = tous, Penche = Vector3.zero, Baisse = appui, Bras = gestes })
+			local pince = if epave then place.Position else s.Pattes[bras].Pince * Vector3.new(0, -0.8, 0)
+			place = place or tenir(pince, dir, fil)
+			if epave and n > -20 then assert(ecartPrises(s, prises) < 0.7, `épave, coup {rang}, image {n} : une pince lâche ({ecartPrises(s, prises)})`) end
 			local t = CFrame.new(racine.Position + HAUT * bond) * CFrame.Angles(0, tour * 2 * math.pi, 0) * CFrame.new(-racine.Position)
 			place = t * place
 			local pointe = place * Vector3.new(0, 0, arme.Bout)

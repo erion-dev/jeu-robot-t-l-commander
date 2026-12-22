@@ -747,8 +747,28 @@ local function recevoir(o: MembreService.Objet, modele: Model, touche: RaycastRe
 		cible.Pousser(poussee)
 	end
 	evenements.JetVu:FireAllClients(o.Auteur, modele, touche.Position, poussee, { Zone = zone, Arrachee = arrachee, Bloque = bloque, Lourd = true })
+	if o.Genre == "Epave" then
+		return true -- elle explose (voir eclater)
+	end
 	MembreService.user(o, 2)
 	return o.Coups <= 0
+end
+
+-- Une épave lancée explose : souffle court sur tout ce qui l'entoure, sauf son lanceur et le robot déjà touché de plein fouet.
+local function eclater(o: MembreService.Objet, place: Vector3, touche: Model?)
+	local auteur = if o.Auteur then robots[o.Auteur] else nil
+	if not auteur then
+		return
+	end
+	local souffle = Membre.Epave.Souffle
+	for _, cible in autour(auteur, place, souffle.Rayon) do
+		if cible.Modele ~= touche then
+			local ecart = (cible.Racine.Position - place) * Vector3.new(1, 0, 1)
+			local loin = if ecart.Magnitude > 0.5 then ecart.Unit else Vector3.new(0, 1, 0)
+			local arrachee, bloque, poussee = assener(auteur, cible, "Corps", nil, loin, souffle.Corps, souffle.Choc, loin * Vector3.new(1, 0, 1) * souffle.Poussee)
+			montrer(auteur, cible, "Corps", arrachee, bloque, poussee)
+		end
+	end
 end
 
 -- La grenade saute : tout ce qui est proche est en miettes. Elle épargne celui qui l'a lancée.
@@ -1215,7 +1235,7 @@ function CombatService.demarrer()
 	MembreService.demarrer(function(auteur)
 		local tireur = if auteur then robots[auteur] else nil
 		return if tireur then rayonPour(tireur) else rayonSol
-	end, recevoir)
+	end, recevoir, eclater)
 	RunService.Heartbeat:Connect(avancerProjectiles)
 	RunService.Heartbeat:Connect(avancerLames)
 	RunService.Heartbeat:Connect(function()

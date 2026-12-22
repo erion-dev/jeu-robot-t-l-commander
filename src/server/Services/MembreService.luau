@@ -2,7 +2,7 @@
 -- Pattes arrachées, robots détruits, armes et grenades présents dans l'arène : une petite fiche par objet dans workspace.Membres.
 -- Les écrans les dessinent (MembreController) d'après ses attributs :
 --   Genre (voir Armes), Cote (D, G : pattes), Etat (Main, Vol, Sol), Porteur (nom du robot), Arme (prête à partir), Coups (avant de se briser),
---   Depart, Vitesse, Debut, Lance (en vol), Place (au sol ou collée), Casse (vient de se briser).
+--   Depart, Vitesse, Debut, Lance (en vol), Place (au sol ou collée), Casse (vient de se briser, à `Lieu`).
 --   Épave : Pattes (celles qui lui restent), Robot (nom du robot qu'elle était).
 --   Grenade : Lanceur, Etat Colle, Saute (heure du serveur où elle explose) ; collée à un robot, `Place` est dans le repère de la
 --   racine que donne sa valeur `Cible`.
@@ -36,6 +36,8 @@ export type Objet = {
 -- Ce qu'une patte lancée par `auteur` peut toucher, et la suite d'une touche sur un robot (posés par CombatService).
 type Obstacles = (Model?) -> RaycastParams
 type Touche = (Objet, Model, RaycastResult, Vector3) -> boolean
+-- Une épave lancée vient d'exploser ici, sur ce robot ou sur le décor.
+type Eclate = (Objet, Vector3, Model?) -> ()
 
 local objets: { Objet } = {}
 local dossier: Folder
@@ -47,6 +49,7 @@ local function retirer(o: Objet, casse: boolean)
 	end
 	o.Porteur = nil
 	if casse then
+		o.Fiche:SetAttribute("Lieu", o.Position)
 		o.Fiche:SetAttribute("Casse", true)
 	end
 	task.delay(0.2, o.Fiche.Destroy, o.Fiche) -- le temps que les écrans voient `Casse`
@@ -235,7 +238,7 @@ function MembreService.proche(moi: Vector3, lacet: number): Objet?
 	return choix
 end
 
-local function avancer(o: Objet, obstacles: Obstacles, touche: Touche)
+local function avancer(o: Objet, obstacles: Obstacles, touche: Touche, eclate: Eclate)
 	local position, vitesse = Membre.vol(o.Depart, o.Vitesse, workspace:GetServerTimeNow() - o.Debut)
 	local delta = position - o.Position
 	if delta.Magnitude < 1e-3 then
@@ -255,6 +258,16 @@ local function avancer(o: Objet, obstacles: Obstacles, touche: Touche)
 		coller(o, place, if modele and modele:GetAttribute("Tete") then modele else nil)
 		return
 	end
+	if o.Genre == "Epave" and o.Auteur then
+		-- Lancée, elle explose au premier choc : personne ne pourra la reprendre.
+		if modele then
+			touche(o, modele, resultat, vitesse)
+		end
+		o.Position = place
+		retirer(o, true)
+		eclate(o, place, modele)
+		return
+	end
 	if modele and o.Auteur and touche(o, modele, resultat, vitesse) then
 		return -- brisée
 	end
@@ -267,7 +280,7 @@ local function avancer(o: Objet, obstacles: Obstacles, touche: Touche)
 	end
 end
 
-function MembreService.demarrer(obstacles: Obstacles, touche: Touche)
+function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Eclate)
 	dossier = Instance.new("Folder")
 	dossier.Name = "Membres"
 	dossier.Parent = workspace
@@ -288,7 +301,7 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche)
 	RunService.Heartbeat:Connect(function()
 		for _, o in table.clone(objets) do
 			if o.Etat == "Vol" then
-				avancer(o, obstacles, touche)
+				avancer(o, obstacles, touche, eclate)
 			elseif o.Etat == "Colle" then
 				suivre(o)
 			elseif o.Etat == "Sol" then

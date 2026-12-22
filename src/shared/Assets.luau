@@ -2,14 +2,14 @@
 -- Écrit par tools/envoyer_modele.py : ids des modèles sur Roblox (0 = pas encore envoyé).
 return {
 	Modeles = {
-		Arachnide = 124994051687331,
-		Armes = 127436849541162,
+		Arachnide = 129630245023456,
+		Armes = 88958732087194,
 	},
 	Effets = {
 		Halo = 72677364374085,
 		Eclat = 101239745536765,
 		Trait = 112464762620549,
-		Anneau = 87433930521856,
+		Anneau = 124422249064193,
 		Volute = 133856186270311,
 		Faisceau = 112830103420509,
 		Cratere = 117557064763614,
@@ -21,7 +21,7 @@ return {
 		Bouclier = 99519749762275,
 		Croissant = 123606378326783,
 		Jet = 94414516578832,
-		Souffle = 115962345014486,
+		Souffle = 131554605901982,
 		Cercle = 79150661903637,
 		Brulure = 73816058240599,
 		Reflet = 135634227375921,

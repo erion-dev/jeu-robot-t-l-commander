@@ -323,7 +323,7 @@ local function conseiller(modele: Model, x: Moment)
 		dis("Lancer", if armeVisee then "lâche pour lancer !" else "lâche, puis recommence pour lancer")
 	elseif arme then
 		dis("Frapper", if arme.Special then `frapper · 3e coup : {arme.Special}` else "frapper")
-		dis("Lancer", "lancer")
+		dis("Lancer", if arme.Nom == "Carcasse" then "lancer : elle explose" else "lancer")
 	elseif x.Ecraser then
 		dis("Sauter", "lâche : retombe sur lui !", true)
 	elseif x.AuSol then

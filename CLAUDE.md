@@ -41,9 +41,9 @@
   vient de se passer (patte perdue, coup bloqué...) ; seule la série en affiche.
 - Pinces : `Combat.bras` choisit la patte qui agit ; `Demarche` reçoit les gestes (`Bras`) ; un coup est jugé au
   moment où il touche (`CombatService.porterCoup`, après `Contact`) ; `GesteVu` montre le geste, `CoupVu` la touche. Arracher (maintenir E, X) : l'attribut `Tend` garde la pince ouverte devant ; `Equilibre.saisissable` dit la
-  patte touchée ; la prise dure `DureePrise` et échoue si on lâche ou si la cible s'éloigne. Chaque pince a deux
-  mâchoires (`_Int`, `_Ext`, `Cinematique.machoire`) ; `arachnide.py --couper-pinces` les coupe sans toucher aux textures,
-  puis `envoyer_modele.py Arachnide --forme`. Le tir est volontairement rare.
+  patte touchée ; la prise dure `DureePrise` et échoue si on lâche ou si la cible s'éloigne. Chaque pince a un
+  poignet (`Poignet`, modélisé dans `arachnide.py`) et deux mâchoires qui tournent sur ses charnières (`_Int`, `_Ext`,
+  `Cinematique.machoire`, `Arachnide.Machoire.Charniere` = `CHARNIERE` du script) : rien ne doit flotter. Le tir est volontairement rare.
 - Pattes arrachées : des objets jugés par le serveur (`MembreService`, règles dans `Membre`), une fiche par patte dans
   `workspace.Membres` ; `MembreController` les dessine. Patte en main : appui bref = massue, maintenir puis lâcher = lancer.
   La pince ouverte ramasse celles du sol. Elle finit par se briser.
@@ -59,7 +59,8 @@
 - Pas de réparation. On se remet une patte arrachée, à soi ou à un autre (G, croix bas) : `CombatService.remettre`, celle qu'on tient ou une au sol
   tout près (`Combat.Remise`), à la place vide la plus utile (`Equilibre.placeVide`).
 - Robot détruit : il reste entier. Une à trois pattes tombent, le reste devient un objet `Epave` (pose dans `Epave`, pur) qu'on ramasse, avec
-  lequel on frappe et qu'on lance ; il renverse celui qu'il touche. L'image du robot vivant passe à l'épave par `MembreController.quitter`.
+  lequel on frappe et qu'on lance. Il se porte à deux pinces, par les turbos (`AnimationController.porterADeux`, poses `Epave` de `Gestes`).
+  Lancé, il explose au premier choc (`CombatService.eclater`, `Membre.Epave.Souffle`, `EffetsController.eclater`) : on ne le reprend pas. L'image du robot vivant passe à l'épave par `MembreController.quitter`.
 - Pièces d'un robot à l'écran, vivant ou détruit : `RobotPieces`.
 - Laser sur un robot : `AnimationController.encaisser` (éclat, secousse, point brûlant), `EffetsController.impactRobot`, croix du viseur
   (`ViseeController.marquer`) et recul (`Poussee`).
@@ -75,5 +76,9 @@
 - Effets : un éclat bref, une forme nette, un reste qui s'efface. Feu et fumée : planches de 64 images (`Anime`). `LEGER`
   réduit sur téléphone. Secousse : `VisionController.secouer` (jamais de lacet ni de site). Textures de `tools/effets.py` envoyées par `tools/envoyer_modele.py --effets`. Pas de textures
   de particules de Roblox. Cratère : `EffetsController.atterrir`, visuel seulement (aucun effet sur la marche).
+- Choix de l'utilisateur : effets petits et fins, robot gris et non blanc (le blanc éblouissait). Seuls les anneaux qui montrent la
+  portée d'une attaque ont leur vraie taille (`anneau`, `zone`).
+- Ombres : soleil à 15 h et `ShadowSoftness` dans `default.project.json` ; `OmbreController` ajoute des taches sous le corps et les pieds,
+  car un téléphone ne calcule pas les vraies ombres ; les creux et dessous sont assombris dans la peinture.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

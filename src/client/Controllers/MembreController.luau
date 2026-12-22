@@ -32,12 +32,16 @@ type Vue = {
 	Place: CFrame?,
 	Nee: number,
 	Adieu: Adieu?, -- dernière pose du robot dont c'est l'épave
+	Vole: Vector3?, -- où elle en est de son vol
+	Arret: CFrame?, -- un mur ou le sol l'arrête ici, en attendant le verdict du serveur
 }
 
 local PASSAGE = 0.14 -- secondes pour passer d'un état à l'autre
 local segments = Membre.segments(Fiche)
 local vues: { [Instance]: Vue } = {}
 local contour: Highlight
+local arene = RaycastParams.new()
+arene.FilterType = Enum.RaycastFilterType.Include
 
 -- Dernière pose des robots qui viennent d'être détruits, par nom : leur épave part de là.
 local adieux: { [string]: Adieu } = {}
@@ -70,6 +74,33 @@ local function monterEpave(fiche: Instance, dossier: Instance): { Piece }?
 		end
 	end
 	return pieces
+end
+
+-- Brisé : il disparaît tout de suite, là où le serveur l'a vu. Une épave explose en morceaux.
+local function casser(fiche: Instance)
+	local vue = vues[fiche]
+	if not vue then
+		return
+	end
+	vues[fiche] = nil
+	if contour.Adornee == vue.Dossier then
+		MembreController.designer(nil)
+	end
+	local place = vue.Place
+	if place then
+		local lieu = (fiche:GetAttribute("Lieu") or place.Position) :: Vector3
+		if vue.Genre == "Epave" then
+			local parts = {}
+			for _, piece in vue.Pieces do
+				piece.Part.CFrame += lieu - place.Position
+				table.insert(parts, piece.Part)
+			end
+			EffetsController.eclater(lieu, parts)
+		else
+			EffetsController.briser(lieu)
+		end
+	end
+	vue.Dossier:Destroy()
 end
 
 local function dessiner(fiche: Instance)
@@ -130,7 +161,12 @@ local function dessiner(fiche: Instance)
 		Place = nil,
 		Nee = os.clock(),
 		Adieu = nil,
+		Vole = nil,
+		Arret = nil,
 	}
+	fiche:GetAttributeChangedSignal("Casse"):Connect(function()
+		casser(fiche)
+	end)
 end
 
 function MembreController.genre(fiche: Instance): string
@@ -205,6 +241,20 @@ function MembreController.designer(fiche: Instance?)
 	contour.Adornee = dossier
 end
 
+-- Orientation d'un objet en vol.
+local function tourner(fiche: Instance, vue: Vue, position: Vector3, v: Vector3, vitesse: Vector3, t: number): CFrame
+	if vue.Genre == "Epave" then
+		-- Trop lourde pour vriller : elle culbute.
+		local cap2 = math.atan2(-vitesse.X, -vitesse.Z)
+		return CFrame.new(position) * CFrame.Angles(0, cap2, 0) * CFrame.Angles(if fiche:GetAttribute("Lance") then -t * 5 else -t * 1.8, 0, t * 0.7)
+	end
+	if fiche:GetAttribute("Lance") then
+		return CFrame.lookAlong(position, v) * CFrame.Angles(0, 0, t * 14) -- comme un javelot qui vrille
+	end
+	local cap = math.atan2(-vitesse.X, -vitesse.Z)
+	return CFrame.new(position) * CFrame.Angles(0, cap, 0) * CFrame.Angles(-t * 6, 0, t * 2)
+end
+
 local function placeDe(fiche: Instance, vue: Vue, etat: string, mains: { [string]: CFrame }): CFrame?
 	if etat == "Main" then
 		return mains[(fiche:GetAttribute("Porteur") or "") :: string] or vue.Place
@@ -226,18 +276,22 @@ local function placeDe(fiche: Instance, vue: Vue, etat: string, mains: { [string
 	if not (depart and vitesse) then
 		return vue.Place
 	end
+	if vue.Arret then
+		return vue.Arret
+	end
 	local t = math.max(workspace:GetServerTimeNow() - vue.Debut, 0)
 	local position, v = Membre.vol(depart, vitesse, t)
-	if vue.Genre == "Epave" then
-		-- Trop lourde pour vriller : elle culbute.
-		local cap2 = math.atan2(-vitesse.X, -vitesse.Z)
-		return CFrame.new(position) * CFrame.Angles(0, cap2, 0) * CFrame.Angles(if fiche:GetAttribute("Lance") then -t * 5 else -t * 1.8, 0, t * 0.7)
+	local avant = vue.Vole or depart
+	local mur = if (position - avant).Magnitude > 0.01 then workspace:Spherecast(avant, if vue.Genre == "Epave" then Membre.Epave.Rayon else Membre.Rayon, position - avant, arene) else nil
+	if mur then
+		position = avant + (position - avant).Unit * mur.Distance
 	end
-	if fiche:GetAttribute("Lance") then
-		return CFrame.lookAlong(position, v) * CFrame.Angles(0, 0, t * 14) -- comme un javelot qui vrille
+	vue.Vole = position
+	local place = tourner(fiche, vue, position, v, vitesse, t)
+	if mur then
+		vue.Arret = place
 	end
-	local cap = math.atan2(-vitesse.X, -vitesse.Z)
-	return CFrame.new(position) * CFrame.Angles(0, cap, 0) * CFrame.Angles(-t * 6, 0, t * 2)
+	return place
 end
 
 -- `mains` : place de la patte tenue par chaque robot, par nom. Ajoute à `parts` et `places` ce qu'il faut déplacer.
@@ -260,6 +314,7 @@ function MembreController.avancer(parts: { BasePart }, places: { CFrame }, mains
 				EffetsController.choc(vue.Place.Position)
 			end
 			vue.Etat, vue.Debut, vue.Ancienne, vue.Depuis = etat, debut, vue.Place, maintenant
+			vue.Vole, vue.Arret = nil, nil
 		end
 		local place = placeDe(fiche, vue, etat, mains)
 		-- L'épave prend la suite du robot, là où il s'est arrêté. Tant qu'il est encore debout à l'écran, rien à montrer.
@@ -322,6 +377,7 @@ function MembreController.demarrer()
 	contour.Enabled = false
 	contour.Parent = workspace
 	task.spawn(function()
+		arene.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
 		local dossier = workspace:WaitForChild("Membres")
 		dossier.ChildAdded:Connect(dessiner)
 		dossier.ChildRemoved:Connect(function(fiche)
@@ -331,9 +387,7 @@ function MembreController.demarrer()
 				if contour.Adornee == vue.Dossier then
 					MembreController.designer(nil)
 				end
-				if vue.Place and fiche:GetAttribute("Casse") then
-					EffetsController.briser(vue.Place.Position, vue.Genre)
-				elseif vue.Place and vue.Genre == "Epave" then
+				if vue.Place and vue.Genre == "Epave" then
 					EffetsController.dissiper(vue.Place.Position)
 				end
 				vue.Dossier:Destroy()

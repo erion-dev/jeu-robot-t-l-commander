@@ -1,7 +1,8 @@
 --!strict
 -- Mouvements des bras armés : comment chaque arme se porte, s'arme pour un lancer et frappe. Trois coups par arme, dans
 -- l'ordre de la série. Calcul pur, testé hors de Roblox.
--- Vecteurs vus du robot : X vers le côté du bras, Y en haut, Z droit devant ; `Main` depuis le centre de la racine.
+-- Vecteurs vus du robot : X vers le côté du bras, Y en haut, Z droit devant ; `Main` depuis le centre de la racine. Un robot
+-- détruit se porte à deux pinces (voir COUPS.Epave).
 
 local Armes = require(script.Parent.Armes)
 
@@ -130,27 +131,27 @@ local COUPS: { [string]: { Coup } } = {
 			Appui = 0.6,
 		},
 	},
-	-- Tenue à l'envers, pattes en l'air : `Fil` montre le ciel.
+	-- À deux pinces, pattes en l'air : `Main` est ici le centre de l'épave, X vers la droite du robot, `Fil` le ciel.
 	Epave = {
-		{ -- balancée de tout le corps
+		{ -- balancée de tout le corps, de droite à gauche
 			Cles = {
-				{ T = 0.24, Main = v(5.2, 2.6, 0.6), Dir = v(0.85, 0.3, -0.6), Fil = v(-0.2, 1, 0.1) },
-				{ T = C, Main = v(1.8, 2.4, 6.4), Dir = v(0.2, 0, 1), Fil = v(-0.5, 0.9, 0), Vif = true },
-				{ T = 0.55, Main = v(-2.2, 2.4, 5.4), Dir = v(-0.9, 0.15, 0.45), Fil = v(0.1, 1, -0.3), Suite = true },
+				{ T = 0.24, Main = v(3.8, 1.2, 5.6), Dir = v(0.62, 0, 0.78), Fil = v(-0.2, 1, 0) },
+				{ T = C, Main = v(0.6, 0.8, 8), Dir = v(-0.1, 0, 1), Fil = v(0.35, 1, 0), Vif = true },
+				{ T = 0.55, Main = v(-3.2, 0.6, 6.2), Dir = v(-0.55, 0, 0.83), Fil = v(0.1, 1, 0), Suite = true },
 			},
 		},
-		{
+		{ -- et retour
 			Cles = {
-				{ T = 0.24, Main = v(-2.6, 2.6, 5), Dir = v(-0.95, 0.25, 0.25), Fil = v(0.2, 1, 0) },
-				{ T = C, Main = v(0.6, 2.4, 6.6), Dir = v(0, 0, 1), Fil = v(0.5, 0.9, 0), Vif = true },
-				{ T = 0.55, Main = v(4.8, 2.6, 3.2), Dir = v(0.95, 0.2, 0.2), Fil = v(-0.1, 1, -0.3), Suite = true },
+				{ T = 0.24, Main = v(-3.8, 1.2, 5.6), Dir = v(-0.62, 0, 0.78), Fil = v(0.2, 1, 0) },
+				{ T = C, Main = v(-0.6, 0.8, 8), Dir = v(0.1, 0, 1), Fil = v(-0.35, 1, 0), Vif = true },
+				{ T = 0.55, Main = v(3.2, 0.6, 6.2), Dir = v(0.55, 0, 0.83), Fil = v(-0.1, 1, 0), Suite = true },
 			},
 		},
-		{ -- abattue par-dessus la tête
+		{ -- levée haut, puis abattue
 			Cles = {
-				{ T = 0.26, Main = v(2.4, 5, 2.2), Dir = v(0.15, 1, -0.2), Fil = v(-0.3, -0.1, -1) },
-				{ T = C, Main = v(1, 1.8, 6.6), Dir = v(0, -0.2, 1), Fil = v(0, 1, 0.2), Vif = true },
-				{ T = 0.62, Main = v(1, 1.4, 6.4), Dir = v(0, -0.3, 0.95), Fil = v(0, 1, 0.3), Suite = true },
+				{ T = 0.26, Main = v(0, 4, 5.8), Dir = v(0, 0.75, 0.65), Fil = v(0, 0.65, -0.75) },
+				{ T = C, Main = v(0, -0.2, 8), Dir = v(0, -0.45, 0.9), Fil = v(0, 0.9, 0.45), Vif = true },
+				{ T = 0.62, Main = v(0, -0.4, 7.9), Dir = v(0, -0.5, 0.86), Fil = v(0, 0.86, 0.5), Suite = true },
 			},
 			Bond = 1.8,
 			Appui = 0.8,
@@ -164,14 +165,14 @@ local REPOS: { [string]: Pose } = {
 	Epee = { Main = v(3.4, 1.4, 4.6), Dir = v(0.3, 0.8, 0.5), Fil = v(-0.2, 0, 1) }, -- pointe levée, prête
 	Marteau = { Main = v(3.4, 2.4, 3.4), Dir = v(0.4, 0.75, -0.5), Fil = v(0, 0.3, 1) }, -- sur l'épaule
 	Hache = { Main = v(4, 0.8, 4.2), Dir = v(0.75, 0.2, 0.6), Fil = v(-0.5, -0.4, 0.7) }, -- basse, de côté
-	Epave = { Main = v(4.6, 2, 2.6), Dir = v(0.95, 0.3, 0.1), Fil = v(-0.3, 1, 0) }, -- sur le côté, pattes en l'air
+	Epave = { Main = v(0, 0.5, 7.2), Dir = v(0, 0.12, 1), Fil = v(0, 1, -0.12) }, -- devant lui, à bout de bras
 }
 -- Bras en arrière, avant de lâcher.
 local JAVELOT: Pose = { Main = v(4, 4.8, 1.8), Dir = v(0, 0.25, 1), Fil = BAS }
 local ARMER: { [string]: Pose } = {
 	Marteau = { Main = v(3.6, 4.8, 1.6), Dir = v(0.15, 0.75, -0.6), Fil = BAS },
 	Hache = { Main = v(3.6, 4.8, 1.8), Dir = v(0.1, 0.85, -0.5), Fil = BAS },
-	Epave = { Main = v(4.4, 4.2, 1.2), Dir = v(0.7, 0.7, -0.3), Fil = v(-0.7, 0.6, -0.2) },
+	Epave = { Main = v(0, 3.4, 6), Dir = v(0, 0.55, 0.83), Fil = v(0, 0.83, -0.55) },
 }
 
 function Gestes.repos(genre: string): Pose

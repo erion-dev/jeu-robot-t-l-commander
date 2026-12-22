@@ -8,8 +8,9 @@ import numpy as np
 import canon
 
 TAILLE = 2048
-ORANGE, NOIR = np.array([0.80, 0.19, 0.02]), np.array([0.03, 0.032, 0.038])
-BLANC, ACIER, GRIS = np.array([0.70, 0.71, 0.72]), np.array([0.42, 0.42, 0.43]), np.array([0.085, 0.092, 0.11])
+# Couleurs linéaires. `BLANC` est un gris acier : un vrai blanc éblouissait en plein soleil.
+ORANGE, NOIR = np.array([0.62, 0.135, 0.013]), np.array([0.022, 0.024, 0.029])
+BLANC, ACIER, GRIS = np.array([0.30, 0.32, 0.355]), np.array([0.34, 0.345, 0.36]), np.array([0.055, 0.06, 0.074])
 
 
 def deplier(obs, agrandis=()):
@@ -131,6 +132,10 @@ def peindre(r, noms, disque):
 
     for i, nom in enumerate(noms):
         m = numero == i + 1
+        if m.any() and nom.endswith("Poignet"):  # bouts des charnières peints
+            q = np.abs(p[m])
+            bout = (q[:, 1] > 0.155) & (np.hypot(q[:, 0] - 0.39, p[m][:, 2] + 0.15) < 0.12)
+            orange[m], coque[m] = bout, bout
         if not m.any() or not nom.endswith("Coque"):
             continue
         coque |= m
@@ -187,7 +192,9 @@ def peindre(r, noms, disque):
     for i, nom in enumerate(noms):
         if nom.startswith("Canon"):
             brule = np.where(numero == i + 1, pas(4.25, 4.85, p[..., 1] / canon.ECHELLE_CANON[1] + (tache - 0.5) * 0.5) * 0.85, brule)
-    return finir(r, couleur, metal, rugo, haut, joint, coque, brule)
+    # Ombre peinte : creux et dessous plus foncés, pour garder du volume même sur un téléphone sans ombres.
+    ombre = (0.55 + 0.45 * np.clip(r["ao"][..., 0], 0, 1)) * (1 - 0.38 * pas(0.15, -0.75, r["nor"][..., 2]))
+    return finir(r, couleur * ombre[..., None], metal, rugo, haut, joint, coque, brule)
 
 
 def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0):

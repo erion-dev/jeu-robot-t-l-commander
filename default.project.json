@@ -9,23 +9,27 @@
     "Workspace": { "$properties": { "StreamingEnabled": false } },
     "Lighting": {
       "$properties": {
-        "ClockTime": 17.5,
-        "Brightness": 2,
-        "Ambient": [0.32, 0.34, 0.4],
-        "OutdoorAmbient": [0.42, 0.45, 0.52],
+        "ClockTime": 15,
+        "Brightness": 2.6,
+        "Ambient": [0.17, 0.19, 0.25],
+        "OutdoorAmbient": [0.27, 0.3, 0.38],
         "GlobalShadows": true,
-        "EnvironmentDiffuseScale": 0.6,
+        "EnvironmentDiffuseScale": 0.45,
         "EnvironmentSpecularScale": 0.8,
-        "ExposureCompensation": 0.1,
-        "Technology": "Future"
+        "ExposureCompensation": -0.05,
+        "ShadowSoftness": 0.15,
+        "ColorShift_Top": [0.12, 0.07, 0.02],
+        "Technology": "Future",
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": true
       },
       "Eclat": {
         "$className": "BloomEffect",
-        "$properties": { "Intensity": 0.6, "Size": 30, "Threshold": 1.15 }
+        "$properties": { "Intensity": 0.35, "Size": 14, "Threshold": 1.7 }
       },
       "Teinte": {
         "$className": "ColorCorrectionEffect",
-        "$properties": { "Contrast": 0.1, "Saturation": 0.12 }
+        "$properties": { "Contrast": 0.12, "Saturation": 0.12 }
       },
       "Air": {
         "$className": "Atmosphere",

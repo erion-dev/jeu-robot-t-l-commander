@@ -69,7 +69,7 @@ local function copier(parent: Instance, piece: Instance, segment: string, patte:
 		Place = place,
 		Segment = segment,
 		Patte = patte,
-		Machoire = if segment == "Pince" then math.sign(place.X) else nil,
+		Machoire = if piece.Name:match("_Int$") then -1 elseif piece.Name:match("_Ext$") then 1 else nil,
 	}
 end
 

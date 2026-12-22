@@ -26,7 +26,7 @@ def mat(nom, c, rough=.45, metal=0., emit=0.):
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Arachnide.glb"))
-M = {"Coque": mat("c", (.72, .74, .77)), "Noyau": mat("n", (.035, .038, .05), .4, .6), "Accent": mat("a", (1, .19, .01), .5, 0, 1.6)}
+M = {"Coque": mat("c", (.30, .32, .355)), "Noyau": mat("n", (.035, .038, .05), .4, .6), "Accent": mat("a", (1, .19, .01), .5, 0, 1.6)}
 def texture(jeu):
     base = os.path.join(ROOT, "assets", "textures", f"Arachnide_{jeu}_")
     if not os.path.exists(base + "Couleur.png"): return None

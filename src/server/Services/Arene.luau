@@ -74,7 +74,7 @@ function Arene.construire(): { CFrame }
 			lampe.Face = Enum.NormalId.Front
 			lampe.Range = 60
 			lampe.Angle = 85
-			lampe.Brightness = 3
+			lampe.Brightness = 1.2 -- plus fort, il efface les ombres du soleil
 			lampe.Color = Color3.fromRGB(215, 228, 255)
 			lampe.Parent = phare
 		end

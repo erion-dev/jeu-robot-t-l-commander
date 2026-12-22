@@ -25,7 +25,7 @@ local ROUGE = Color3.fromRGB(255, 60, 40)
 
 local Armes: { [string]: Arme } = {
 	Patte = { Nom = "Patte", Portee = 15, Force = 1.5, Patte = 1, Choc = 0, Recharge = 0.9, Duree = 0.6, Contact = 0.18, Coups = 6, Bout = -3, Couleur = ORANGE },
-	-- Robot détruit, tenu par le bord du corps. Lancé, il renverse celui qu'il touche.
+	-- Robot détruit, tenu à deux pinces. Lancé, il renverse celui qu'il touche et explose : il ne sert qu'une fois.
 	Epave = { Nom = "Carcasse", Portee = 15, Force = 2.2, Patte = 1, Choc = 25, Recharge = 1.4, Duree = 0.95, Contact = 0.33, Coups = 4, Bout = -2, Couleur = ORANGE },
 	Epee = {
 		Nom = "Épée plasma",

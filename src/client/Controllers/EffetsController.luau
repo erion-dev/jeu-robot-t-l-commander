@@ -1,6 +1,8 @@
 --!strict
 -- Effets du combat sur cet écran : lasers, éclairs, boucliers, ondes, cratères, feu, débris et sons. Chaque effet
 -- a trois temps : un éclat très bref, une forme nette, puis un reste qui s'efface. Textures : tools/effets.py.
+-- Tout reste petit et fin (choix de l'utilisateur) : les tailles sont réduites dans `eclat`, `feu`, `volutes`, `anneau`, `colonne`
+-- et `arc`. Seuls les anneaux de `zone` gardent leur taille : ils montrent jusqu'où une attaque touche.
 
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
@@ -12,6 +14,7 @@ local Sons = Assets.Sons
 local Textures = Assets.Effets
 local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
+local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
 
 local EffetsController = {}
 
@@ -87,8 +90,8 @@ end
 local function eclair(parent: BasePart, portee: number, duree: number, couleur: Color3?)
 	local l = Instance.new("PointLight")
 	l.Color = couleur or ORANGE
-	l.Range = portee
-	l.Brightness = 5
+	l.Range = portee * 0.75
+	l.Brightness = 3
 	l.Parent = parent
 	Debris:AddItem(l, duree)
 end
@@ -173,13 +176,14 @@ end
 
 -- Éclat bref : une étoile nette et sa lueur.
 local function eclat(parent: Instance, taille: number, couleur: Color3, duree: number)
-	emetteur(parent, { Texture = "Halo", Couleur = couleur, Taille = { taille * 1.3, taille * 1.6 }, Transparence = { 0.35, 1 }, Vie = { duree * 1.5, duree * 1.5 } }):Emit(1)
+	taille *= 0.52
+	emetteur(parent, { Texture = "Halo", Couleur = couleur, Taille = { taille * 1.2, taille * 1.5 }, Transparence = { 0.5, 1 }, Vie = { duree * 1.5, duree * 1.5 } }):Emit(1)
 	local e = emetteur(parent, { Texture = "Eclat", Couleur = BLANC, Taille = { taille * 0.6, taille * 1.5, taille * 0.3 }, Transparence = { 0, 0, 1 }, Vie = { duree, duree }, Tourne = 0 })
 	e.ZOffset = 0.5
 	e:Emit(1)
-	if taille >= 4 then
+	if taille >= 2.4 then
 		-- Longue lueur horizontale, comme dans un objectif de cinéma.
-		local l = emetteur(parent, { Texture = "Reflet", Couleur = ColorSequence.new(BLANC, couleur), Taille = { taille * 2, math.min(taille * 4.5, 45), taille * 2.5 }, Transparence = { 0, 0.2, 1 }, Vie = { duree * 1.7, duree * 1.7 } })
+		local l = emetteur(parent, { Texture = "Reflet", Couleur = ColorSequence.new(BLANC, couleur), Taille = { taille * 1.6, math.min(taille * 3, 18), taille * 1.6 }, Transparence = { 0.15, 0.4, 1 }, Vie = { duree * 1.7, duree * 1.7 } })
 		l.ZOffset = 0.6
 		l:Emit(1)
 	end
@@ -187,6 +191,7 @@ end
 
 -- Boules de feu animées.
 local function feu(parent: Instance, nombre: number, taille: number, vie: number, vitesse: number)
+	taille *= 0.6
 	emetteur(parent, {
 		Texture = "Feu",
 		Anime = true,
@@ -207,7 +212,7 @@ local function braises(parent: Instance, nombre: number, couleur: Color3)
 	emetteur(parent, {
 		Texture = "Halo",
 		Couleur = ColorSequence.new(BLANC, couleur),
-		Taille = { 0.5, 0.35, 0 },
+		Taille = { 0.26, 0.18, 0 },
 		Transparence = { 0, 0, 0.3 },
 		Vie = { 1, 2.4 },
 		Vitesse = { 6, 20 },
@@ -230,7 +235,7 @@ function EffetsController.arc(de: Vector3, a: Vector3, couleur: Color3?, duree: 
 	b.Attachment0, b.Attachment1 = bouts[1], bouts[2]
 	b.Texture = `rbxassetid://{if hasard:NextNumber() < 0.5 then Textures.Arc else Textures.Arc2}`
 	b.TextureMode = Enum.TextureMode.Stretch
-	local w = large or math.clamp((a - de).Magnitude * 0.45, 0.8, 4)
+	local w = large or math.clamp((a - de).Magnitude * 0.24, 0.4, 1.8)
 	b.Width0, b.Width1 = w, w
 	b.Color = ColorSequence.new((couleur or LASER):Lerp(BLANC, 0.35))
 	b.LightEmission, b.LightInfluence = 1, 0
@@ -243,6 +248,7 @@ end
 
 -- Arcs qui courent autour d'un point pendant un moment.
 local function crepiter(centre: Vector3, rayon: number, duree: number, couleur: Color3)
+	rayon *= 0.75
 	task.spawn(function()
 		local fin = os.clock() + duree
 		while os.clock() < fin do
@@ -257,6 +263,7 @@ end
 
 -- Colonne de lumière qui jaillit du sol puis s'affine.
 local function colonne(position: Vector3, haut: number, large: number, couleur: Color3, duree: number)
+	haut, large = haut * 0.8, large * 0.4
 	local p = support(position, duree + 0.1)
 	local bas, sommet = Instance.new("Attachment"), Instance.new("Attachment")
 	sommet.Position = HAUT * haut
@@ -282,7 +289,7 @@ end
 local TRAITS: Recette = {
 	Texture = "Trait",
 	Couleur = ColorSequence.new(VIF, ORANGE),
-	Taille = { 1.5, 0.9, 0 },
+	Taille = { 0.9, 0.5, 0 },
 	Transparence = { 0, 0, 0.4 },
 	Vie = { 0.18, 0.42 },
 	Vitesse = { 16, 38 },
@@ -305,7 +312,7 @@ local function eclats(position: Vector3, normale: Vector3, nombre: number)
 		p.Transparency = 0
 		p.Material = Enum.Material.Neon
 		p.Color = VIF
-		p.Size = Vector3.new(hasard:NextNumber(0.1, 0.22), hasard:NextNumber(0.2, 0.45), hasard:NextNumber(0.3, 0.8))
+		p.Size = Vector3.new(hasard:NextNumber(0.06, 0.14), hasard:NextNumber(0.12, 0.28), hasard:NextNumber(0.2, 0.55))
 		p.CollisionGroup = "Debris"
 		p.CanCollide = true
 		p.CFrame *= CFrame.Angles(hasard:NextNumber(0, 6), hasard:NextNumber(0, 6), 0)
@@ -319,7 +326,7 @@ end
 -- Petites étincelles d'un robot très abîmé.
 function EffetsController.etincelles(parent: Instance): ParticleEmitter
 	local x = table.clone(TRAITS)
-	x.Taille = { 0.8, 0.5, 0 }
+	x.Taille = { 0.5, 0.3, 0 }
 	x.Debit = 5
 	return emetteur(parent, x)
 end
@@ -330,7 +337,7 @@ function EffetsController.flamme(bus: Attachment): Flamme
 	local pointe = Instance.new("Attachment")
 	pointe.Parent = bus.Parent
 	local traits = {}
-	for n, x in { { 0.6, COEUR, 0 }, { 1.5, LASER, 0.1 } } do
+	for n, x in { { 0.34, COEUR, 0 }, { 0.85, LASER, 0.1 } } do
 		local b = Instance.new("Beam")
 		b.Attachment0, b.Attachment1 = bus, pointe
 		b.Texture = `rbxassetid://{if n == 1 then Textures.Faisceau else Textures.Jet}`
@@ -349,7 +356,7 @@ function EffetsController.flamme(bus: Attachment): Flamme
 	end
 	local lampe = Instance.new("PointLight")
 	lampe.Color = LASER
-	lampe.Range = 13
+	lampe.Range = 9
 	lampe.Brightness = 0
 	lampe.Parent = bus
 	-- Ruban de lumière laissé par un élan.
@@ -374,12 +381,12 @@ end
 function EffetsController.bruler(f: Flamme, allumee: boolean, elan: boolean, dt: number)
 	f.Ruban.Enabled = elan
 	f.Lampe.Brightness = 3 * f.Force
-	;(f.Ruban.Attachment1 :: Attachment).WorldPosition = f.Bus.WorldPosition + HAUT * 1.1
+	;(f.Ruban.Attachment1 :: Attachment).WorldPosition = f.Bus.WorldPosition + HAUT * 0.5
 	f.Force += ((if allumee then 1 else 0) - f.Force) * (1 - math.exp(-14 * dt))
 	local visible = f.Force > 0.04
 	if visible then
 		local cf = f.Bus.WorldCFrame
-		local long = f.Force * ((if elan then 5 else 3.4) + 0.35 * math.sin(os.clock() * 55 + cf.X))
+		local long = f.Force * ((if elan then 4.4 else 2.9) + 0.25 * math.sin(os.clock() * 55 + cf.X))
 		f.Pointe.WorldPosition = cf.Position + cf.UpVector * long
 	end
 	for _, b in f.Traits do
@@ -388,6 +395,7 @@ function EffetsController.bruler(f: Flamme, allumee: boolean, elan: boolean, dt:
 end
 
 local function volutes(sombre: Color3, taille: number): Recette
+	taille *= 0.62
 	return {
 		Texture = "Fumee",
 		Anime = true,
@@ -414,11 +422,12 @@ end
 
 -- Poussière d'un pied qui se pose.
 function EffetsController.poussiere(parent: Instance): ParticleEmitter
-	return emetteur(parent, { Texture = "Volute", Couleur = Color3.fromRGB(150, 152, 158), Taille = { 0.2, 1.1 }, Transparence = { 0.6, 1 }, Vie = { 0.25, 0.4 }, Vitesse = { 1, 2 }, Angle = 60, Lumiere = 0, Tourne = 30 })
+	return emetteur(parent, { Texture = "Volute", Couleur = Color3.fromRGB(150, 152, 158), Taille = { 0.15, 0.8 }, Transparence = { 0.6, 1 }, Vie = { 0.25, 0.4 }, Vitesse = { 1, 2 }, Angle = 60, Lumiere = 0, Tourne = 30 })
 end
 
--- Anneau fin qui s'ouvre à plat contre `normale`.
-local function anneau(position: Vector3, normale: Vector3, taille: number, duree: number, couleur: Color3, texture: string?)
+-- Anneau fin qui s'ouvre à plat contre `normale`. `zone` : sa taille est celle de l'attaque.
+local function anneau(position: Vector3, normale: Vector3, taille: number, duree: number, couleur: Color3, texture: string?, zone: boolean?)
+	taille *= if zone then 1 else 0.62
 	local p = support(position, duree + 0.3)
 	p.CFrame = dresser(position + normale * 0.2, normale)
 	emetteur(p, {
@@ -440,8 +449,8 @@ function EffetsController.griffe(position: Vector3, couleur: Color3?, taille: nu
 	local e = emetteur(p, {
 		Texture = "Croissant",
 		Couleur = ColorSequence.new(BLANC, couleur or LASER),
-		Taille = { 5 * k, 9.5 * k, 10.5 * k },
-		Transparence = { 0, 0.05, 1 },
+		Taille = { 3.4 * k, 6.4 * k, 7 * k },
+		Transparence = { 0.05, 0.15, 1 },
 		Vie = { 0.2, 0.2 },
 	})
 	e.Rotation = NumberRange.new(hasard:NextNumber(-60, 60))
@@ -456,15 +465,15 @@ function EffetsController.ruban(parent: Instance, cf: CFrame, duree: number?, co
 	p.CFrame = cf
 	p.Parent = parent
 	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-	a.Position = if lame then Vector3.zero else Vector3.new(0, 0.7, 0)
-	b.Position = if lame then Vector3.new(0, 0, lame) else Vector3.new(0, -0.7, 0)
+	a.Position = if lame then Vector3.zero else Vector3.new(0, 0.28, 0)
+	b.Position = if lame then Vector3.new(0, 0, lame) else Vector3.new(0, -0.28, 0)
 	a.Parent, b.Parent = p, p
 	local ruban = Instance.new("Trail")
 	ruban.Attachment0, ruban.Attachment1 = a, b
 	ruban.Texture = `rbxassetid://{Textures.Faisceau}`
 	ruban.TextureMode = Enum.TextureMode.Stretch
 	ruban.Color = ColorSequence.new(BLANC, couleur or LASER)
-	ruban.Transparency = NumberSequence.new(if lame then 0.15 else 0, 1)
+	ruban.Transparency = NumberSequence.new(if lame then 0.4 else 0, 1)
 	ruban.WidthScale = NumberSequence.new(1, if lame then 0.55 else 0)
 	ruban.Lifetime = if lame then 0.17 else 0.2
 	ruban.LightEmission, ruban.LightInfluence = 1, 0
@@ -549,7 +558,7 @@ function EffetsController.tourbillon(position: Vector3)
 		e:Emit(1)
 	end
 	eclair(p, 26, 0.3, ROUGE)
-	anneau(position - HAUT * 3, HAUT, 32, 0.45, ORANGE, "Souffle")
+	anneau(position - HAUT * 3, HAUT, Armes.Tourbillon.Rayon * 2, 0.45, ORANGE, "Souffle", true)
 	etincelles(p, 24, ROUGE)
 	secousse(position, 0.4)
 end
@@ -562,7 +571,7 @@ function EffetsController.plasma(position: Vector3, vers: Vector3)
 	p.CFrame = CFrame.lookAlong(position, vers)
 	local large = Armes.Plasma.Largeur
 	local traits = {}
-	for _, x in { { 1, BLANC, 1.1, 0.1 }, { 1.05, COEUR, 2.4, 0.1 }, { 1.12, LASER, 5.5, 0.35 } } do
+	for _, x in { { 1, BLANC, 0.4, 0 }, { 1.03, COEUR, 0.95, 0.1 }, { 1.08, LASER, 2.3, 0.4 } } do
 		local bouts: { Attachment } = {}
 		for _, cote in { -1, 1 } do
 			local a = Instance.new("Attachment")
@@ -669,12 +678,12 @@ local function cratere(position: Vector3, normale: Vector3, rayon: number, sol: 
 		return i
 	end
 	local image = calque(Textures.Cratere, 1, 1)
-	local lave = calque(Textures.Fissures, 0, 5)
+	local lave = calque(Textures.Fissures, 0, 3)
 	TweenService:Create(lave, TweenInfo.new(4.5, Enum.EasingStyle.Sine, Enum.EasingDirection.In), { ImageTransparency = 1, ImageColor3 = Color3.fromRGB(255, 70, 30) }):Play()
 	local lueur = Instance.new("PointLight")
 	lueur.Color = ORANGE
-	lueur.Range = rayon * 2
-	lueur.Brightness = 3
+	lueur.Range = rayon * 1.6
+	lueur.Brightness = 2
 	lueur.Parent = disque
 	TweenService:Create(lueur, TweenInfo.new(3), { Brightness = 0 }):Play()
 
@@ -735,7 +744,7 @@ function EffetsController.atterrir(position: Vector3, normale: Vector3, chute: n
 		emetteur(a, poussiere):Emit(1)
 	end
 	if chute >= Combat.ChuteMin then
-		cratere(position, normale, 3.6 + 2.6 * force, sol)
+		cratere(position, normale, 3 + 2 * force, sol)
 		etincelles(p, 10 + math.floor(16 * force), nil, 60)
 		eclair(p, 14 + 14 * force, 0.1)
 		anneau(position, normale, 12 + 12 * force, 0.4, VIF, "Souffle")
@@ -751,8 +760,8 @@ function EffetsController.onde(position: Vector3)
 	local rayon = Combat.Onde.Rayon
 	eclair(p, 34, 0.14)
 	eclat(p, 10, ORANGE, 0.2)
-	anneau(position, HAUT, rayon * 2.2, 0.45, ORANGE, "Souffle")
-	anneau(position + HAUT * 0.4, HAUT, rayon * 1.5, 0.6, VIF)
+	anneau(position, HAUT, rayon * 2, 0.45, ORANGE, "Souffle", true)
+	anneau(position + HAUT * 0.4, HAUT, rayon * 1.4, 0.6, VIF, nil, true)
 	colonne(position, 26, 7, ORANGE, 0.45)
 	for i = 1, if LEGER then 6 else 10 do
 		local a = i * 2 * math.pi / (if LEGER then 6 else 10)
@@ -789,9 +798,9 @@ function EffetsController.agoniser(corps: BasePart)
 	fumee.Angle = 12
 	fumee.Vie = { 1.4, 2.2 }
 	local traits = table.clone(TRAITS)
-	traits.Taille = { 0.9, 0.5, 0 }
+	traits.Taille = { 0.5, 0.3, 0 }
 	traits.Debit = 3
-	local flammes = { Texture = "Feu", Anime = true, Couleur = BLANC, Taille = { 1.4, 2.4, 1.6 }, Transparence = { 0, 0.1, 0.4 }, Vie = { 0.5, 0.8 }, Vitesse = { 1, 3 }, Lumiere = 0.75, Debit = 5, Tourne = 20 } :: Recette
+	local flammes = { Texture = "Feu", Anime = true, Couleur = BLANC, Taille = { 0.8, 1.4, 0.9 }, Transparence = { 0, 0.1, 0.4 }, Vie = { 0.5, 0.8 }, Vitesse = { 1, 3 }, Lumiere = 0.75, Debit = 5, Tourne = 20 } :: Recette
 	for _, x in { fumee, traits, flammes } do
 		emetteur(corps, x).Enabled = true
 	end
@@ -811,14 +820,48 @@ function EffetsController.ecroulement(position: Vector3)
 end
 
 -- Un objet se brise.
-function EffetsController.briser(position: Vector3, genre: string)
+function EffetsController.briser(position: Vector3)
 	EffetsController.impact(position, true)
-	if genre == "Epave" then
-		local p = support(position, 2.2)
-		feu(p, 4, 9, 0.7, 10)
-		anneau(position, HAUT, 22, 0.4, ORANGE, "Souffle")
-		eclats(position, HAUT, if LEGER then 4 else 10)
-		emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 5)):Emit(4)
+end
+
+-- Une carcasse explose : ses vraies pièces sont projetées, rebondissent et s'effacent.
+function EffetsController.eclater(position: Vector3, parts: { BasePart })
+	local p = support(position, 3)
+	eclair(p, 44, 0.16)
+	eclat(p, 14, ORANGE, 0.2)
+	feu(p, if LEGER then 4 else 7, 11, 0.7, 16)
+	anneau(position, HAUT, Membre.Epave.Souffle.Rayon * 2, 0.42, ORANGE, "Souffle", true)
+	anneau(position, HAUT, 18, 0.55, VIF)
+	etincelles(p, if LEGER then 24 else 52)
+	braises(p, 18, ORANGE)
+	eclats(position, HAUT, if LEGER then 3 else 8)
+	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 6)):Emit(if LEGER then 3 else 6)
+	secousse(position, 1.2)
+	EffetsController.son("Explosion", p)
+	-- Les plus grosses pièces seulement.
+	table.sort(parts, function(a: BasePart, b: BasePart)
+		return a.Size.Magnitude > b.Size.Magnitude
+	end)
+	local effacer = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 1.3)
+	for n, part in parts do
+		if n > (if LEGER then 7 else 16) or part.Transparency >= 1 then
+			continue
+		end
+		for _, enfant in part:GetChildren() do
+			if enfant:IsA("ParticleEmitter") then
+				enfant:Destroy()
+			end
+		end
+		part.Parent = dossier
+		part.CollisionGroup = "Debris"
+		part.CanCollide = true
+		part.Anchored = false
+		local vers = part.Position - position
+		vers = if vers.Magnitude > 0.5 then vers.Unit else hasard:NextUnitVector()
+		part.AssemblyLinearVelocity = (vers + hasard:NextUnitVector() * 0.5) * hasard:NextNumber(16, 32) + HAUT * hasard:NextNumber(12, 28)
+		part.AssemblyAngularVelocity = hasard:NextUnitVector() * hasard:NextNumber(4, 14)
+		TweenService:Create(part, effacer, { Transparency = 1 }):Play()
+		Debris:AddItem(part, 2.1)
 	end
 end
 
@@ -839,13 +882,13 @@ function EffetsController.seisme(position: Vector3, lourd: boolean)
 	end
 	local rayon = if lourd then Armes.Seisme.RayonLourd else Armes.Seisme.Rayon
 	EffetsController.atterrir(sol.Position, sol.Normal, if lourd then 14 else Combat.ChuteMin, sol.Instance :: BasePart)
-	anneau(sol.Position + HAUT * 0.3, HAUT, rayon * 2.2, 0.45, ORANGE, "Souffle")
+	anneau(sol.Position + HAUT * 0.3, HAUT, rayon * 2, 0.45, ORANGE, "Souffle", true)
 	if not lourd then
 		return
 	end
 	local p = support(sol.Position + HAUT, 2.4)
 	eclat(p, 12, ORANGE, 0.22)
-	anneau(sol.Position + HAUT * 0.5, HAUT, rayon * 1.6, 0.6, VIF)
+	anneau(sol.Position + HAUT * 0.5, HAUT, rayon * 1.5, 0.6, VIF, nil, true)
 	colonne(sol.Position, 24, 8, ORANGE, 0.45)
 	-- Des gerbes de feu jaillissent de plus en plus loin.
 	local nombre = if LEGER then 6 else 9
@@ -868,7 +911,7 @@ function EffetsController.balise(parent: Instance, couleur: Color3, debout: bool
 	local pied = support(Vector3.new(0, -100, 0), math.huge)
 	pied.Parent = parent
 	local lampe = Instance.new("PointLight")
-	lampe.Color, lampe.Range, lampe.Brightness = couleur, 16, 2.5
+	lampe.Color, lampe.Range, lampe.Brightness = couleur, 11, 2
 	lampe.Parent = pied
 	if not debout then
 		return { Pied = pied, Rayon = nil, Lampe = lampe, Cercle = nil }
@@ -880,9 +923,9 @@ function EffetsController.balise(parent: Instance, couleur: Color3, debout: bool
 	b.Attachment0, b.Attachment1 = bas, haut
 	b.Texture = `rbxassetid://{Textures.Faisceau}`
 	b.TextureMode = Enum.TextureMode.Stretch
-	b.Width0, b.Width1 = 3.2, 1.6
+	b.Width0, b.Width1 = 1.2, 0.5
 	b.Color = ColorSequence.new(couleur)
-	b.Transparency = NumberSequence.new(0.45, 1)
+	b.Transparency = NumberSequence.new(0.35, 1)
 	b.LightEmission, b.LightInfluence = 1, 0
 	b.FaceCamera = true
 	b.Enabled = false
@@ -890,7 +933,7 @@ function EffetsController.balise(parent: Instance, couleur: Color3, debout: bool
 	local cercle = emetteur(pied, {
 		Texture = "Cercle",
 		Couleur = couleur,
-		Taille = { 3, 9 },
+		Taille = { 2, 5.5 },
 		Transparence = { 0.2, 1 },
 		Vie = { 1.4, 1.4 },
 		Vitesse = { 0.02, 0.02 },
@@ -913,8 +956,8 @@ end
 -- Lumière d'une grenade : `presse` va de 0 (en vol) à 1 (elle saute). Renvoie vrai quand elle est allumée.
 function EffetsController.clignoter(b: Balise, presse: number): boolean
 	local allumee = math.floor(os.clock() * (7 + 9 * presse)) % 2 == 0
-	b.Lampe.Brightness = if allumee then 6 + 8 * presse else 1
-	b.Lampe.Range = 14 + 12 * presse
+	b.Lampe.Brightness = if allumee then 4 + 5 * presse else 1
+	b.Lampe.Range = 10 + 8 * presse
 	return allumee
 end
 
@@ -924,7 +967,7 @@ function EffetsController.animer(lumiere: BasePart, genre: string, couleur: Colo
 	local e = emetteur(lumiere, {
 		Texture = if plasma then "Eclat" else "Halo",
 		Couleur = ColorSequence.new(BLANC, couleur),
-		Taille = if plasma then { 0, 0.55, 0 } else { 0.35, 0.22, 0 },
+		Taille = if plasma then { 0, 0.34, 0 } else { 0.2, 0.13, 0 },
 		Transparence = { 0.1, 0.3, 1 },
 		Vie = { 0.35, 0.8 },
 		Vitesse = { 0.3, 1.4 },
@@ -963,12 +1006,12 @@ end
 function EffetsController.grenade(position: Vector3)
 	local p = support(position + HAUT * 2, 6)
 	eclair(p, 60, 0.45)
-	eclat(p, 46, BLANC, 0.14)
-	eclat(p, 34, ORANGE, 0.45)
+	eclat(p, 34, BLANC, 0.14)
+	eclat(p, 24, ORANGE, 0.4)
 	colonne(position, 110, 24, ORANGE, 1.1)
-	feu(p, if LEGER then 6 else 10, 27, 1.2, 26)
-	for i, taille in { 60, 84, 110 } do
-		task.delay((i - 1) * 0.09, anneau, position + HAUT * (0.5 + i), HAUT, taille, 0.65, if i == 2 then VIF else ORANGE, "Souffle")
+	feu(p, if LEGER then 6 else 12, 24, 1.1, 30)
+	for i, part in { 1, 0.72 } do
+		task.delay((i - 1) * 0.09, anneau, position + HAUT * (0.5 + i), HAUT, Combat.Grenade.Rayon * 2 * part, 0.6, if i == 2 then VIF else ORANGE, "Souffle", true)
 	end
 	etincelles(p, if LEGER then 40 else 110)
 	braises(p, if LEGER then 25 else 70, ORANGE)
@@ -998,7 +1041,7 @@ function EffetsController.grenade(position: Vector3)
 	param.FilterDescendantsInstances = { workspace:FindFirstChild("Arene") :: Instance }
 	local touche = workspace:Raycast(position + HAUT, -HAUT * 16, param)
 	if touche then
-		cratere(touche.Position, touche.Normal, 15, touche.Instance :: BasePart)
+		cratere(touche.Position, touche.Normal, 11, touche.Instance :: BasePart)
 	end
 end
 
@@ -1066,7 +1109,7 @@ function EffetsController.fantome(parts: { BasePart })
 		p.Color = LASER
 		p.CastShadow = false
 		p.LocalTransparencyModifier = 0
-		p.Transparency = 0.55
+		p.Transparency = 0.75
 		p.Parent = dossier
 		TweenService:Create(p, TweenInfo.new(0.32), { Transparency = 1 }):Play()
 		Debris:AddItem(p, 0.35)
@@ -1098,7 +1141,7 @@ function EffetsController.impactLaser(position: Vector3, normale: Vector3?, deco
 		p.CFrame = dresser(position + normale.Unit * 0.1, normale.Unit)
 		anneau(position, normale.Unit, 6.5, 0.28, LASER, "Souffle")
 		if decor then
-			brulure(position, normale.Unit, 2.6)
+			brulure(position, normale.Unit, 1.7)
 		end
 	end
 	eclair(p, 16, 0.08, LASER)
@@ -1191,7 +1234,7 @@ function EffetsController.ecran(parent: Instance): Ecran
 		gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
 		gui.CanvasSize = Vector2.new(512, 512)
 		gui.LightInfluence = 0
-		gui.Brightness = 2.5
+		gui.Brightness = 1.6
 		gui.Enabled = false
 		gui.Parent = p
 		local i = Instance.new("ImageLabel")
@@ -1221,7 +1264,7 @@ function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number)
 		e.Part.Size = Vector3.new(taille, taille, 0.05)
 		e.Part.CFrame = cf
 		for _, i in e.Images do
-			i.ImageTransparency = 1 - force * (0.8 + 0.12 * math.sin(t * 9))
+			i.ImageTransparency = 1 - force * (0.62 + 0.08 * math.sin(t * 9))
 		end
 	end
 end
@@ -1229,18 +1272,18 @@ end
 -- Un cœur blanc et une seule gaine bleue, aux bords doux.
 type Couche = { Largeur: number, Couleur: Color3, Transparence: number, Texture: string, Vitesse: number?, Longueur: number? }
 local COUCHES: { Couche } = {
-	{ Largeur = 0.42, Couleur = COEUR, Transparence = 0, Texture = "Faisceau" },
-	{ Largeur = 1.6, Couleur = LASER, Transparence = 0.15, Texture = "Faisceau" },
+	{ Largeur = 0.2, Couleur = COEUR, Transparence = 0, Texture = "Faisceau" },
+	{ Largeur = 0.78, Couleur = LASER, Transparence = 0.15, Texture = "Faisceau" },
 }
 -- En plus pour le rayon continu : énergie qui défile et deux arcs qui s'enroulent.
 local COUCHES_CONTINU: { Couche } = {
 	COUCHES[1],
 	COUCHES[2],
-	{ Largeur = 2.6, Couleur = LASER, Transparence = 0.2, Texture = "Jet", Vitesse = 6, Longueur = 16 },
-	{ Largeur = 3.2, Couleur = COEUR, Transparence = 0.1, Texture = "Arc", Vitesse = 4, Longueur = 18 },
-	{ Largeur = 3.2, Couleur = LASER, Transparence = 0, Texture = "Arc2", Vitesse = 2.7, Longueur = 25 },
+	{ Largeur = 1.15, Couleur = LASER, Transparence = 0.25, Texture = "Jet", Vitesse = 6, Longueur = 16 },
+	{ Largeur = 1.4, Couleur = COEUR, Transparence = 0.15, Texture = "Arc", Vitesse = 4, Longueur = 18 },
+	{ Largeur = 1.6, Couleur = LASER, Transparence = 0.1, Texture = "Arc2", Vitesse = 2.7, Longueur = 25 },
 }
-local LONGUEUR_TRAIT = 13 -- un tir de rafale est un trait court, pas une corde tendue depuis le canon
+local LONGUEUR_TRAIT = 11 -- un tir de rafale est un trait court, pas une corde tendue depuis le canon
 
 -- `continu` : pleine force dès la bouche ; sinon, le trait s'efface vers l'arrière.
 local function laser(origine: Vector3, duree: number, continu: boolean): Laser
@@ -1250,7 +1293,7 @@ local function laser(origine: Vector3, duree: number, continu: boolean): Laser
 	emetteur(tete, {
 		Texture = "Halo",
 		Couleur = LASER,
-		Taille = { 2.2, 2.2 },
+		Taille = { 1.2, 1.2 },
 		Transparence = { 0.2, 0.2 },
 		Vie = { duree, duree },
 	}).LockedToPart = true
@@ -1331,14 +1374,14 @@ end
 function EffetsController.luire(l: Lueur, force: number)
 	l.Gui.Enabled = force > 0.02
 	if force > 0.02 then
-		l.Gui.Size = UDim2.fromScale(2.2 * force, 2.2 * force)
+		l.Gui.Size = UDim2.fromScale(1.3 * force, 1.3 * force)
 		l.Images[2].Rotation = (os.clock() * 200) % 360
 	end
 end
 
 -- Énergie aspirée vers la bouche pendant la chauffe. `foyer` : boule invisible autour de la bouche.
 function EffetsController.aspirer(foyer: BasePart): ParticleEmitter
-	local e = emetteur(foyer, { Texture = "Trait", Couleur = ColorSequence.new(LASER, BLANC), Taille = { 0.4, 1.1, 0.2 }, Transparence = { 1, 0, 0 }, Vie = { 0.2, 0.28 }, Vitesse = { 8, 9 }, Sens = Enum.ParticleOrientation.VelocityParallel, Debit = 90 })
+	local e = emetteur(foyer, { Texture = "Trait", Couleur = ColorSequence.new(LASER, BLANC), Taille = { 0.22, 0.6, 0.1 }, Transparence = { 1, 0, 0 }, Vie = { 0.2, 0.28 }, Vitesse = { 8, 9 }, Sens = Enum.ParticleOrientation.VelocityParallel, Debit = 90 })
 	e.Shape = Enum.ParticleEmitterShape.Sphere
 	e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
 	e.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
@@ -1348,7 +1391,7 @@ end
 
 -- Cercles qui se referment sur la bouche au début de la chauffe.
 function EffetsController.focaliser(foyer: BasePart, duree: number)
-	for n, taille in { 7, 4.5 } do
+	for n, taille in { 4, 2.5 } do
 		local a = Instance.new("Attachment")
 		a.CFrame = CFrame.Angles(-math.pi / 2, 0, 0) -- le haut de l'attache suit le canon
 		a.Parent = foyer
@@ -1447,7 +1490,7 @@ local function avancerRayons(dt: number, bouche: (Model) -> CFrame?)
 			local touche = if vers.Magnitude > 1 then workspace:Raycast(cf.Position, vers + vers.Unit * 1.5, x.Obstacles) else nil
 			if touche then
 				if touche.Instance:FindFirstAncestor("Arene") then
-					brulure(touche.Position, touche.Normal, 2)
+					brulure(touche.Position, touche.Normal, 1.2)
 				end
 				feu(support(touche.Position, 0.8), 1, 2.6, 0.3, 3)
 				EffetsController.arc(touche.Position, touche.Position + touche.Normal * 1.5 + hasard:NextUnitVector() * 3, LASER, 0.09)

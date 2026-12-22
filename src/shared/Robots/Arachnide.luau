@@ -44,7 +44,7 @@ return {
 	end,
 	-- Pinces un peu plus grandes que dans le modèle. Mâchoires : charnière et angle (radians) ouvertes ou serrées.
 	EchellePince = 1.8,
-	Machoire = { Charniere = Vector2.new(0.16, 0.12), Ouverte = 1.05, Serree = 0.12 },
+	Machoire = { Charniere = Vector2.new(0.39, -0.15), Ouverte = 0.95, Serree = 0.12 },
 	Pattes = pattes,
 	HauteurCorps = 0.05, -- de l'origine du modèle au-dessus du sol
 	PivotTete = PIVOT_TETE,
@@ -61,8 +61,8 @@ return {
 	Visee = { Vitesse = 4, Bas = -1.55, Haut = 1.55, Bras = 2.3 },
 	LongueurCanon = 3.2,
 	Couleurs = {
-		Coque = Color3.fromRGB(222, 224, 228),
-		Noyau = Color3.fromRGB(52, 55, 62),
+		Coque = Color3.fromRGB(148, 153, 161),
+		Noyau = Color3.fromRGB(44, 47, 54),
 		Accent = Color3.fromRGB(255, 122, 24),
 	},
 }

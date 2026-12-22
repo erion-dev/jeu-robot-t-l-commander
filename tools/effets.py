@@ -36,7 +36,7 @@ ecrire("Eclat", (branche(x, y, .98, .05) + branche(y, x, .98, .05) + .6 * branch
 # Trait : étincelle fine, pointue aux deux bouts, plus vive en tête (en haut).
 ecrire("Trait", np.exp(-(x / (.13 * np.clip(1 - np.abs(y) ** 1.6, 1e-3, 1))) ** 2) * pas(1, .55, np.abs(y)) * (.45 + .55 * pas(1, -.6, y)))
 # Anneau : bord extérieur net, lueur vers l'intérieur.
-ecrire("Anneau", pas(.965, .94, r) * (np.exp(-((.94 - r) / .022).clip(0) ** 2) + .35 * np.exp(-(.94 - r).clip(0) / .11)))
+ecrire("Anneau", pas(.965, .94, r) * (np.exp(-((.94 - r) / .013).clip(0) ** 2) + .16 * np.exp(-(.94 - r).clip(0) / .06)))
 # Volute : nuage rond et doux, quelques bosses larges, légèrement ombré en bas.
 rng = np.random.default_rng(4)
 nuage = np.zeros_like(r)
@@ -216,7 +216,7 @@ ecrire("Jet", (np.exp(-(v / .42) ** 2) * (.45 + .8 * L / L.max())) * pas(1, .8, 
 
 # Souffle : onde de choc, bord franc et stries qui partent du centre.
 stries = np.interp((a + np.pi) / (2 * np.pi) * 360, np.arange(361), np.append(s := np.random.default_rng(9).random(360) ** 2, s[0]))
-ecrire("Souffle", pas(.97, .93, r) * (np.exp(-((.93 - r).clip(0) / .035)) + (.25 + .75 * stries) * .7 * np.exp(-(.93 - r).clip(0) / .16)))
+ecrire("Souffle", pas(.97, .93, r) * (np.exp(-((.93 - r).clip(0) / .016)) + (.2 + .8 * stries) * .42 * np.exp(-(.93 - r).clip(0) / .09)))
 
 # Cercle : anneaux techniques, graduations et arcs interrompus.
 def cercle(rayon, e):

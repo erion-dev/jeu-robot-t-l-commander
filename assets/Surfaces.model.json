@@ -5,30 +5,30 @@
       "Name": "Arachnide_Pattes",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://83517200182284",
-        "MetalnessMap": "rbxassetid://95625002487255",
-        "NormalMap": "rbxassetid://72379817456527",
-        "RoughnessMap": "rbxassetid://125990559582828"
+        "ColorMap": "rbxassetid://109655206718918",
+        "MetalnessMap": "rbxassetid://124614281645865",
+        "NormalMap": "rbxassetid://126529571001241",
+        "RoughnessMap": "rbxassetid://82050109182901"
       }
     },
     {
       "Name": "Arachnide_Tronc",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://115946730491250",
-        "MetalnessMap": "rbxassetid://124046088384228",
-        "NormalMap": "rbxassetid://90737831494456",
-        "RoughnessMap": "rbxassetid://88283250365808"
+        "ColorMap": "rbxassetid://101094067678323",
+        "MetalnessMap": "rbxassetid://103214762982993",
+        "NormalMap": "rbxassetid://86359133330252",
+        "RoughnessMap": "rbxassetid://102397759294628"
       }
     },
     {
       "Name": "Armes_Tout",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://136460785267395",
-        "MetalnessMap": "rbxassetid://80921520276066",
-        "NormalMap": "rbxassetid://138435592420753",
-        "RoughnessMap": "rbxassetid://78072608256868"
+        "ColorMap": "rbxassetid://77531012134166",
+        "MetalnessMap": "rbxassetid://96484905141731",
+        "NormalMap": "rbxassetid://77575221426310",
+        "RoughnessMap": "rbxassetid://137168555004523"
       }
     }
   ]

@@ -183,6 +183,27 @@ def patte(src):
     return {k: ((v - centre) @ rep.T, f) for k, (v, f) in p.items()}
 
 
+# Charnière des mâchoires dans le repère de la pince, avant ECHELLE_PINCE (Arachnide.EchellePince). La même valeur est dans
+# Arachnide.Machoire.Charniere.
+ECHELLE_PINCE, CHARNIERE = 1.8, (0.39, -0.15)
+
+
+def poignet():
+    """Relie la patte aux deux mâchoires : rotule sur la cheville, barre et axes des charnières. Cotes en studs du jeu."""
+    rotule = canon.tour([(0.43 * math.sin(a), max(0.43 * math.cos(a), 0.05)) for a in np.linspace(-1.5, 1.5, 9)], 18)
+    bague = canon.tour([(-0.31, 0.27), (-0.31, 0.34), (0.31, 0.34), (0.31, 0.27)], 18)
+    demi = [(0.0, 0.14), (0.5, 0.05), (0.86, -0.1), (0.94, -0.27), (0.84, -0.46), (0.52, -0.44), (0.24, -0.5), (0.0, -0.5)]
+    contour = demi + [(-x, z) for x, z in demi[-2:0:-1]]
+    v, f = canon.caisse(contour, 0.4, chanfrein=0.06)
+    barre = np.stack([v[:, 1], -v[:, 0], v[:, 2]], -1), f
+    morceaux = [rotule, bague, barre]
+    for cote in (-1, 1):
+        axe = canon.tour([(-0.33, 0.13), (-0.29, 0.19), (0.29, 0.19), (0.33, 0.13)], 14)
+        morceaux.append(canon.deplacer(axe, (cote * CHARNIERE[0] * ECHELLE_PINCE, 0, CHARNIERE[1] * ECHELLE_PINCE)))
+    v, f = canon.fusion(morceaux)
+    return v / ECHELLE_PINCE, f
+
+
 def construire():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=SOURCE)
@@ -208,6 +229,7 @@ def construire():
         ("Tibia_Genou", "Tibia", place(["genou"], genou), 260, 4.0),
         ("Tibia_Lumiere", "Tibia", place(["disque"], genou), 220, 4.0),
         ("Pince", "Pince", place(["pince"], CHEVILLE), 300, 4.0),
+        ("Poignet", "Pince", poignet(), 420, 0.5),
     ):
         droite = objet(f"D_{nom}", morceau, tris, dissoudre=dissoudre)
         pieces.append((droite.name, f"{segment}D", droite))
@@ -315,7 +337,8 @@ def tete_ronde(morceau):
 
 
 def machoires(pieces):
-    """Coupe chaque pince en deux mâchoires (Int : côté corps, Ext : dehors) que le jeu ouvre et ferme."""
+    """Coupe chaque pince en deux mâchoires (Int : côté corps, Ext : dehors) que le jeu ouvre et ferme. Ext est le miroir
+    exact de Int : dans le modèle d'origine, les deux n'étaient pas à la même hauteur."""
     sortie = []
     for nom, segment, ob in pieces:
         if not nom.endswith("_Pince"):
@@ -327,9 +350,12 @@ def machoires(pieces):
             bpy.context.collection.objects.link(copie)
             bm = bmesh.new()
             bm.from_mesh(copie.data)
-            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().x * signe < 0], context="FACES")
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().x > 0], context="FACES")
             bm.to_mesh(copie.data)
             bm.free()
+            if signe > 0:
+                copie.data.transform(Matrix.Scale(-1, 4, (1, 0, 0)))
+                copie.data.flip_normals()
             sortie.append((copie.name, segment, copie))
         bpy.data.objects.remove(ob)
     return sortie
@@ -375,22 +401,6 @@ def exporter(pieces, articulations):
     bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
 
 
-def couper_pinces():
-    """Coupe les pinces du GLB déjà fait, sans toucher à la forme ni au dépliage des autres pièces."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=GLB)
-    pinces = [(o.name, o) for o in bpy.data.objects if o.name.endswith("_Pince")]
-    for nom, ob in pinces:
-        lieu = ob.location.copy()
-        for suffixe, _, moitie in machoires([(nom, "", ob)]):
-            c = Vector(milieu(np.array([x.co[:] for x in moitie.data.vertices])))
-            moitie.data.transform(Matrix.Translation(-c))
-            moitie.location = lieu + c
-    bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
-
-
-if __name__ == "__main__" and "--couper-pinces" in sys.argv:
-    couper_pinces()
-elif __name__ == "__main__":
+if __name__ == "__main__":
     pieces, articulations = texturer(*construire(), peindre="--sans-peinture" not in sys.argv)
     exporter(machoires(pieces), articulations)
