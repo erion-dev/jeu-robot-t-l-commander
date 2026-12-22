@@ -115,7 +115,7 @@ for n = 1, 630 do
 			pattes[i] = { Cote = Arachnide.Pattes[i].Cote, Cuisse = c(p.Cuisse), Tibia = c(p.Tibia), Pince = c(p.Pince) }
 		end
 		table.insert(images, { Corps = c(s.Corps), Tete = c(s.Tete), Tourelle = c(v.Tourelle), Canon = c(v.Canon),
-			Oeil = { v.Oeil.X, v.Oeil.Y, v.Oeil.Z, cap, site }, Pattes = pattes, Racine = c(CFrame.new(position)) })
+			Pattes = pattes, Racine = c(CFrame.new(position)) })
 	end
 end
 print(`pas : {pas} ; appuis minimum : {minAppui} ; pattes tendues au maximum : {math.round(1000 * ratees / total) / 10} % ; écart max du pied : {math.round(ecartMax * 100) / 100} ; pieds trop proches : {croise}`)

@@ -1,9 +1,10 @@
 --!strict
--- Turbos : saut, vol de quelques secondes tant qu'on maintient, chute, et élan brusque (dash).
+-- Turbos : saut, double saut, vol de quelques secondes tant qu'on maintient, chute, et élan brusque (dash).
 -- Même calcul pour les joueurs et l'IA. Calcul pur, testé hors de Roblox.
 
 export type Etat = {
 	Air: boolean,
+	Double: boolean, -- double saut déjà utilisé pendant ce vol
 	VY: number, -- vitesse verticale en l'air
 	Carburant: number, -- 0 vide, 1 plein
 	Depuis: number, -- secondes depuis le décollage
@@ -28,13 +29,15 @@ local Turbo = {
 }
 
 function Turbo.nouveau(): Etat
-	return { Air = false, VY = 0, Carburant = 1, Depuis = 0, Pousse = false, Coince = 0, Dash = 0, Repos = 0, Vers = Vector3.zero }
+	return { Air = false, Double = false, VY = 0, Carburant = 1, Depuis = 0, Pousse = false, Coince = 0, Dash = 0, Repos = 0, Vers = Vector3.zero }
 end
 
+-- Au sol : saut. En l'air : un second, une seule fois avant de retoucher le sol.
 function Turbo.sauter(t: Etat): boolean
-	if t.Air then
+	if t.Air and t.Double then
 		return false
 	end
+	t.Double = t.Air
 	t.Air, t.VY, t.Depuis, t.Coince = true, Turbo.Saut, 0, 0
 	return true
 end
@@ -76,7 +79,7 @@ function Turbo.avancer(t: Etat, dt: number, tenu: boolean, hauteur: number, reel
 		t.VY = math.max(t.VY - Turbo.Pesanteur * dt, -Turbo.ChuteMax)
 	end
 	if t.VY <= 0 and hauteur <= 0.4 - t.VY * dt then
-		t.Air, t.VY, t.Pousse, t.Coince = false, 0, false, 0
+		t.Air, t.Double, t.VY, t.Pousse, t.Coince = false, false, 0, false, 0
 		return nil, false
 	end
 	t.Coince = if t.VY < -10 and reelle > -2 then t.Coince + dt else 0

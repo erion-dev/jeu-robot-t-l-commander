@@ -122,16 +122,21 @@ do
 		assert(not a or (n.Tir < a.Tir and n.Coup < a.Coup and n.Prise < a.Prise and n.Garde > a.Garde and n.Erreur < a.Erreur and n.Force > a.Force), `{n.Nom} pas plus dur`)
 	end
 end
--- Turbos : saut simple, vol limité, plafond, plein refait, élan limité ; la hauteur suit la physique du jeu.
+-- Turbos : saut simple, double saut, vol limité, plafond, plein refait, élan limité ; la hauteur suit la physique du jeu.
 do
 	local Turbo = load(P .. "Turbo.luau")
-	local function vol(tenu: boolean): (number, number, any)
+	-- `encore` : appuie de nouveau dès que le robot redescend à cette vitesse.
+	local function vol(tenu: boolean, encore: number?): (number, number, any)
 		local t, h, temps, haut = Turbo.nouveau(), 0, 0, 0
-		assert(Turbo.sauter(t) and not Turbo.sauter(t), "double saut")
+		assert(Turbo.sauter(t), "saut refusé")
 		repeat
 			local vy = Turbo.avancer(t, 1 / 60, tenu, h, t.VY)
 			h = math.max(0, h + (vy or 0) / 60)
 			haut = math.max(haut, h)
+			if encore and t.Air and t.Carburant < (if tenu then 0.01 else 2) and t.VY <= encore then
+				assert(Turbo.sauter(t) and not Turbo.sauter(t), "un seul double saut")
+				encore = nil
+			end
 			temps += 1 / 60
 			assert(temps < 20, "ne retombe jamais")
 		until not t.Air
@@ -141,6 +146,12 @@ do
 	local h2, t2, etat = vol(true)
 	print(`saut : {math.round(h1 * 10) / 10} studs, {math.round(t1 * 10) / 10} s ; en volant : {math.round(h2 * 10) / 10} studs, {math.round(t2 * 10) / 10} s`)
 	assert(h1 > 4 and h1 < 7 and t1 < 1.3 and h2 <= Turbo.Plafond + 1.5 and h2 > 9 and t2 > 3 and t2 < Turbo.Vol + 2)
+	local h3, t3, apres = vol(false, 0)
+	local h4, t4 = vol(true, -12)
+	print(`double saut : {math.round(h3 * 10) / 10} studs ; après un vol complet : {math.round(h4 * 10) / 10} studs, {math.round(t4 * 10) / 10} s`)
+	assert(h3 > Combat.ChuteMin + 1 and h3 < 13, "le double saut doit suffire pour écraser")
+	assert(h4 < 19 and t4 < Turbo.Vol + 3, "le serveur prendrait ce vol pour de la triche")
+	assert(not apres.Double and Turbo.sauter(apres) and Turbo.sauter(apres), "double saut pas rendu au sol")
 	assert(etat.Carburant < 0.05, "carburant pas vidé")
 	for _ = 1, 60 * Turbo.Plein do Turbo.avancer(etat, 1 / 60, true, 0, 0) end
 	assert(etat.Carburant > 0.99 and not etat.Air, "plein pas refait")
@@ -252,15 +263,6 @@ assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, -1, 0), true) and Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1), true))
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0.95, -0.1, 0.3)) and not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0.9, 0, -0.4), true), "garde de côté")
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, -1, 0)) and Combat.gardeHaute(0.8) and not Combat.gardeHaute(0.1))
--- Le départ du tir affiché à la première personne est accepté par le serveur.
-do
-	local racine = Vector3.new(0, 4.2, 0)
-	for a = 0, 6 do
-		local d = Combat.direction(a, 0.1)
-		local bouche = Vector3.new(0, Arachnide.Cockpit.Canon, 0) + d * (Arachnide.LongueurCanon - Arachnide.Cockpit.ReculCanon)
-		assert(Combat.valider(racine, bouche, d) == bouche, "tir du cockpit déplacé")
-	end
-end
 -- Un coup tendu à 7,8 studs, à la hauteur affichée par AnimationController, est bien à portée de la patte.
 do
 	local m = Demarche.new(Arachnide, Fiche, CFrame.new(0, 4.2, 0), function() return 0 end)
@@ -325,7 +327,7 @@ for _, texte in { "90999999", "00999999", "90909999", "00009999", "99990000", "9
 		pattes[i] = { Cote = Arachnide.Pattes[i].Cote, Cuisse = comp(p.Cuisse), Tibia = comp(p.Tibia), Pince = comp(p.Pince), Absente = e.Absentes[i] }
 	end
 	table.insert(images, { Corps = comp(pose.Corps), Tete = comp(pose.Tete), Tourelle = comp(v.Tourelle), Canon = comp(v.Canon),
-		Oeil = { v.Oeil.X, v.Oeil.Y, v.Oeil.Z, 0.5, 0.05 }, Pattes = pattes, Racine = comp(CFrame.new(0, 4.2, z)) })
+		Pattes = pattes, Racine = comp(CFrame.new(0, 4.2, z)) })
 	if e.Penche.Magnitude > 0.05 then
 		assert(Vector3.new(haut.X, 0, haut.Z):Dot(e.Penche) > 0, "penche du mauvais côté " .. texte)
 	end

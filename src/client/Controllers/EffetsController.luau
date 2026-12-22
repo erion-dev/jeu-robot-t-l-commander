@@ -710,6 +710,15 @@ function EffetsController.elan(position: Vector3, vers: Vector3)
 	secousse(position, 0.2)
 end
 
+-- Double saut : les turbos soufflent un anneau d'air sous le robot.
+function EffetsController.doubleSaut(position: Vector3)
+	local p = support(position, 1)
+	eclair(p, 18, 0.12, LASER)
+	anneau(position, HAUT, 14, 0.35, LASER, "Souffle")
+	anneau(position - HAUT * 1.5, HAUT, 9, 0.45, COEUR)
+	EffetsController.son("Dash", p)
+end
+
 -- Silhouettes bleues laissées derrière un robot qui s'élance.
 function EffetsController.fantome(parts: { BasePart })
 	for _, source in parts do
@@ -806,8 +815,8 @@ function EffetsController.ecran(parent: Instance): Ecran
 	return { Part = p, Guis = guis, Images = images, Vu = false }
 end
 
--- `force` : 0 éteint, 1 levé. `cockpit` : plus transparent pour son pilote.
-function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number, cockpit: boolean)
+-- `force` : 0 éteint, 1 levé.
+function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number)
 	local vu = force > 0.02
 	if vu ~= e.Vu then
 		e.Vu = vu
@@ -821,7 +830,7 @@ function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number, cockpi
 		e.Part.Size = Vector3.new(taille, taille, 0.05)
 		e.Part.CFrame = cf
 		for _, i in e.Images do
-			i.ImageTransparency = 1 - force * ((if cockpit then 0.35 else 0.8) + 0.12 * math.sin(t * 9))
+			i.ImageTransparency = 1 - force * (0.8 + 0.12 * math.sin(t * 9))
 		end
 	end
 end

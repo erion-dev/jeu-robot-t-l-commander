@@ -152,7 +152,7 @@ function Combat.zone(site: number, distance: number): "Tete" | "Corps" | "Patte"
 	return if hauteur > 6.5 then "Tete" elseif hauteur > 3.4 then "Corps" else "Patte"
 end
 
--- Site à envoyer pour le point regardé : `depart` et `regard` de la caméra, première personne ou de derrière.
+-- Site à envoyer pour le point regardé : `depart` et `regard` de la caméra.
 function Combat.siteRegarde(depart: Vector3, regard: Vector3, sol: number, cible: Vector3, distance: number): number
 	local plat = Vector3.new(regard.X, 0, regard.Z).Magnitude
 	local loin = Vector3.new(cible.X - depart.X, 0, cible.Z - depart.Z).Magnitude

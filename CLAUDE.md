@@ -20,9 +20,8 @@
   `arachnide.py --repeindre`, puis `envoyer_modele.py Arachnide` (le dépliage change avec la forme).
   L'envoi écrit aussi `assets/Surfaces.model.json` (`--textures` : textures seules).
 - Visée : `Visee.luau` (pur) oriente la tourelle et le canon sans dépendre de la tête ; `ViseeController` gère
-  la première personne et le viseur ; `ViseeService` transmet la visée aux autres joueurs.
-- Tête réduite en jeu (`EchelleTete`, sans refaire le modèle). Première personne (`Cockpit`) : seuls le canon et les
-  pattes de son robot sont affichés.
+  la caméra (vue de derrière seulement) et le viseur ; `ViseeService` transmet la visée aux autres joueurs.
+- Tête réduite en jeu (`EchelleTete`, sans refaire le modèle).
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
@@ -51,7 +50,7 @@
 - Le canon du joueur suit la souris sans retard (`Visee.avancer`, `direct`) et garde toujours le lacet de la caméra.
 - Réparation (G, croix bas) : `Combat.reparer`, à l'arrêt et 3 s après le dernier dégât ; refait aussi les pattes perdues.
 - Robot IA : absent au départ. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
-- Turbos (`Turbo`, pur) : saut (Espace, A), vol en maintenant, élan (Maj, R1). `RobotService` vérifie la durée en l'air et
+- Turbos (`Turbo`, pur) : saut (Espace, A), double saut (une fois par vol), vol en maintenant, élan (Maj, R1). `RobotService` vérifie la durée en l'air et
   la vitesse ; une barrière invisible au-dessus des murs garde les robots dans l'arène sans arrêter les tirs.
 - Écraser : `CombatService.retomber` mesure lui-même la hauteur du saut (`ChuteMin` : il faut voler, un seul écrasement par saut) ; dégâts `Combat.Direct` (dessus) et `Combat.Onde` (autour).
 - Laser : `Combat.salve` (chauffe, puis rafale ou rayon continu ; C, croix droite pour choisir). L'attribut `Canon` allume les

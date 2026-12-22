@@ -47,7 +47,7 @@ type Visuel = {
 	GardeHaute: number, -- 0 devant, 1 au-dessus de la tête
 	Garde: number, -- 0 baissée, 1 levée
 	BrasGarde: { number },
-	Cockpit: boolean, -- tête et corps cachés : c'est notre robot, à la première personne
+	Creux: number, -- vitesse verticale la plus basse de ce vol : une remontée brusque est un double saut
 	Gestes: { [number]: Geste },
 	Tendu: number, -- pince tendue pour arracher : 0 repliée, 1 devant
 	BrasTendu: number?,
@@ -277,7 +277,7 @@ local function monter(modele: Model)
 			InclinaisonTourelle = genre.Fiche.InclinaisonTourelle,
 			Tourillon = genre.Fiche.Tourillon,
 		}, genre.Reglages.Visee, lacet),
-		Cockpit = false,
+		Creux = math.huge,
 		Garde = 0,
 		GardeHaute = 0,
 		BrasGarde = {},
@@ -491,6 +491,11 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 	local vitesse = v.Racine.AssemblyLinearVelocity
 	if v.Vol then
 		v.Sommet = math.max(v.Sommet, p.Y)
+		if vitesse.Y > 16 and vitesse.Y > v.Creux + 5 then
+			EffetsController.doubleSaut(p - Vector3.new(0, 1.5, 0))
+			v.Creux = math.huge
+		end
+		v.Creux = math.min(v.Creux, vitesse.Y)
 	end
 	if v.Vol and hauteur < 0.6 then
 		v.Vol = false
@@ -499,7 +504,7 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 		end
 	elseif hauteur > 1.1 and not v.Vol then
 		v.Vol = true
-		v.Sommet = p.Y
+		v.Sommet, v.Creux = p.Y, vitesse.Y
 	end
 	local plat = vitesse * Vector3.new(1, 0, 1)
 	local elan = plat.Magnitude > v.Marche.robot.Vitesse * 1.9
@@ -512,7 +517,7 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 		end
 	end
 	v.Elan = elan
-	if elan and maintenant > v.Prochain.Fantome and not v.Cockpit then
+	if elan and maintenant > v.Prochain.Fantome then
 		v.Prochain.Fantome = maintenant + 0.055
 		local silhouettes = {}
 		for _, piece in v.Pieces do
@@ -701,7 +706,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	for i, g in v.Gestes do
 		local t = maintenant - g.Debut
 		local avant = Combat.direction(g.Lacet, 0)
-		-- Armer en hauteur, frapper d'un coup sec, revenir. Assez haut pour se voir à la première personne.
+		-- Armer en hauteur, frapper d'un coup sec, revenir.
 		local x = t / Combat.DureeCoup
 		local arme = centre + avant * 4 + Vector3.new(0, 5.2, 0)
 		local touche = centre + avant * 7.8 + Vector3.new(0, 1.4, 0)
@@ -777,7 +782,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	local pivote = leve * 1.05 -- levé, il penche en arrière : il couvre le devant et le dessus
 	local face = regard * math.cos(pivote) + HAUT * math.sin(pivote)
 	local dessus = HAUT * math.cos(pivote) - regard * math.sin(pivote)
-	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus), doux(v.Garde), v.Cockpit)
+	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus), doux(v.Garde))
 	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
 	local par = if saisie then visuels[saisie.Par] else nil
@@ -896,11 +901,11 @@ local function afficher(dt: number)
 		sillonner(v, s)
 		local tete, coque = EtatRobot.vies(v.Modele)
 		local pire = math.min(tete, coque)
-		v.Fumee.Enabled = pire < 0.5 and not ViseeController.cockpit(v.Racine)
+		v.Fumee.Enabled = pire < 0.5
 		v.Soin.Enabled = v.Modele:GetAttribute("Repare") == true
 		v.Etincelles.Enabled = pire < 0.25 or etat.Restantes < 5
 		;(v.Fumee.Parent :: Attachment).WorldPosition = s.Corps * Vector3.new(0, 5, 0)
-		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") and not v.Cockpit then 0 else 1
+		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") then 0 else 1
 		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)
 		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
 		local lacet, site = ViseeController.viser(v.Racine)
@@ -911,23 +916,7 @@ local function afficher(dt: number)
 			dt,
 			lacet ~= nil
 		)
-		local cockpit = ViseeController.cockpit(v.Racine)
-		if cockpit then
-			local reglages = v.Marche.robot.Cockpit
-			vise.Oeil = s.Corps * Vector3.new(0, reglages.Oeil, 0)
-			-- L'arrière du canon reste sous l'image, comme une arme tenue.
-			vise.Canon = vise.Canon.Rotation
-				+ s.Corps * Vector3.new(0, reglages.Canon, 0)
-				- vise.Canon.LookVector * reglages.ReculCanon
-		end
-		if cockpit ~= v.Cockpit then
-			v.Cockpit = cockpit
-			for _, piece in v.Pieces do
-				local garde = piece.Patte ~= nil or piece.Segment == "Canon"
-				piece.Part.LocalTransparencyModifier = if cockpit and not garde then 1 else 0
-			end
-		end
-		ViseeController.suivre(v.Racine, vise.Oeil, vise.Canon, s.Corps, dt)
+		ViseeController.suivre(v.Racine, vise.Canon, s.Corps, dt)
 		v.Bouche = vise.Canon * CFrame.new(0, 0, -v.Marche.robot.LongueurCanon)
 		vise.Canon *= CFrame.new(0, 0, v.Recul * 0.6)
 		if math.abs(vise.Sortie - v.Sortie) > 0.01 then

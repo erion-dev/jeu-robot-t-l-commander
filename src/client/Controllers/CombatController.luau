@@ -387,7 +387,7 @@ local function rafraichir(dt: number)
 		local _, site = ViseeController.regard(modele.PrimaryPart :: BasePart)
 		texteAide.Text = if Combat.gardeHaute(site or 0) then "En garde, devant et au-dessus" else "En garde · regarde en haut pour te protéger du dessus"
 	elseif saut > 1.5 and not aEcrase then
-		texteAide.Text = if ecrasePret then "Assez haut : retombe sur lui !" else "Vole plus haut pour écraser"
+		texteAide.Text = if ecrasePret then "Assez haut : retombe sur lui !" else "Double saut ou vol pour écraser"
 	elseif membre then
 		local coups = `{membre:GetAttribute("Coups") or 0} coups`
 		texteAide.Text = if tactile then `COUP : frapper ({coups}) · LANCER`
@@ -405,7 +405,7 @@ local function rafraichir(dt: number)
 		local n = math.floor(maintenant / 5) % 3
 		texteAide.Text = if tactile then ""
 			elseif n == 0 then (if manette then "RT : coup, maintenir : saisir · LT : laser" else "Clic : coup, maintenir : saisir · droit : laser")
-			elseif n == 1 then (if manette then "A : sauter, maintenir : voler · R1 : dash" else "Espace : sauter, voler · Maj : dash")
+			elseif n == 1 then (if manette then "A x2 : double saut, maintenir : voler · R1 : dash" else "Espace x2 : double saut, maintenir : voler · Maj : dash")
 			else (if manette then "L1 : bloquer · croix droite : rafale ou rayon" else "F : bloquer · C : rafale ou rayon")
 	end
 	-- Partie que toucherait un coup.

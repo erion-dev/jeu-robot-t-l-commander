@@ -1,6 +1,6 @@
 """Aperçu du robot animé par le vrai code Luau, sans Roblox.
   lune run dev/tests/demarche.test.luau poses.json
-  python3 tools/modeles/apercu.py poses.json dossier [--images 20,80] [--vue persp|cote|dessus|face|cockpit] [--res 700]
+  python3 tools/modeles/apercu.py poses.json dossier [--images 20,80] [--vue persp|cote|dessus|face] [--res 700]
 Écrit dossier/<vue>_<image>.png (toutes les images sans --images)."""
 import argparse, json, math, os, re
 import bpy
@@ -105,7 +105,6 @@ k, n = map(int, a.part.split("/"))
 for i in nums[k::n]:
     im = images[i]
     for o, seg, q, loc in objs:
-        if a.vue == "cockpit" and q is None and seg != "Canon": o.hide_render = True; continue
         if seg not in im and q is None: o.hide_render = True; continue
         if q is not None and im["Pattes"][q].get("Absente"): o.hide_render = True; continue
         o.hide_render = False
@@ -114,13 +113,8 @@ for i in nums[k::n]:
         if m: rep = rep @ cf(m[1 if "Ext" in o.name else 0])
         o.matrix_world = rep @ loc
     for o, x, l, h in rails:
-        long = .3 + im.get("Sortie", 0); o.hide_render = a.vue == "cockpit" or "Bras" not in im
+        long = .3 + im.get("Sortie", 0); o.hide_render = "Bras" not in im
         if "Bras" in im: o.matrix_world = cf(im["Bras"]) @ Matrix.Translation((x, .15 - long / 2, 0)) @ Matrix.Diagonal((l, long, h, 1))
     r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + 1.6)); v = Vector(VUES.get(a.vue, (1, 0, 0))).normalized()
     cam.location = cible + v * 80; cam.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
-    if a.vue == "cockpit":  # œil du pilote, champ de vision de Roblox (70 degrés en hauteur)
-        x, y, z, cap, site = im["Oeil"]
-        d = Vector((-math.sin(cap) * math.cos(site), math.cos(cap) * math.cos(site), math.sin(site)))
-        cam.data.type = "PERSP"; cam.data.sensor_fit = "VERTICAL"; cam.data.angle = math.radians(70); cam.data.clip_start = .1
-        cam.location = (x, -z, y); cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
     s.render.filepath = os.path.abspath(os.path.join(a.dossier, f"{a.vue}_{i:04}.png")); bpy.ops.render.render(write_still=True)

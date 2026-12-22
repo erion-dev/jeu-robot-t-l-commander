@@ -42,8 +42,6 @@ return {
 	ReduireTete = function(p: Vector3): Vector3
 		return PIVOT_TETE + (p - PIVOT_TETE) * ECHELLE_TETE
 	end,
-	-- Première personne : œil et canon plus bas, tête et corps cachés, pour voir ses pattes.
-	Cockpit = { Oeil = 7.4, Canon = 6.4, Recul = 1.6, ReculCanon = 1.3 },
 	-- Pinces un peu plus grandes que dans le modèle. Mâchoires : charnière et angle (radians) ouvertes ou serrées.
 	EchellePince = 1.8,
 	Machoire = { Charniere = Vector2.new(0.16, 0.12), Ouverte = 1.05, Serree = 0.12 },
@@ -60,7 +58,7 @@ return {
 	Racine = { Taille = Vector3.new(6, 3, 6), Hauteur = 4.2 }, -- boîte de collision, centre au-dessus du sol
 	-- Bas et Haut : débattement du canon par rapport à la tourelle, qui penche de 13 degrés vers l'avant.
 	-- Bras : studs de sortie par radian visé vers le bas (mesuré pour contourner la tête).
-	Visee = { Vitesse = 4, Bas = -1.55, Haut = 1.55, Bras = 2.3, OeilHauteur = 1.1, OeilAvance = 0.3 },
+	Visee = { Vitesse = 4, Bas = -1.55, Haut = 1.55, Bras = 2.3 },
 	LongueurCanon = 3.2,
 	Couleurs = {
 		Coque = Color3.fromRGB(222, 224, 228),

@@ -1,6 +1,6 @@
 --!strict
--- Regard du pilote : où le canon doit viser, viseur à l'écran, et les deux caméras : première personne
--- sur la tourelle, ou vue de derrière qui suit le robot et se replace dans son dos quand il marche.
+-- Regard du pilote : où le canon doit viser, viseur à l'écran, et caméra : une vue de derrière
+-- qui suit le robot et se replace dans son dos quand il marche.
 -- AnimationController appelle `viser` avant de placer le robot piloté, puis `suivre` une fois placé.
 
 local Players = game:GetService("Players")
@@ -22,14 +22,12 @@ local ENVOIS = 0.1 -- secondes entre deux envois de la visée au serveur
 
 local joueur = Players.LocalPlayer
 local racine: BasePart?
-local premiere = false
 local lacet, site = 0, 0
 local canon: CFrame?
 local suivi: Vector3? -- point suivi, lissé
 local libre = false -- un menu est ouvert : la souris n'est plus prise
 local lacetVue, regardeA = 0, 0
 local jaugeTir: Frame
-local oeil: Part
 local viseur: Frame
 local traits: { UIStroke } = {}
 local ronds: { Frame } = {}
@@ -64,15 +62,10 @@ function ViseeController.tir(): (Model?, CFrame?)
 	return nil, nil
 end
 
--- Ce robot est-il celui qu'on pilote à la première personne ?
-function ViseeController.cockpit(r: BasePart): boolean
-	return premiere and r == racine
-end
-
 -- Rend la souris au joueur tant qu'un menu est ouvert.
 function ViseeController.liberer(oui: boolean)
 	libre = oui
-	if oui and not premiere then
+	if oui then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
 end
@@ -116,25 +109,20 @@ function ViseeController.etat(charge: number, touche: boolean)
 	end
 end
 
-function ViseeController.oeil(): BasePart
-	return oeil
-end
-
 -- `r` : robot piloté, nil quand on marche avec son personnage.
-function ViseeController.regler(r: BasePart?, premierePersonne: boolean)
+function ViseeController.regler(r: BasePart?)
 	if r ~= racine then
 		canon = nil
 		if r then
 			local _, y = r.CFrame:ToOrientation()
 			lacet, site = y, 0
-			oeil.CFrame = r.CFrame + Vector3.new(0, 7, 0)
 		end
 	end
-	racine, premiere = r, premierePersonne
+	racine = r
 	filtrer()
 	viseur.Visible = false
 	suivi = nil
-	if not (r and not premierePersonne) and UserInputService.MouseEnabled then
+	if not r and UserInputService.MouseEnabled then
 		UserInputService.MouseIconEnabled = true
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
@@ -168,9 +156,9 @@ function ViseeController.viser(r: BasePart): (number?, number?)
 	site = math.atan2(regard.Y, plat)
 	if canon then
 		-- La vue est décalée du canon : on vise le point regardé, pas une ligne parallèle.
-		-- De derrière, on part de la tourelle et non du canon : son bras bouge avec la visée et la ferait osciller.
-		local depart = if premiere then oeil.Position else camera.CFrame.Position
-		local pivot = if premiere then canon.Position else Combat.tourelle(r.Position)
+		-- On part de la tourelle et non du canon : son bras bouge avec la visée et la ferait osciller.
+		local depart = camera.CFrame.Position
+		local pivot = Combat.tourelle(r.Position)
 		local recul = (depart - pivot).Magnitude
 		local touche = workspace:Raycast(depart, regard * PORTEE, rayon)
 		local distance = math.max(if touche then touche.Distance else PORTEE, recul + DISTANCE_MIN)
@@ -227,30 +215,14 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 	end
 end
 
--- Le robot piloté vient d'être placé : la caméra se cale sur l'œil et le viseur sur le point visé.
-function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon: CFrame, corps: CFrame, dt: number)
+-- Le robot piloté vient d'être placé : la caméra le suit et le viseur se cale sur le point visé.
+function ViseeController.suivre(r: BasePart, nouveauCanon: CFrame, corps: CFrame, dt: number)
 	local camera = workspace.CurrentCamera
 	if r ~= racine or not camera then
 		return
 	end
 	canon = nouveauCanon
-	if premiere then
-		-- Un peu en arrière : les pattes de devant et leurs pinces entrent dans l'image.
-		local regard = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
-		if regard.Magnitude > 1e-3 then
-			positionOeil -= regard.Unit * Reglages.Cockpit.Recul
-		end
-	end
-	oeil.CFrame = CFrame.new(positionOeil)
-	if premiere then
-		-- La vue se penche avec le robot (la caméra de Roblox repart droite à chaque image).
-		local roulis = math.asin(math.clamp(corps.UpVector:Dot(camera.CFrame.RightVector), -0.5, 0.5))
-		local cf = (camera.CFrame.Rotation + positionOeil) * CFrame.Angles(0, 0, -roulis * 0.6)
-		camera.CFrame = cf
-		camera.Focus = cf * CFrame.new(0, 0, -1)
-	else
-		suivreDerriere(camera, r, corps, dt)
-	end
+	suivreDerriere(camera, r, corps, dt)
 	local bouche = nouveauCanon * Vector3.new(0, 0, -Reglages.LongueurCanon)
 	local touche = workspace:Raycast(bouche, nouveauCanon.LookVector * PORTEE, rayon)
 	local point = if touche then touche.Position else bouche + nouveauCanon.LookVector * PORTEE
@@ -260,16 +232,6 @@ function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon
 end
 
 function ViseeController.demarrer()
-	oeil = Instance.new("Part")
-	oeil.Name = "Oeil"
-	oeil.Size = Vector3.one * 0.2
-	oeil.Transparency = 1
-	oeil.Anchored = true
-	oeil.CanCollide = false
-	oeil.CanTouch = false
-	oeil.CanQuery = false
-	oeil.Parent = workspace
-
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Viseur"
 	gui.ResetOnSpawn = false

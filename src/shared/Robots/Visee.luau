@@ -4,8 +4,8 @@
 -- bord de la tête : il peut tirer droit sous le robot sans la traverser. Calcul pur, testé hors de Roblox.
 
 export type Mesures = { PivotTourelle: Vector3, InclinaisonTourelle: number, Tourillon: Vector3 }
-export type Reglages = { Vitesse: number, Bas: number, Haut: number, Bras: number, OeilHauteur: number, OeilAvance: number }
-export type Resultat = { Tourelle: CFrame, Canon: CFrame, Oeil: Vector3, Bras: CFrame, Sortie: number }
+export type Reglages = { Vitesse: number, Bas: number, Haut: number, Bras: number }
+export type Resultat = { Tourelle: CFrame, Canon: CFrame, Bras: CFrame, Sortie: number }
 
 local Visee = {}
 Visee.__index = Visee
@@ -46,8 +46,6 @@ function Visee.avancer(self: any, tete: CFrame, lacetVoulu: number, siteVoulu: n
 		Canon = pivot * CFrame.Angles(levee, 0, 0),
 		Bras = pivot, -- bout du bras ; `Sortie` : sa longueur hors de la tourelle
 		Sortie = sortie,
-		-- L'œil suit le regard et non la tourelle : on voit le canon rattraper la visée.
-		Oeil = socle.Position + Vector3.new(0, r.OeilHauteur, 0) + direction(lacetVoulu, 0) * r.OeilAvance,
 	}
 end
 

@@ -1,8 +1,7 @@
 --!strict
 -- Télécommande : les commandes habituelles de Roblox (clavier, manche tactile, manette) dirigent le
 -- robot par rapport à la caméra. R, Y (manette) ou le bouton : passer du robot à son personnage.
--- Espace, A (manette) ou SAUT : sauter ; maintenir pour voler. Maj gauche, R1 ou DASH : élan.
--- V, croix haut (manette) ou le bouton : passer de la première personne à la vue de derrière.
+-- Espace, A (manette) ou SAUT : sauter ; encore en l'air : double saut ; maintenir : voler. Maj gauche, R1 ou DASH : élan.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -22,10 +21,8 @@ local joueur = Players.LocalPlayer
 local commandes: any
 local racine: BasePart?
 local pilote = true
-local premiere = true
 local conduite: Conduite.Conduite?
 local bouton: TextButton
-local boutonVue: TextButton
 local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
 local rayon = RaycastParams.new()
@@ -51,17 +48,12 @@ local function appliquer()
 		end
 	end
 	local detruit = racine ~= nil and racine.Parent ~= nil and racine.Parent:GetAttribute("Detruit") == true
-	local cockpit = enPilotage and premiere and not detruit
-	ViseeController.regler(if enPilotage and not detruit then racine else nil, cockpit)
+	ViseeController.regler(if enPilotage and not detruit then racine else nil)
 	if camera then
-		camera.CameraSubject = if cockpit then ViseeController.oeil() elseif enPilotage then racine else h
+		camera.CameraSubject = if enPilotage then racine else h
 	end
-	joueur.CameraMode = if cockpit then Enum.CameraMode.LockFirstPerson else Enum.CameraMode.Classic
 	-- L'ordre compte : le minimum ne doit jamais dépasser le maximum.
-	if cockpit then
-		joueur.CameraMinZoomDistance = 0.5
-		joueur.CameraMaxZoomDistance = 0.5
-	elseif enPilotage then
+	if enPilotage then
 		joueur.CameraMaxZoomDistance = 34
 		joueur.CameraMinZoomDistance = 16
 	else
@@ -69,15 +61,6 @@ local function appliquer()
 		joueur.CameraMaxZoomDistance = 30
 	end
 	bouton.Text = if pilote then "Quitter le robot (R)" else "Piloter le robot (R)"
-	boutonVue.Visible = enPilotage
-	boutonVue.Text = if premiere then "Vue de derrière (V)" else "Première personne (V)"
-end
-
-local function changerVue()
-	if pilote and racine then
-		premiere = not premiere
-		appliquer()
-	end
 end
 
 -- Coup reçu par notre robot. `haut` : rebond, après avoir écrasé quelqu'un.
@@ -177,7 +160,7 @@ local function interface()
 		b.TextColor3 = Color3.fromRGB(255, 255, 255)
 		b.Font = Enum.Font.GothamBold
 		b.TextSize = 15
-		b.Selectable = false -- à la manette : touches Y et croix haut
+		b.Selectable = false -- à la manette : touche Y
 		b.Parent = gui
 		local coin = Instance.new("UICorner")
 		coin.CornerRadius = UDim.new(0, 10)
@@ -192,8 +175,7 @@ local function interface()
 		end)
 		return b
 	end
-	bouton = creer("Bascule", -100, basculer)
-	boutonVue = creer("Vue", 100, changerVue)
+	bouton = creer("Bascule", 0, basculer)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 
@@ -205,13 +187,6 @@ function PilotageController.demarrer()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
-	ContextActionService:BindAction("ChangerVue", function(_, etat)
-		if etat == Enum.UserInputState.Begin then
-			changerVue()
-		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.V, Enum.KeyCode.DPadUp)
-
 	-- Avant les commandes de Roblox, qui gardent le bouton A pour elles.
 	local priorite = Enum.ContextActionPriority.High.Value + 1
 	ContextActionService:BindActionAtPriority("Sauter", function(_, etat)

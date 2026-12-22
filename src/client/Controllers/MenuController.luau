@@ -144,7 +144,7 @@ local function interface()
 	titre.Parent = cadre
 	local fermer = bouton("Fermer", cadre, LARGEUR - 42, 8, 32, 32, Color3.fromRGB(55, 60, 70))
 	fermer.Text = "X"
-	fermer.Modal = true -- rend la souris libre à la première personne
+	fermer.Modal = true -- rend la souris libre pendant le pilotage
 	fermer.Activated:Connect(function()
 		montrer(false)
 	end)
