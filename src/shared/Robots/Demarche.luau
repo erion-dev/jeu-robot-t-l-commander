@@ -19,7 +19,7 @@ export type Segments = {
 -- Patte qui quitte la marche pour frapper ou saisir : la pince va vers `Cible`, `Part` de 0 à 1.
 -- `Bascule` : angle de la pince (sinon tendue) ; `Roule` : mâchoires à l'horizontale.
 export type Geste = { Cible: Vector3, Part: number, Bascule: number?, Roule: boolean? }
-export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }? }
+export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }?, Vol: boolean? }
 
 local Demarche = {}
 Demarche.__index = Demarche
@@ -69,6 +69,7 @@ function Demarche.new(robot: any, mesures: any, racine: CFrame, sol: Sol)
 		tete = 0,
 		penche = Vector3.zero,
 		baisse = 0,
+		vol = false,
 		pieds = {} :: any,
 	}, Demarche)
 	self:replacer(racine)
@@ -122,7 +123,16 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 
 	local allure = self.vitesse.Magnitude + math.abs(self.rotation) * 6.3
 	local part = math.clamp(allure / robot.Vitesse, 0, 1)
-	local bouge = allure > ARRET
+	local vol = blessures ~= nil and blessures.Vol == true
+	if self.vol and not vol then
+		-- Il touche le sol : chaque pied rejoint sa place, le corps encaisse.
+		for _, pied in self.pieds do
+			pied.Depart, pied.Avance = pied.Position, 0
+		end
+		self.chute -= 9
+	end
+	self.vol = vol
+	local bouge = allure > ARRET and not vol
 	local foulee = robot.Foulee.Min + (robot.Foulee.Max - robot.Foulee.Min) * part
 	local cadence = math.clamp(allure * robot.PartPosee / foulee, 0.8, 3.8)
 	local dureePas = (1 - robot.PartPosee) / cadence
@@ -146,6 +156,20 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 	local poses: { Vector3 } = {}
 	for i, pied in self.pieds do
 		if absentes[i] then
+			continue
+		end
+		if vol then
+			-- En l'air : pattes repliées sous le corps, un peu en retard sur lui.
+			local p = robot.Pattes[i]
+			local repos = plat(p.Hanche) + Vector3.new(math.sin(p.Azimut), 0, -math.cos(p.Azimut)) * robot.RayonPied * 0.72
+			local pend = 0.5 + math.sin(self.temps * 5 + i * 1.7) * 0.18
+			local place = self.position
+				+ CFrame.Angles(0, self.lacet, 0) * repos
+				+ Vector3.new(0, pend - robot.Racine.Hauteur, 0)
+			local ecartPied = place - pied.Position
+			local retard = math.min(ecartPied.Magnitude, 1.6) * math.exp(-10 * dt)
+			pied.Position = if ecartPied.Magnitude > 1e-3 then place - ecartPied.Unit * retard else place
+			pied.Depart, pied.Arrivee, pied.Avance = pied.Position, pied.Position, nil
 			continue
 		end
 		local patte = robot.Pattes[i]
@@ -221,6 +245,9 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 	for _ = 1, 2 do
 		self.chute += ((but - self.hauteur) * 190 - self.chute * 21) * pas
 		self.hauteur += self.chute * pas
+	end
+	if vol then
+		self.hauteur, self.chute = self.position.Y - robot.Racine.Hauteur + robot.HauteurCorps, 0
 	end
 	local acceleration = repere:VectorToObjectSpace(self.vitesse - self.elan)
 	self.tangage = vers(self.tangage, math.atan(avantY / poidsZ) + math.clamp(acceleration.Z * 0.022, -0.12, 0.12), 9, dt)

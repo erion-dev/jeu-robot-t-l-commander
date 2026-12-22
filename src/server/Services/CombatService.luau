@@ -2,7 +2,7 @@
 -- Seul juge du combat : tirs, dégâts, pattes arrachées, équilibre, destruction et score.
 -- Les écrans demandent (Tirer, Frapper, Arracher, Bloquer) et montrent ; l'état d'un robot est dans ses attributs :
 --   Tete, Corps, Equilibre (0 à 100), Pattes (un chiffre par patte), PattesPourcent (« 100,65,... »),
---   Chute, Prise, Tend (pince tendue), Repare, Bloque, Protege, Detruit.
+--   Chute, Prise, Tend (pince tendue), Repare, Bloque, Protege, Detruit, Canon (Pret, Chauffe, Tir, Vide).
 
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
@@ -46,14 +46,20 @@ type Robot = {
 	Repare: boolean,
 	Repousse: number, -- points déjà mis dans la patte qui revient
 	Blesse: number, -- dernier dégât reçu
+	Salve: Combat.Salve?,
+	Sommet: number, -- point le plus haut depuis le décollage
+	Hauteur: number, -- au-dessus du sol, 0 quand il marche
+	Ecrase: number, -- dernier écrasement
 	Force: number, -- dégâts multipliés (niveau du robot IA)
-	Pousser: ((Vector3) -> ())?, -- robot IA : conduit par le serveur
+	Pousser: ((Vector3, number?) -> ())?, -- robot IA : conduit par le serveur
 	Refaire: () -> (),
 }
 type Projectile = { Tireur: Robot, Numero: number, Position: Vector3, Direction: Vector3, Fin: number }
 
 local robots: { [Model]: Robot } = {}
 local projectiles: { Projectile } = {}
+local rayonSol = RaycastParams.new()
+rayonSol.FilterType = Enum.RaycastFilterType.Include
 local evenements: { [string]: RemoteEvent } = {}
 
 local frapper: (Robot, number, number) -> ()
@@ -219,8 +225,8 @@ local function toucher(p: Projectile, resultat: RaycastResult)
 		local patte = tonumber(resultat.Instance.Name:match("^ZonePatte(%d)$"))
 		zone = if patte then "Patte" elseif resultat.Instance.Name == "ZoneTete" then "Tete" else "Corps"
 		bloque = pare(r, p.Direction)
-		desequilibrer(r, if bloque then Combat.ChocParade else 12)
-		arrachee = blesser(r, p.Tireur, zone, (Combat.Tir :: { [string]: number })[zone] * p.Tireur.Force * (if bloque then Combat.Parade else 1), patte)
+		desequilibrer(r, if bloque then 3 else 4)
+		arrachee = blesser(r, p.Tireur, zone, (Combat.Rafale.Degats :: { [string]: number })[zone] * p.Tireur.Force * (if bloque then Combat.Parade else 1), patte)
 	else
 		r = nil
 	end
@@ -252,22 +258,66 @@ local function retirerProtection(r: Robot)
 	r.Modele:SetAttribute("Protege", nil)
 end
 
+-- Commence à chauffer le canon. La salve entière est comptée d'avance : lâcher plus tôt ne fait rien gagner.
+local function chauffer(r: Robot, mode: Combat.Mode)
+	local maintenant = os.clock()
+	if not vivant(r) or enGarde(r) or enReparation(r) or r.Salve or maintenant < r.Tir - 0.15 then
+		return
+	end
+	local salve = Combat.salve(mode, maintenant)
+	r.Salve = salve
+	r.Tir = salve.Fin + Combat.Recharge
+	r.Modele:SetAttribute("Canon", "Chauffe")
+	retirerProtection(r)
+end
+
+-- Termine la salve et tient à jour l'état du canon, que les autres voient à sa lumière.
+local function canon(r: Robot)
+	local maintenant = os.clock()
+	local s = r.Salve
+	if s and (maintenant > s.Fin + 0.5 or s.Coups <= 0 or enGarde(r) or not vivant(r)) then
+		r.Salve = nil
+		s = nil
+	end
+	local etat = if s then (if maintenant < s.Debut then "Chauffe" else "Tir") elseif maintenant < r.Tir then "Vide" else "Pret"
+	r.Modele:SetAttribute("Canon", etat)
+end
+
+-- Rayon continu : touche tout de suite, un peu à chaque fois.
+local function brulerVers(r: Robot, depart: Vector3, d: Vector3)
+	local touche = workspace:Spherecast(depart, 0.3, d * Combat.PorteeContinu, rayonPour(r))
+	local point = if touche then touche.Position else depart + d * Combat.PorteeContinu
+	local modele = if touche then touche.Instance:FindFirstAncestorOfClass("Model") else nil
+	local cible = if modele then robots[modele] else nil
+	local info: any = nil
+	if touche and cible and os.clock() >= cible.Protege then
+		local patte = tonumber(touche.Instance.Name:match("^ZonePatte(%d)$"))
+		local zone: Zone = if patte then "Patte" elseif touche.Instance.Name == "ZoneTete" then "Tete" else "Corps"
+		local bloque = pare(cible, d)
+		desequilibrer(cible, 1.5)
+		local degats = (Combat.Continu.Degats :: { [string]: number })[zone] * r.Force * (if bloque then Combat.Parade else 1)
+		info = { Zone = zone, Bloque = bloque, Arrachee = blesser(cible, r, zone, degats, patte) }
+	end
+	evenements.RayonVu:FireAllClients(r.Modele, point, if info then (cible :: Robot).Modele else nil, info)
+end
+
 local function tirer(r: Robot, origine: any, direction: any, numero: number)
-	if not vivant(r) or enGarde(r) or enReparation(r) then
+	local salve = r.Salve
+	if not salve or not vivant(r) or enGarde(r) or enReparation(r) then
 		return
 	end
 	local depart, d = Combat.valider(r.Racine.Position, origine, direction)
-	if not (depart and d) then
+	if not (depart and d) or not Combat.coupSuivant(salve, os.clock(), 0.15) then
 		return
 	end
-	local prochain = Combat.recharger(os.clock(), r.Tir, Combat.Recharge)
-	if not prochain then
+	if salve.Mode == "Continu" then
+		local tourelle = Combat.tourelle(r.Racine.Position)
+		-- Un mur entre la tourelle et la bouche arrête le rayon.
+		brulerVers(r, if workspace:Raycast(tourelle, depart - tourelle, rayonPour(r)) then tourelle else depart, d)
 		return
 	end
-	r.Tir = prochain
-	retirerProtection(r)
 	-- Le recul bouscule un robot qui tient mal debout.
-	desequilibrer(r, 18 * (1 - r.Etat.Stabilite))
+	desequilibrer(r, 4 * (1 - r.Etat.Stabilite))
 	for _, joueur in Players:GetPlayers() do
 		if joueur ~= r.Joueur then
 			evenements.TirVu:FireClient(joueur, r.Modele, numero, depart, d)
@@ -433,6 +483,78 @@ local function conclure(r: Robot, prise: Prise)
 	end
 end
 
+-- Un robot retombe sur un autre, ou tout près : dégâts selon la hauteur de sa chute.
+local function ecraser(r: Robot, cible: Robot, direct: boolean, force: number)
+	local vers = (cible.Racine.Position - r.Racine.Position) * Vector3.new(1, 0, 1)
+	vers = if vers.Magnitude > 0.5 then vers.Unit else r.Racine.CFrame.LookVector * Vector3.new(1, 0, 1)
+	local poussee = vers * (if direct then 6 else Combat.Onde.Poussee * force)
+	local arrachee = false
+	cible.Pousse = os.clock()
+	if direct then
+		desequilibrer(cible, Combat.Direct.Choc * force)
+		blesser(cible, r, "Corps", Combat.Direct.Corps * force * r.Force)
+		blesser(cible, r, "Tete", Combat.Direct.Tete * force * r.Force)
+	else
+		desequilibrer(cible, Combat.Onde.Choc * force)
+		blesser(cible, r, "Corps", Combat.Onde.Corps * force * r.Force)
+		local patte = Equilibre.plusProche(cible.Racine.CFrame, cible.Etat.Absentes, r.Racine.Position)
+		if patte then
+			arrachee = blesser(cible, r, "Patte", Combat.Onde.Patte * force * r.Force, patte)
+		end
+	end
+	if cible.Pousser and vivant(cible) then
+		cible.Pousser(poussee)
+	end
+	evenements.EcraseVu:FireAllClients(r.Modele, cible.Modele, direct, poussee, arrachee)
+end
+
+-- Suit la hauteur du robot, mesurée par le serveur, et juge sa retombée.
+local function retomber(r: Robot)
+	local p = r.Racine.Position
+	local touche = workspace:Raycast(p, Vector3.new(0, -40, 0), rayonSol)
+	local h = if touche then touche.Distance - Arachnide.Racine.Hauteur else 0
+	r.Hauteur = math.max(0, h)
+	if h < 1.2 and r.Sommet == -math.huge then
+		return -- il marche
+	end
+	r.Sommet = math.max(r.Sommet, p.Y)
+	local force = Combat.ecrasement(r.Sommet - p.Y)
+	local pret = force and os.clock() - r.Ecrase > 0.8
+	local direct = false
+	if pret then
+		for _, cible in robots do
+			local ecart = p - cible.Racine.Position
+			local plat = Vector3.new(ecart.X, 0, ecart.Z).Magnitude
+			if cible ~= r and vivant(cible) and os.clock() >= cible.Protege and plat < Combat.Direct.Rayon and ecart.Y > 1.5 and ecart.Y < 6.2 then
+				direct = true
+				r.Ecrase = os.clock()
+				r.Pousse = os.clock()
+				retirerProtection(r)
+				ecraser(r, cible, true, force :: number)
+				if r.Pousser then
+					r.Pousser(-ecart.Unit * Vector3.new(-10, 0, -10), 15) -- rebondit
+				end
+			end
+		end
+	end
+	if direct then
+		r.Sommet = p.Y
+	elseif h < 1.2 then
+		r.Sommet = -math.huge
+		if pret then
+			r.Ecrase = os.clock()
+			for _, cible in robots do
+				local loin = ((cible.Racine.Position - p) * Vector3.new(1, 0, 1)).Magnitude
+				local auSol = cible.Hauteur < 2
+				if cible ~= r and vivant(cible) and auSol and os.clock() >= cible.Protege and loin < Combat.Onde.Rayon then
+					retirerProtection(r)
+					ecraser(r, cible, false, force :: number)
+				end
+			end
+		end
+	end
+end
+
 local function equilibrer()
 	local maintenant = os.clock()
 	for _, r in robots do
@@ -445,6 +567,11 @@ local function equilibrer()
 		end
 		garder(r)
 		arracher(r)
+		canon(r)
+		retomber(r)
+		if not vivant(r) then
+			continue
+		end
 		reparer(r, PAS_EQUILIBRE)
 		if r.Protege > 0 and maintenant >= r.Protege then
 			retirerProtection(r)
@@ -469,7 +596,7 @@ local function equilibrer()
 	end
 end
 
-function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (), pousser: ((Vector3) -> ())?, force: number?)
+function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (), pousser: ((Vector3, number?) -> ())?, force: number?)
 	local pattes = {}
 	for i in Arachnide.Pattes do
 		pattes[i] = Combat.ViePatte
@@ -501,6 +628,10 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Repare = false,
 		Repousse = 0,
 		Blesse = 0,
+		Salve = nil,
+		Sommet = -math.huge,
+		Hauteur = 0,
+		Ecrase = 0,
 		Force = force or 1,
 		Pousser = pousser,
 		Refaire = refaire,
@@ -521,6 +652,26 @@ end
 function CombatService.allure(modele: Model): number
 	local r = robots[modele]
 	return if r then r.Etat.Allure else 1
+end
+
+-- Hauteur au-dessus du sol, 0 quand il marche.
+function CombatService.hauteur(modele: Model): number
+	local r = robots[modele]
+	return if r then r.Hauteur else 0
+end
+
+function CombatService.chauffer(modele: Model, mode: Combat.Mode)
+	local r = robots[modele]
+	if r then
+		chauffer(r, mode)
+	end
+end
+
+-- Salve prête à partir, et son mode ; nil : rien à tirer.
+function CombatService.salve(modele: Model): Combat.Mode?
+	local r = robots[modele]
+	local s = if r then r.Salve else nil
+	return if s and os.clock() >= s.Prochain then s.Mode else nil
 end
 
 function CombatService.vivant(modele: Model): boolean
@@ -596,12 +747,19 @@ function CombatService.demarrer()
 	PhysicsService:RegisterCollisionGroup("Debris")
 	PhysicsService:CollisionGroupSetCollidable("Robots", "Debris", false)
 
-	for _, nom in { "Tirer", "Arracher", "TirVu", "ImpactVu", "ArracheVu", "Frapper", "CoupVu", "PriseVue", "Bloquer", "Reparer" } do
+	for _, nom in { "Tirer", "Arracher", "TirVu", "ImpactVu", "ArracheVu", "Frapper", "CoupVu", "PriseVue", "Bloquer", "Reparer", "Charger", "RayonVu", "EcraseVu" } do
 		local e = Instance.new("RemoteEvent")
 		e.Name = nom
 		e.Parent = ReplicatedStorage
 		evenements[nom] = e
 	end
+	rayonSol.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
+	evenements.Charger.OnServerEvent:Connect(function(joueur: Player, mode: any)
+		local r = robotDe(joueur)
+		if r and (mode == "Rafale" or mode == "Continu") then
+			chauffer(r, mode)
+		end
+	end)
 	evenements.Tirer.OnServerEvent:Connect(function(joueur: Player, origine: any, direction: any, numero: any)
 		local r = robotDe(joueur)
 		if r and typeof(numero) == "number" and numero == numero and math.abs(numero) < 1e9 then

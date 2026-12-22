@@ -57,6 +57,11 @@ function Arene.construire(): { CFrame }
 		bloc("Mur", Vector3.new(largeur, 9, 3), cote * CFrame.new(0, 4.5, RAYON + 1.5), SOMBRE, Enum.Material.Metal)
 		local lisere = bloc("Lisere", Vector3.new(largeur, 0.4, 0.2), cote * CFrame.new(0, 7.5, RAYON - 0.1), ACCENT, Enum.Material.Neon)
 		lisere.CanCollide = false
+		-- Au-dessus du mur : invisible, arrête les robots qui volent mais pas les tirs.
+		local barriere = bloc("Barriere", Vector3.new(largeur, 40, 1), cote * CFrame.new(0, 29, RAYON + 0.5), SOMBRE, Enum.Material.SmoothPlastic)
+		barriere.Transparency = 1
+		barriere.CanQuery = false
+		barriere.CastShadow = false
 		bloc("Balcon", Vector3.new(largeur + 5, 1, 12), cote * CFrame.new(0, 8.5, RAYON + 8), CLAIR, Enum.Material.Metal)
 		bloc("Garde", Vector3.new(largeur, 2.6, 0.4), cote * CFrame.new(0, 10.3, RAYON + 2.6), SOMBRE, Enum.Material.Metal)
 		if i % 2 == 0 then

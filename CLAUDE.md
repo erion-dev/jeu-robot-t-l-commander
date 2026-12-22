@@ -45,5 +45,10 @@
   puis `envoyer_modele.py Arachnide --forme`. Le tir est volontairement rare.
 - Réparation (G, croix bas) : `Combat.reparer`, à l'arrêt et 3 s après le dernier dégât ; refait aussi les pattes perdues.
 - Robot IA : absent au départ. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
+- Turbos (`Turbo`, pur) : saut (Espace, A), vol en maintenant, élan (Maj, R1). `RobotService` vérifie la durée en l'air et
+  la vitesse ; une barrière invisible au-dessus des murs garde les robots dans l'arène sans arrêter les tirs.
+- Écraser : `CombatService.retomber` mesure lui-même la chute ; dégâts `Combat.Direct` (dessus) et `Combat.Onde` (autour).
+- Laser : `Combat.salve` (chauffe, puis rafale ou rayon continu ; C, croix droite pour choisir). L'attribut `Canon` allume les
+  voyants du canon chez tout le monde.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

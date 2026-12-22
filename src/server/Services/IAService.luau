@@ -10,6 +10,7 @@ local Cerveau = require(Robots.Cerveau)
 local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
+local Turbo = require(Robots.Turbo)
 local CombatService = require(script.Parent.CombatService)
 local RobotService = require(script.Parent.RobotService)
 
@@ -34,6 +35,9 @@ type Pilote = {
 	Garde: number, -- bloque jusqu'à ce moment
 	Choc: number,
 	Envoi: number,
+	Dash: number,
+	Saut: number,
+	Vise: Vector2, -- écart de visée du rayon continu
 }
 
 local pilote: Pilote?
@@ -66,10 +70,13 @@ local function creer(numeroNiveau: number)
 		if pilote and pilote.Modele == modele then
 			retirer()
 		end
-	end, function(poussee)
+	end, function(poussee, haut)
 		local p = pilote
 		if p and p.Modele == modele then
 			Conduite.pousser(p.Conduite, poussee)
+			if haut then
+				Turbo.rebondir(p.Conduite.Turbo, haut)
+			end
 		end
 	end, niveau.Force)
 	RobotService.placer(modele)
@@ -90,6 +97,9 @@ local function creer(numeroNiveau: number)
 		Garde = 0,
 		Choc = 0,
 		Envoi = 0,
+		Dash = os.clock() + math.min(niveau.Dash, 1e6),
+		Saut = os.clock() + math.min(niveau.Saut * 0.6, 1e6),
+		Vise = Vector2.zero,
 	}
 	evenement:SetAttribute("Niveau", numeroNiveau)
 end
@@ -116,7 +126,26 @@ local function penser(p: Pilote, dt: number)
 	local but = cible(p)
 	local moi = p.Racine.Position
 	local voulu = Cerveau.decider(p.Cerveau, moi, but and but.Position, maintenant, alea)
-	Conduite.avancer(p.Conduite, p.Racine, voulu * n.Allure, dt, rayon)
+	voulu *= n.Allure
+	local vole = false
+	if but then
+		local ecart = (but.Position - moi) * Vector3.new(1, 0, 1)
+		local loin = ecart.Magnitude
+		if p.Conduite.Turbo.Air then
+			-- Il vole jusqu'au-dessus de sa cible, puis coupe les turbos.
+			vole = loin > 3
+			voulu = if vole then ecart.Unit else Vector3.zero
+		elseif maintenant >= p.Saut and loin > 8 and loin < 26 and maintenant >= p.Tend then
+			if Conduite.sauter(p.Conduite, p.Racine) then
+				p.Saut = maintenant + n.Saut * (0.8 + 0.4 * alea())
+			end
+		elseif maintenant >= p.Dash and loin > 12 and loin < 40 and voulu.Magnitude > 0.5 then
+			if Conduite.dash(p.Conduite, p.Racine, voulu) then
+				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
+			end
+		end
+	end
+	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, rayon, vole)
 	if not but then
 		return
 	end
@@ -167,13 +196,19 @@ local function penser(p: Pilote, dt: number)
 	end
 	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
-			p.Tir = maintenant + math.max(n.Tir * (0.8 + 0.4 * alea()), Combat.Recharge)
-			numero += 1
-			local d = Combat.direction(p.Lacet + (alea() * 2 - 1) * n.Erreur, p.Site + (alea() * 2 - 1) * n.Erreur * 0.4)
-			CombatService.tirer(p.Modele, bouche + d * Combat.LongueurBouche, d, numero)
+			p.Tir = maintenant + math.max(n.Tir * (0.8 + 0.4 * alea()), Combat.Recharge + 2.5)
+			p.Vise = Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * n.Erreur * 0.6
+			CombatService.chauffer(p.Modele, if alea() < 0.6 then "Rafale" else "Continu")
 		else
 			p.Tir = maintenant + 0.3
 		end
+	end
+	local mode = CombatService.salve(p.Modele)
+	if mode then
+		numero += 1
+		local ecart = if mode == "Continu" then p.Vise else Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * n.Erreur
+		local d = Combat.direction(p.Lacet + ecart.X, p.Site + ecart.Y * 0.4)
+		CombatService.tirer(p.Modele, bouche + d * Combat.LongueurBouche, d, numero)
 	end
 end
 

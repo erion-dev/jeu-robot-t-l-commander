@@ -63,6 +63,19 @@ for n, seg, q, c in montes:
         cou = Matrix.Translation((0, 0, 5.775)); loc = cou @ Matrix.Scale(k, 4) @ cou.inverted() @ loc
     if seg[:-1] == "Pince": loc = Matrix.Scale(float(re.search(r"EchellePince = ([\d.]+)", open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read())[1]), 4) @ loc
     objs.append((lien(n, src[n]), seg, q, loc))
+# turbos et voyants du canon : mêmes places que dans AnimationController
+import bmesh
+for noms, seg, axe, places, taille in (
+    [(n, "Corps", a, [(x, 4.6 + y, 0) for x in (-3.05, 3.05)], (d / 2, h)) for n, a, y, h, d in
+        (("Noyau", 0, .6, 0, .95), ("Coque", 1, 0, 1.2, 1), ("Accent", 1, .3, .16, 1.06), ("Noyau", 1, -.7, .25, .7), ("Noyau", 1, -.92, .25, .95), ("Voyant", 1, -1.03, .06, .7))]
+    + [("Voyant", "Canon", 0, [(0, .17, -1.1 - n * .3) for n in range(1, 6)], (.045, 0))]):
+    if "Voyant" not in M: M["Voyant"] = mat("v", (.02, .5, 1), .5, 0, 4)
+    for p in places:
+        me = bpy.data.meshes.new(noms); bm = bmesh.new()
+        if axe: bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=taille[0], radius2=taille[0], depth=taille[1])
+        else: bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=taille[0])
+        bm.to_mesh(me); bm.free(); me.materials.append(M[noms])
+        objs.append((lien(noms, me), seg, None, Matrix.Translation((p[0], -p[2], p[1]))))
 def cf(v): return B @ Matrix(((v[3], v[4], v[5], v[0]), (v[6], v[7], v[8], v[1]), (v[9], v[10], v[11], v[2]), (0, 0, 0, 1))) @ B.inverted()
 
 # sol : même relief que le test

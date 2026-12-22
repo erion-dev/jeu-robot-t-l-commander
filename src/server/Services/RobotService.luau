@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local CombatService = require(script.Parent.CombatService)
 
 local RobotService = {}
@@ -13,10 +14,12 @@ local CONTROLE = 0.25 -- secondes entre deux vérifications
 local MARGE_VITESSE = 1.6
 local MARGE_STUDS = 3
 local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
+local MARGE_DASH = 11 -- en plus, juste après un élan
+local VOL_MAX = Turbo.Vol + 3.5 -- secondes en l'air : au-delà, il triche
 local LIMITE = 75 -- distance au centre
 local BAS, HAUT = -10, 25
 
-type Suivi = { Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number }
+type Suivi = { Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
 local departs: { CFrame } = {}
 local dossier: Folder
@@ -131,7 +134,7 @@ local function creer(joueur: Player)
 	end)
 	RobotService.placer(modele)
 	racine:SetNetworkOwner(joueur)
-	suivis[joueur] = { Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1 }
+	suivis[joueur] = { Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Sol = os.clock(), BonneSol = depart }
 end
 
 function retirer(joueur: Player)
@@ -165,7 +168,16 @@ local function verifier(joueur: Player, suivi: Suivi)
 	end
 	-- Un robot blessé doit aller moins vite ; la limite baisse en une seconde, le temps qu'il freine.
 	suivi.Allure = math.max(CombatService.allure(modele), suivi.Allure - dt)
-	local marge = MARGE_STUDS + (if CombatService.pousse(modele) then MARGE_COUP else 0)
+	local hauteur = CombatService.hauteur(modele)
+	if hauteur > 1 then
+		suivi.Allure = math.max(suivi.Allure, 0.85) -- en l'air, les pattes perdues ne freinent plus
+	end
+	if hauteur < 4 then
+		suivi.Sol = maintenant
+	end
+	local marge = MARGE_STUDS
+		+ (if CombatService.pousse(modele) then MARGE_COUP else 0)
+		+ (if maintenant - suivi.Dash < 0.8 then MARGE_DASH else 0)
 	local p = suivi.Racine.Position
 	local trajet = (p - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
@@ -173,8 +185,14 @@ local function verifier(joueur: Player, suivi: Suivi)
 		ramener(suivi, suivi.Depart)
 	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + marge) then
 		ramener(suivi, suivi.Bonne)
+	elseif maintenant - suivi.Sol > VOL_MAX then
+		suivi.Sol = maintenant
+		ramener(suivi, suivi.BonneSol)
 	else
 		suivi.Bonne = suivi.Racine.CFrame
+		if hauteur < 1 then
+			suivi.BonneSol = suivi.Bonne
+		end
 	end
 end
 
@@ -188,6 +206,17 @@ function RobotService.demarrer(places: { CFrame })
 	dossier = Instance.new("Folder")
 	dossier.Name = "Robots"
 	dossier.Parent = workspace
+
+	-- Élan annoncé par le joueur : seulement si le précédent est assez vieux.
+	local elan = Instance.new("RemoteEvent")
+	elan.Name = "Dash"
+	elan.OnServerEvent:Connect(function(joueur: Player)
+		local suivi = suivis[joueur]
+		if suivi and os.clock() - suivi.Dash >= Turbo.ReposDash - 0.2 then
+			suivi.Dash = os.clock()
+		end
+	end)
+	elan.Parent = ReplicatedStorage
 
 	Players.PlayerAdded:Connect(creer)
 	Players.PlayerRemoving:Connect(retirer)

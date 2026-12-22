@@ -1,7 +1,7 @@
 --!strict
 -- Commandes et affichage du combat. Frapper avec les pinces : clic gauche, gâchette droite ou bouton
--- (maintenir pour enchaîner), sur la partie regardée. Tirer, plus rare : clic droit, gâchette gauche ou
--- bouton. Bloquer (maintenir) : F, L1 ou bouton. Pince tendue, pour saisir
+-- (maintenir pour enchaîner), sur la partie regardée. Laser, plus rare : clic droit, gâchette gauche ou
+-- bouton ; il chauffe puis part en rafale ou en rayon continu (C, croix droite ou bouton pour choisir). Bloquer (maintenir) : F, L1 ou bouton. Pince tendue, pour saisir
 -- et arracher une patte (maintenir) : E, X (manette) ou bouton. Se
 -- réparer (maintenir) : G, croix bas ou bouton. Le serveur décide de tout le reste.
 
@@ -38,6 +38,12 @@ local pleine = false -- la pince garde une patte arrachée
 local priseDebut: number? = nil
 local prochainTir, prochainArrache, numero = 0, 0, 0
 local toucheJusqua, messageJusqua = 0, 0
+local mode: Combat.Mode = "Rafale"
+local salve: Combat.Salve?
+local barreTurbo: Frame
+local boutonSaut: TextButton
+local boutonDash: TextButton
+local boutonMode: TextButton
 
 local panneau: Frame
 local schemaMoi: EtatRobot.Schema
@@ -71,21 +77,55 @@ end
 local PORTEE_ETAT = 60 -- distance à laquelle on voit l'état de l'adversaire
 local texteVise: TextLabel
 
+local function envoyer(nom: string, ...: any)
+	local evenement = ReplicatedStorage:FindFirstChild(nom) :: RemoteEvent?
+	if evenement then
+		evenement:FireServer(...)
+	end
+end
+
+-- Lance la chauffe du laser ; `mitrailler` envoie la suite.
 local function tirer()
-	local modele, canon = ViseeController.tir()
+	local modele = ViseeController.tir()
 	local maintenant = os.clock()
-	if not (modele and canon) or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) or next(soins) or MenuController.ouvert() then
+	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) or next(soins) or MenuController.ouvert() then
 		return
 	end
-	prochainTir = maintenant + Combat.Recharge
-	numero += 1
+	local s = Combat.salve(mode, maintenant)
+	salve = s
+	prochainTir = s.Fin + Combat.Recharge
+	envoyer("Charger", mode)
+end
+
+local function changerMode()
+	mode = if mode == "Rafale" then "Continu" else "Rafale"
+	dire(if mode == "Rafale" then "Laser : rafale" else "Laser : rayon continu", 1.2)
+end
+
+-- Coups de la salve en cours, au rythme prévu.
+local function mitrailler()
+	local s = salve
+	local modele, canon = ViseeController.tir()
+	if not s then
+		return
+	end
+	if not (modele and canon) or next(gardes) or next(soins) or s.Coups <= 0 then
+		salve = nil
+		return
+	end
+	local maintenant = os.clock()
 	local direction = canon.LookVector
 	local origine = canon * Vector3.new(0, 0, -Arachnide.LongueurCanon)
-	EffetsController.tir(`{modele.Name}/{numero}`, origine, direction, modele)
-	AnimationController.reculer(modele)
-	local evenement = ReplicatedStorage:FindFirstChild("Tirer") :: RemoteEvent?
-	if evenement then
-		evenement:FireServer(origine, direction, numero)
+	if s.Mode == "Continu" and maintenant >= s.Debut then
+		EffetsController.rayon(modele, origine, EffetsController.viser(modele, origine, direction))
+	end
+	if Combat.coupSuivant(s, maintenant, 0) then
+		numero += 1
+		if s.Mode == "Rafale" then
+			EffetsController.tir(`{modele.Name}/{numero}`, origine, direction, modele)
+			AnimationController.reculer(modele)
+		end
+		envoyer("Tirer", origine, direction, numero)
 	end
 end
 
@@ -186,7 +226,8 @@ local function placer(tactile: boolean)
 end
 
 local function rafraichir(dt: number)
-	EffetsController.avancer(dt)
+	mitrailler()
+	EffetsController.avancer(dt, AnimationController.bouche)
 	local maintenant = os.clock()
 	local modele = ViseeController.tir()
 	if message.Visible and maintenant > messageJusqua then
@@ -200,6 +241,9 @@ local function rafraichir(dt: number)
 	boutonArrache.Visible = modele ~= nil and tactile
 	boutonBloque.Visible = modele ~= nil and tactile
 	boutonRepare.Visible = modele ~= nil and tactile
+	for _, b in { boutonSaut, boutonDash, boutonMode } do
+		b.Visible = modele ~= nil and tactile
+	end
 	if MenuController.ouvert() then
 		table.clear(appuis)
 	end
@@ -243,6 +287,11 @@ local function rafraichir(dt: number)
 	local equilibre = ((modele:GetAttribute("Equilibre") or 100) :: number) / 100
 	barreEquilibre.Size = UDim2.fromScale(math.clamp(equilibre, 0, 1), 1)
 	barreEquilibre.BackgroundColor3 = if equilibre > 0.35 then BLEU else ROUGE
+	local carburant, elan = PilotageController.turbo()
+	barreTurbo.Size = UDim2.fromScale(carburant, 1)
+	barreTurbo.BackgroundColor3 = if carburant > 0.3 then Color3.fromRGB(40, 190, 255) else ORANGE
+	boutonDash.BackgroundTransparency = if elan >= 1 then 0.1 else 0.65
+	boutonMode.Text = if mode == "Rafale" then "RAFALE" else "RAYON"
 	local pattes = (modele:GetAttribute("Pattes") or "99999999") :: string
 	local etat = Equilibre.etat(pattes)
 
@@ -282,7 +331,11 @@ local function rafraichir(dt: number)
 	elseif not etat.Debout then
 		texteAide.Text = "Trop de pattes perdues : tu rampes"
 	else
-		texteAide.Text = if tactile then "" elseif manette then "RT : coup · LT : tir · L1 : bloquer" else "Clic : coup · droit : tir · F : bloquer"
+		local n = math.floor(maintenant / 5) % 3
+		texteAide.Text = if tactile then ""
+			elseif n == 0 then (if manette then "RT : coup · LT : laser · L1 : bloquer" else "Clic : coup · droit : laser · F : bloquer")
+			elseif n == 1 then (if manette then "A : sauter, maintenir : voler · R1 : dash" else "Espace : sauter, voler · Maj : dash")
+			else (if manette then "Croix droite : rafale ou rayon" else "C : rafale ou rayon continu")
 	end
 	-- Partie que toucherait un coup.
 	local proche = plusProche(modele, Combat.PorteeCoup)
@@ -303,7 +356,7 @@ local function interface()
 	panneau.Name = "Etat"
 	panneau.AnchorPoint = Vector2.new(0.5, 1)
 	panneau.Position = UDim2.new(0.5, 0, 1, -10)
-	panneau.Size = UDim2.fromOffset(290, 50)
+	panneau.Size = UDim2.fromOffset(290, 68)
 	panneau.BackgroundColor3 = FOND
 	panneau.BackgroundTransparency = 0.25
 	panneau.Visible = false
@@ -336,6 +389,7 @@ local function interface()
 		return plein
 	end
 	barreEquilibre = barre("Équilibre", 8)
+	barreTurbo = barre("Turbos", 26)
 	schemaMoi = EtatRobot.nouveau(gui, "MonRobot")
 	schemaEnnemi = EtatRobot.nouveau(gui, "Adversaire")
 	schemaEnnemi.Cadre.AnchorPoint = Vector2.new(1, 1)
@@ -356,7 +410,7 @@ local function interface()
 		return t
 	end
 	texteAide = texte(12)
-	texteAide.Position = UDim2.fromOffset(6, 27)
+	texteAide.Position = UDim2.fromOffset(6, 46)
 	texteAide.Size = UDim2.new(1, -12, 0, 16)
 	texteAide.TextScaled = false
 	texteAide.Parent = panneau
@@ -409,6 +463,21 @@ local function interface()
 			soins[entree] = true
 		end
 	end)
+	local bleu = Color3.fromRGB(20, 130, 185)
+	boutonSaut = bouton("Saut", "SAUT", 76, -258, -68)
+	boutonSaut.BackgroundColor3 = bleu
+	boutonSaut.InputBegan:Connect(function(entree)
+		if entree.UserInputType == Enum.UserInputType.Touch then
+			PilotageController.sauter(entree, true)
+		end
+	end)
+	boutonDash = bouton("Dash", "DASH", 62, -246, -156)
+	boutonDash.BackgroundColor3 = bleu
+	boutonDash.Activated:Connect(PilotageController.dash)
+	boutonMode = bouton("Mode", "RAFALE", 54, -228, -232)
+	boutonMode.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
+	boutonMode.TextSize = 11
+	boutonMode.Activated:Connect(changerMode)
 	boutonTir.Activated:Connect(tirer)
 	boutonCoup.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
@@ -420,6 +489,7 @@ local function interface()
 		gardes[entree] = nil
 		tensions[entree] = nil
 		soins[entree] = nil
+		PilotageController.sauter(entree, false)
 	end)
 	boutonArrache.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
@@ -521,7 +591,44 @@ local function ecouter()
 			EffetsController.impact(position, true)
 		end
 		if cible then
-			touche(modele, cible, info, 1)
+			touche(modele, cible, info, 0.35)
+		end
+	end)
+	evenement("RayonVu").OnClientEvent:Connect(function(modele: Model?, point: Vector3, cible: Model?, info: Touche?)
+		if not modele then
+			return
+		end
+		-- Le nôtre est déjà dessiné, plus précisément.
+		local bouche = AnimationController.bouche(modele)
+		if bouche and modele:GetAttribute("Pilote") ~= joueur.UserId then
+			EffetsController.rayon(modele, bouche.Position, point)
+		end
+		if cible and info then
+			if info.Arrachee then
+				EffetsController.impact(point, true)
+			end
+			touche(modele, cible, info, 0.15)
+		end
+	end)
+	evenement("EcraseVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, direct: boolean, poussee: Vector3, arrachee: boolean)
+		if not (modele and cible and modele.PrimaryPart and cible.PrimaryPart) then
+			return
+		end
+		local bas = Vector3.new(0, -Arachnide.Racine.Hauteur, 0)
+		EffetsController.atterrir((if direct then cible.PrimaryPart else modele.PrimaryPart).Position + bas, true)
+		if direct or arrachee then
+			EffetsController.impact(cible.PrimaryPart.Position + Vector3.new(0, 2, 0), true)
+		end
+		if modele:GetAttribute("Pilote") == joueur.UserId then
+			toucheJusqua = os.clock() + 0.3
+			dire(if arrachee then "Patte arrachée !" elseif direct then "Écrasé !" else "Onde de choc !", 1.2)
+			if direct then
+				PilotageController.pousser(-poussee.Unit * 10, 15)
+			end
+		elseif cible:GetAttribute("Pilote") == joueur.UserId then
+			dire(if direct then "Il t'a écrasé !" else "Onde de choc !", 1.2)
+			VisionController.troubler(if direct then 0.9 else 0.4)
+			PilotageController.pousser(poussee)
 		end
 	end)
 	evenement("CoupVu").OnClientEvent:Connect(function(modele: Model?, bras: number?, lacet: number, cible: Model?, position: Vector3, poussee: Vector3, info: Touche)
@@ -596,6 +703,12 @@ function CombatController.demarrer()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
+	ContextActionService:BindAction("ModeLaser", function(_, etat)
+		if etat == Enum.UserInputState.Begin and ViseeController.tir() and not MenuController.ouvert() then
+			changerMode()
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.C, Enum.KeyCode.DPadRight)
 	ContextActionService:BindAction("ArracherPatte", function(_, etat)
 		tensions.touche = if etat == Enum.UserInputState.Begin and ViseeController.tir() then true else nil
 		return Enum.ContextActionResult.Pass

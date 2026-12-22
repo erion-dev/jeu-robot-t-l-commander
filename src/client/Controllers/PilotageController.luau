@@ -1,6 +1,7 @@
 --!strict
 -- Télécommande : les commandes habituelles de Roblox (clavier, manche tactile, manette) dirigent le
 -- robot par rapport à la caméra. R, Y (manette) ou le bouton : passer du robot à son personnage.
+-- Espace, A (manette) ou SAUT : sauter ; maintenir pour voler. Maj gauche, R1 ou DASH : élan.
 -- V, croix haut (manette) ou le bouton : passer de la première personne à la vue de derrière.
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -9,6 +10,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
+local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
+local EffetsController = require(script.Parent.EffetsController)
+local MenuController = require(script.Parent.MenuController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local PilotageController = {}
@@ -21,6 +25,7 @@ local premiere = true
 local conduite: Conduite.Conduite?
 local bouton: TextButton
 local boutonVue: TextButton
+local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
@@ -74,15 +79,19 @@ local function changerVue()
 	end
 end
 
--- Coup reçu par notre robot.
-function PilotageController.pousser(poussee: Vector3)
+-- Coup reçu par notre robot. `haut` : rebond, après avoir écrasé quelqu'un.
+function PilotageController.pousser(poussee: Vector3, haut: number?)
 	if conduite then
 		Conduite.pousser(conduite, poussee)
+		if haut then
+			Turbo.rebondir(conduite.Turbo, haut)
+		end
 	end
 end
 
 local function basculer()
 	pilote = not pilote
+	table.clear(sauts)
 	appliquer()
 end
 
@@ -101,9 +110,44 @@ local function direction(): Vector3
 	return if voulu.Magnitude > 1 then voulu.Unit else voulu
 end
 
+-- `cle` : touche ou doigt qui maintient le saut.
+function PilotageController.sauter(cle: any, appuye: boolean)
+	sauts[cle] = if appuye and pilote and racine and not MenuController.ouvert() then true else nil
+	if sauts[cle] and racine and conduite then
+		Conduite.sauter(conduite, racine)
+	end
+end
+
+-- Élan dans la direction du manche, ou tout droit.
+function PilotageController.dash()
+	local camera, r, c = workspace.CurrentCamera, racine, conduite
+	if not (pilote and r and c and camera) or MenuController.ouvert() then
+		return
+	end
+	local vers = direction()
+	if vers.Magnitude < 0.1 then
+		vers = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+	end
+	if Conduite.dash(c, r, vers) then
+		EffetsController.son("Dash", r)
+		local evenement = ReplicatedStorage:FindFirstChild("Dash") :: RemoteEvent?
+		if evenement then
+			evenement:FireServer()
+		end
+	end
+end
+
+-- Turbos restants et élan prêt, de 0 à 1.
+function PilotageController.turbo(): (number, number)
+	if not conduite then
+		return 1, 1
+	end
+	return conduite.Turbo.Carburant, 1 - conduite.Turbo.Repos / Turbo.ReposDash
+end
+
 local function conduire(dt: number)
 	if racine and conduite then
-		Conduite.avancer(conduite, racine, direction(), dt, rayon)
+		Conduite.avancer(conduite, racine, direction(), dt, rayon, pilote and next(sauts) ~= nil)
 	end
 end
 
@@ -155,6 +199,22 @@ function PilotageController.demarrer()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.V, Enum.KeyCode.DPadUp)
+
+	-- Avant les commandes de Roblox, qui gardent le bouton A pour elles.
+	local priorite = Enum.ContextActionPriority.High.Value + 1
+	ContextActionService:BindActionAtPriority("Sauter", function(_, etat)
+		PilotageController.sauter("touche", etat == Enum.UserInputState.Begin)
+		return Enum.ContextActionResult.Pass
+	end, false, priorite, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
+	ContextActionService:BindActionAtPriority("Dash", function(_, etat)
+		if not (pilote and racine) then
+			return Enum.ContextActionResult.Pass
+		end
+		if etat == Enum.UserInputState.Begin then
+			PilotageController.dash()
+		end
+		return Enum.ContextActionResult.Sink -- Maj ne verrouille pas la souris pendant le pilotage
+	end, false, priorite, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonR1)
 
 	task.spawn(function()
 		local module = joueur:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript

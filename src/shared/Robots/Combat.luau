@@ -8,14 +8,22 @@ local Combat = {
 	Corps = 100,
 	ViePatte = 40,
 	TeteExposee = 1.5,
-	Tir = { Tete = 25, Corps = 30, Patte = 30 },
+	-- Laser : il chauffe (lumière sur le canon), puis tire une salve, au choix du pilote.
+	Chauffe = 0.45,
+	Rafale = { Coups = 6, Ecart = 0.1, Degats = { Tete = 6, Corps = 7, Patte = 7 } },
+	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2 } }, -- 1,8 seconde
+	PorteeContinu = 140,
+	-- Écraser un robot en retombant : `Direct` dessus, `Onde` autour du point de chute.
+	ChuteMin = 3.5,
+	Direct = { Rayon = 5.5, Tete = 20, Corps = 16, Choc = 40 },
+	Onde = { Rayon = 11, Corps = 7, Patte = 12, Choc = 22, Poussee = 14 },
 	Coup = { Tete = 5, Corps = 11, Patte = 14 }, -- une série de trois sur la même patte l'arrache
 	DegatsArrachee = 8, -- au corps, quand une patte part
 	-- Garde : les pinces croisées devant arrêtent presque tout, sauf une prise.
 	Parade = 0.2, -- part des dégâts qui passe
 	ChocParade = 14, -- équilibre perdu à chaque coup bloqué
 	AllureGarde = 0.5,
-	Recharge = 6, -- secondes entre deux tirs : l'arme principale, ce sont les pinces
+	Recharge = 6, -- secondes entre deux salves : l'arme principale, ce sont les pinces
 	Vitesse = 450, -- studs par seconde
 	Rayon = 0.5,
 	Duree = 2.5,
@@ -78,6 +86,30 @@ function Combat.recharger(maintenant: number, prochain: number, recharge: number
 		return nil
 	end
 	return math.max(maintenant, prochain) + recharge
+end
+
+-- Salve de laser. Le nombre de coups et leur rythme sont comptés ici, pour l'écran et pour le serveur.
+export type Mode = "Rafale" | "Continu"
+export type Salve = { Mode: Mode, Debut: number, Coups: number, Prochain: number, Fin: number }
+function Combat.salve(mode: Mode, maintenant: number): Salve
+	local debut = maintenant + Combat.Chauffe
+	local c = if mode == "Continu" then Combat.Continu else Combat.Rafale
+	return { Mode = mode, Debut = debut, Coups = c.Coups, Prochain = debut, Fin = debut + c.Coups * c.Ecart }
+end
+
+-- Prend un coup de la salve s'il est temps. `avance` : secondes de tolérance (délai du réseau).
+function Combat.coupSuivant(s: Salve, maintenant: number, avance: number): boolean
+	if s.Coups <= 0 or maintenant < s.Prochain - avance then
+		return false
+	end
+	s.Coups -= 1
+	s.Prochain += (if s.Mode == "Continu" then Combat.Continu else Combat.Rafale).Ecart
+	return true
+end
+
+-- Force d'un écrasement selon la hauteur de chute ; nil : trop bas pour faire mal.
+function Combat.ecrasement(chute: number): number?
+	return if chute < Combat.ChuteMin then nil else math.clamp(chute / 8, 0.5, 1.6)
 end
 
 -- Patte qui frappe ou saisit vers `lacet` (repère du robot, 0 = devant) : une des deux mieux placées,

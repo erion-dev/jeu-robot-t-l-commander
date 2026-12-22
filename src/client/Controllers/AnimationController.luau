@@ -51,6 +51,17 @@ type Visuel = {
 	Prise: { Cible: Model, Patte: number, Debut: number }?, -- patte ennemie que notre pince tient
 	Tenue: { Bras: number, Pieces: { { Part: BasePart, Place: CFrame } } }?, -- patte volée, dans la pince
 	Saisie: { Par: Model, Patte: number, Debut: number }?, -- une pince tient notre patte
+	Vol: boolean,
+	Buses: { Attachment }, -- sorties des turbos
+	Flammes: { ParticleEmitter },
+	SonTurbo: Sound?,
+	Voyants: { BasePart }, -- lumières sur le canon, de l'arrière vers la bouche
+	Boule: BasePart, -- lumière qui grossit à la bouche pendant la chauffe
+	Lampe: PointLight,
+	CanonEtat: string?,
+	CanonQuand: number,
+	CanonVu: string,
+	Bouche: CFrame?,
 	Dernier: any, -- segments de l'image précédente
 }
 
@@ -110,6 +121,31 @@ local function bulle(dossier: Folder): BasePart
 	return p
 end
 
+-- Pièce simple ajoutée au modèle (turbos, lumières du canon).
+local function forme(dossier: Folder, sorte: Enum.PartType, taille: Vector3, couleur: Color3, matiere: Enum.Material): BasePart
+	local p = Instance.new("Part")
+	p.Shape = sorte
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Size = taille
+	p.Color = couleur
+	p.Material = matiere
+	p.Parent = dossier
+	return p
+end
+
+local CYAN = Color3.fromRGB(40, 190, 255)
+local BLANC = Color3.fromRGB(225, 250, 255)
+local AMBRE = Color3.fromRGB(255, 140, 30)
+local ETEINT = Color3.fromRGB(70, 18, 14)
+local VOYANTS = 5
+
+-- Où est la sortie de chaque turbo, sous le tuyau, dans le repère du corps.
+local TURBOS = { Vector3.new(-3.05, 4.6, 0), Vector3.new(3.05, 4.6, 0) }
+
 local exploser: (Model) -> ()
 
 local function monter(modele: Model)
@@ -167,6 +203,38 @@ local function monter(modele: Model)
 		EffetsController.reparee(place + Vector3.new(0, 2, 0))
 	end
 	local poussiere = emetteurs(dossier, 8)
+	local function poser(part: BasePart, segment: string, place: CFrame): BasePart
+		table.insert(pieces, { Part = part, Place = place, Segment = segment })
+		return part
+	end
+	local buses, flammes = {}, {}
+	local couleurs = genre.Reglages.Couleurs
+	local debout = CFrame.Angles(0, 0, math.pi / 2) -- un cylindre Roblox est couché
+	for _, place in TURBOS do
+		local function tuyau(y: number, long: number, large: number, couleur: Color3, matiere: Enum.Material)
+			poser(forme(dossier, Enum.PartType.Cylinder, Vector3.new(long, large, large), couleur, matiere), "Corps", CFrame.new(place + Vector3.new(0, y, 0)) * debout)
+		end
+		poser(forme(dossier, Enum.PartType.Ball, Vector3.one * 0.95, couleurs.Noyau, Enum.Material.Metal), "Corps", CFrame.new(place + Vector3.new(0, 0.6, 0)))
+		tuyau(0, 1.2, 1, couleurs.Coque, Enum.Material.Metal)
+		tuyau(0.3, 0.16, 1.06, couleurs.Accent, Enum.Material.Metal)
+		tuyau(-0.7, 0.25, 0.7, couleurs.Noyau, Enum.Material.Metal)
+		tuyau(-0.92, 0.25, 0.95, couleurs.Noyau, Enum.Material.Metal)
+		tuyau(-1.03, 0.06, 0.7, CYAN, Enum.Material.Neon)
+		local bus = Instance.new("Attachment")
+		bus.Parent = poussiere[1].Parent and (poussiere[1].Parent :: Instance).Parent
+		table.insert(buses, bus)
+		table.insert(flammes, EffetsController.flamme(bus))
+	end
+	local voyants = {}
+	for n = 1, VOYANTS do
+		local part = forme(dossier, Enum.PartType.Ball, Vector3.one * 0.09, CYAN, Enum.Material.Neon)
+		voyants[n] = poser(part, "Canon", CFrame.new(0, 0.17, -1.1 - n * 0.3))
+	end
+	local boule = poser(forme(dossier, Enum.PartType.Ball, Vector3.one * 0.1, BLANC, Enum.Material.Neon), "Canon", CFrame.new(0, 0, -genre.Reglages.LongueurCanon - 0.1))
+	boule.Transparency = 1
+	local lampe = Instance.new("PointLight")
+	lampe.Range = 7
+	lampe.Parent = boule
 	local blessure = Instance.new("Attachment")
 	blessure.Name = "Blessure"
 	blessure.Parent = poussiere[1].Parent and (poussiere[1].Parent :: Instance).Parent
@@ -209,6 +277,17 @@ local function monter(modele: Model)
 		Prise = nil,
 		Tenue = nil,
 		Saisie = nil,
+		Vol = false,
+		Buses = buses,
+		Flammes = flammes,
+		SonTurbo = EffetsController.boucle("Turbo", buses[1]),
+		Voyants = voyants,
+		Boule = boule,
+		Lampe = lampe,
+		CanonEtat = nil,
+		CanonQuand = 0,
+		CanonVu = "",
+		Bouche = nil,
 		Dernier = nil,
 	}
 	if not modele:IsDescendantOf(workspace) or modele:GetAttribute("Detruit") then
@@ -328,11 +407,83 @@ function exploser(modele: Model)
 	v.Dossier:Destroy()
 end
 
--- Recul du canon après un tir.
+-- Recul du canon à chaque coup d'une rafale.
 function AnimationController.reculer(modele: Model)
 	local v = visuels[modele]
 	if v then
-		v.Recul = 1
+		v.Recul = 0.6
+	end
+end
+
+-- Bout du canon affiché.
+function AnimationController.bouche(modele: Model): CFrame?
+	local v = visuels[modele]
+	return if v then v.Bouche else nil
+end
+
+-- Lumières du canon : bleu prêt, blanc qui monte pendant la chauffe, orange qui se remplit en recharge.
+local function eclairer(v: Visuel)
+	local etat = (v.Modele:GetAttribute("Canon") or "Pret") :: string
+	local maintenant = os.clock()
+	if etat ~= v.CanonEtat then
+		if etat == "Chauffe" and v.CanonEtat then
+			EffetsController.son("Charge", v.Boule)
+		end
+		v.CanonEtat, v.CanonQuand = etat, maintenant
+	end
+	local t = maintenant - v.CanonQuand
+	local chauffe = if etat == "Chauffe" then math.clamp(t / Combat.Chauffe, 0, 1) elseif etat == "Tir" then 1 else 0
+	local part = if etat == "Vide" then t / Combat.Recharge elseif etat == "Chauffe" then chauffe else 1
+	local allumes = math.clamp(math.floor(part * VOYANTS + 0.01), 0, VOYANTS)
+	local vu = etat .. allumes
+	if vu ~= v.CanonVu then
+		v.CanonVu = vu
+		local couleur = if etat == "Vide" then AMBRE elseif etat == "Pret" then CYAN else BLANC
+		for n, voyant in v.Voyants do
+			voyant.Color = if n <= allumes then couleur else ETEINT
+		end
+		v.Lampe.Color = if etat == "Vide" then AMBRE else CYAN
+	end
+	local vibre = 1 + 0.15 * math.sin(maintenant * 60)
+	v.Boule.Transparency = if chauffe > 0 then 0.1 else 1
+	v.Boule.Size = Vector3.one * (0.1 + 0.75 * chauffe * vibre)
+	v.Lampe.Brightness = if etat == "Vide" then 0.3 else 1 + 5 * chauffe
+	v.Lampe.Range = 7 + 9 * chauffe
+end
+
+-- En l'air ? Mesuré pareil pour tous les robots. Montre aussi la retombée et les flammes des turbos.
+local function voler(v: Visuel, corps: CFrame?)
+	local p = v.Racine.Position
+	local touche = workspace:Raycast(p, Vector3.new(0, -40, 0), rayon)
+	local hauteur = if touche then touche.Distance - v.Marche.robot.Racine.Hauteur else 0
+	local vitesse = v.Racine.AssemblyLinearVelocity
+	if v.Vol and hauteur < 0.6 then
+		v.Vol = false
+		if touche then
+			EffetsController.atterrir(touche.Position, false)
+		end
+	elseif hauteur > 1.1 then
+		v.Vol = true
+	end
+	local plat = vitesse * Vector3.new(1, 0, 1)
+	local elan = plat.Magnitude > v.Marche.robot.Vitesse * 1.9
+	local pousse = elan or (v.Vol and vitesse.Y > -4)
+	if corps then
+		-- Vers le bas en vol, à l'opposé du mouvement pendant un élan.
+		local sens = if elan then (-plat.Unit - corps.UpVector * 0.3).Unit else -corps.UpVector
+		local cote = corps.RightVector
+		if math.abs(cote:Dot(sens)) > 0.9 then
+			cote = corps.LookVector
+		end
+		for n, bus in v.Buses do
+			bus.WorldCFrame = CFrame.fromMatrix(corps * (TURBOS[n] - Vector3.new(0, 1.1, 0)), sens:Cross(cote).Unit, sens)
+		end
+	end
+	for _, flamme in v.Flammes do
+		flamme.Enabled = pousse
+	end
+	if v.SonTurbo then
+		v.SonTurbo.Volume += ((if pousse then 0.5 else 0) - v.SonTurbo.Volume) * 0.2
 	end
 end
 
@@ -538,7 +689,10 @@ local function afficher(dt: number)
 		v.Frappe *= math.exp(-5 * dt)
 		-- En tombant, il bascule plus fort du côté où il lui manque des pattes.
 		local penche = etat.Penche * (if chute then 1.5 else 1) + v.CoteFrappe * 0.4 * v.Frappe
+		voler(v, if v.Dernier then v.Dernier.Corps else nil)
+		eclairer(v)
 		local s = v.Marche:avancer(v.Racine.CFrame, dt, {
+			Vol = v.Vol,
 			Absentes = etat.Absentes,
 			Penche = penche,
 			Baisse = if chute or not etat.Debout then 1.9 else 0,
@@ -578,6 +732,7 @@ local function afficher(dt: number)
 			end
 		end
 		ViseeController.suivre(v.Racine, vise.Oeil, vise.Canon, s.Corps, dt)
+		v.Bouche = vise.Canon * CFrame.new(0, 0, -v.Marche.robot.LongueurCanon)
 		vise.Canon *= CFrame.new(0, 0, v.Recul * 0.6)
 		for _, piece in v.Pieces do
 			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]

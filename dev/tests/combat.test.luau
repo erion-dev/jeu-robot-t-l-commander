@@ -122,6 +122,84 @@ do
 		assert(not a or (n.Tir < a.Tir and n.Coup < a.Coup and n.Prise < a.Prise and n.Garde > a.Garde and n.Erreur < a.Erreur and n.Force > a.Force), `{n.Nom} pas plus dur`)
 	end
 end
+-- Turbos : saut simple, vol limité, plafond, plein refait, élan limité ; la hauteur suit la physique du jeu.
+do
+	local Turbo = load(P .. "Turbo.luau")
+	local function vol(tenu: boolean): (number, number, any)
+		local t, h, temps, haut = Turbo.nouveau(), 0, 0, 0
+		assert(Turbo.sauter(t) and not Turbo.sauter(t), "double saut")
+		repeat
+			local vy = Turbo.avancer(t, 1 / 60, tenu, h, t.VY)
+			h = math.max(0, h + (vy or 0) / 60)
+			haut = math.max(haut, h)
+			temps += 1 / 60
+			assert(temps < 20, "ne retombe jamais")
+		until not t.Air
+		return haut, temps, t
+	end
+	local h1, t1 = vol(false)
+	local h2, t2, etat = vol(true)
+	print(`saut : {math.round(h1 * 10) / 10} studs, {math.round(t1 * 10) / 10} s ; en volant : {math.round(h2 * 10) / 10} studs, {math.round(t2 * 10) / 10} s`)
+	assert(h1 > 4 and h1 < 7 and t1 < 1.3 and h2 <= Turbo.Plafond + 1.5 and h2 > 9 and t2 > 3 and t2 < Turbo.Vol + 2)
+	assert(etat.Carburant < 0.05, "carburant pas vidé")
+	for _ = 1, 60 * Turbo.Plein do Turbo.avancer(etat, 1 / 60, true, 0, 0) end
+	assert(etat.Carburant > 0.99 and not etat.Air, "plein pas refait")
+	local avant = Vector3.new(0, 0, -1)
+	assert(Turbo.dash(etat, avant) and not Turbo.dash(etat, avant), "élan sans repos")
+	-- Posé sur un robot : il finit par en repartir.
+	local t = Turbo.nouveau()
+	Turbo.sauter(t)
+	local reparti = false
+	for _ = 1, 200 do
+		local _, coince = Turbo.avancer(t, 1 / 60, false, 3.2, 0)
+		reparti = reparti or coince
+	end
+	assert(reparti, "reste coincé sur un robot")
+	-- Écraser : plus haut fait plus mal, un petit pas ne fait rien, une chute ne tue pas d'un coup.
+	assert(Combat.ecrasement(2) == nil and Combat.ecrasement(12) > Combat.ecrasement(h1), "écrasement")
+	assert(Combat.ecrasement(99) * Combat.Direct.Tete * 1.35 * Combat.TeteExposee < Combat.Tete, "écrasement mortel d'un coup")
+end
+-- Laser : nombre de coups et durée exacts, même si l'écran rame ou si on en demande trop.
+do
+	for _, mode in { "Rafale", "Continu" } do
+		local c = Combat[mode]
+		for _, dt in { 1 / 240, 1 / 60, 1 / 15 } do
+			local s, coups, fin = Combat.salve(mode, 10), 0, 0
+			for i = 0, 5 / dt do
+				local maintenant = 10 + i * dt
+				if Combat.coupSuivant(s, maintenant, 0) then
+					assert(maintenant >= 10 + Combat.Chauffe, "tire avant la fin de la chauffe")
+					coups += 1
+					fin = maintenant
+				end
+			end
+			assert(coups == c.Coups and fin <= s.Fin + 0.2, `{mode} : {coups} coups`)
+		end
+		for zone, d in c.Degats do
+			print(`{mode} sur {zone} : {math.round(d * c.Coups * 10) / 10} si tout touche`)
+			assert(d * c.Coups * 1.35 * Combat.TeteExposee < 100, "une salve tue")
+		end
+	end
+end
+-- En vol : aucune jambe tendue ou cassée, puis tous les pieds se reposent au sol.
+do
+	local m = Demarche.new(Arachnide, Fiche, CFrame.new(0, 4.2, 0), function() return 0 end)
+	local s
+	for i = 1, 240 do
+		local h = if i <= 120 then 9 * math.sin(math.pi * i / 120) else 0
+		s = m:avancer(CFrame.new(0, 4.2 + h, -i * 0.15), 1 / 60, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Vol = i < 118 and i > 3 })
+		assert(s.Corps.Position.Magnitude < 100, "corps cassé en vol")
+		if i > 20 and i < 110 then
+			assert(math.abs(s.Corps.Position.Y - h) < 1.5, `corps décalé en vol : {s.Corps.Position.Y} pour {h}`)
+			for k, pied in m.pieds do
+				assert(s.Pattes[k].Atteint, "patte tendue en vol")
+				assert(pied.Position.Y > h - 1.5, "pied qui traîne")
+			end
+		end
+	end
+	for _ = 1, 60 do m:avancer(CFrame.new(0, 4.2, -36), 1 / 60, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Vol = false }) end
+	for _, pied in m.pieds do assert(math.abs(pied.Position.Y) < 0.02 and not pied.Avance, "pied pas reposé") end
+end
 -- Garde : de face oui, dans le dos non.
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)))
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))

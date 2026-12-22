@@ -34,11 +34,12 @@ def metal(t, base, chute):
                for i, r in enumerate((1, 1.48, 2.09, 2.76, 3.91, 5.43)))
 
 
-def enregistrer(nom, x):
+def enregistrer(nom, x, boucle=False):
     x = np.tanh(x * 1.6)
     x = x / np.abs(x).max() * 0.85
     n = int(F * 0.02)
-    x[-n:] *= np.linspace(1, 0, n)
+    if not boucle:
+        x[-n:] *= np.linspace(1, 0, n)
     os.makedirs(DOSSIER, exist_ok=True)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(F), "-ac", "1", "-i", "-",
                     "-c:a", "libvorbis", "-q:a", "5", os.path.join(DOSSIER, nom + ".ogg")],
@@ -54,3 +55,19 @@ craque = souffle(t, 700, 9000, 0.3) * (rng.random(len(t) // 400 + 1).repeat(400)
 enregistrer("Arrache", 1.3 * craque + 0.5 * metal(t, 170, 0.4) + 0.6 * glisse(t, 120, 45, 0.08, 0.2))
 t = temps(2.2)
 enregistrer("Explosion", glisse(t, 110, 28, 0.15, 0.55) + 0.9 * souffle(t, 30, 900, 0.5) + 0.5 * souffle(t, 400, 6000, 0.12) + 0.12 * metal(t, 130, 0.7))
+t = temps(0.32)  # un coup de rafale
+enregistrer("Rafale", glisse(t, 1700, 260, 0.05, 0.07) + 0.5 * glisse(t, 260, 70, 0.04, 0.09) + 0.35 * souffle(t, 900, 7000, 0.03))
+t = temps(0.5)  # le canon chauffe : monte
+monte = np.sin(2 * np.pi * np.cumsum(180 + 1100 * (t / 0.5) ** 2) / F)
+enregistrer("Charge", (monte + 0.4 * np.sin(2 * np.pi * np.cumsum(361 + 2210 * (t / 0.5) ** 2) / F)) * (t / 0.5) ** 1.3)
+t = temps(1.9)  # rayon continu : bourdonnement qui vibre
+bourdon = sum(np.sin(2 * np.pi * f * t + 1.5 * np.sin(2 * np.pi * 23 * t)) / (i + 1) for i, f in enumerate((110, 221, 442, 1320)))
+enregistrer("Rayon", (bourdon + 0.25 * filtre(rng.normal(size=len(t)), 1200, 8000)) * np.minimum(t / 0.05, 1) * np.minimum((1.9 - t) / 0.2, 1))
+t = temps(0.55)
+enregistrer("Dash", souffle(t, 250, 4500, 0.16, 0.03) + 0.5 * glisse(t, 320, 70, 0.12, 0.16))
+t = temps(1.5)  # turbos, en boucle : la fin est fondue dans le début
+x = filtre(rng.normal(size=len(t)), 60, 1300); x = x / np.abs(x).max() + 0.25 * np.sin(2 * np.pi * 74 * t)
+n = int(F * 0.5); k = np.linspace(0, 1, n); x[:n] = x[:n] * np.sqrt(k) + x[-n:] * np.sqrt(1 - k)
+enregistrer("Turbo", x[:-n], boucle=True)
+t = temps(1.1)
+enregistrer("Ecrase", 1.2 * glisse(t, 95, 26, 0.09, 0.3) + 0.7 * souffle(t, 60, 2200, 0.16) + 0.3 * metal(t, 150, 0.35))
