@@ -1,6 +1,6 @@
 --!strict
--- Commandes et affichage du combat. Frapper avec les pinces : clic gauche, gâchette droite ou bouton
--- (maintenir pour enchaîner), sur la partie regardée. Laser, plus rare : clic droit, gâchette gauche ou
+-- Commandes et affichage du combat. Frapper avec une pince : clic gauche, gâchette droite ou bouton,
+-- sur la partie regardée ; en restant appuyé, la pince reste devant, ouverte, pour saisir et arracher une patte. Laser, plus rare : clic droit, gâchette gauche ou
 -- bouton ; il chauffe puis part en rafale ou en rayon continu (C, croix droite ou bouton pour choisir). Bloquer (maintenir) : F, L1 ou bouton. Pince tendue, pour saisir
 -- et arracher une patte (maintenir) : E, X (manette) ou bouton. Se
 -- réparer (maintenir) : G, croix bas ou bouton. Le serveur décide de tout le reste.
@@ -30,7 +30,10 @@ local ROUGE = Color3.fromRGB(235, 70, 60)
 local BLEU = Color3.fromRGB(90, 170, 255)
 
 local joueur = Players.LocalPlayer
-local appuis: { [any]: boolean } = {} -- ce qui maintient les coups (clic, gâchette, doigt)
+local MAINTIEN = 0.22 -- secondes d'appui avant que la pince reste ouverte devant
+local appuis: { [any]: boolean } = {} -- ce qui maintient l'attaque (clic, gâchette, doigt)
+local appuiDebut: number? = nil
+local coupVoulu = 0 -- un coup demandé pendant la recharge part dès que possible, jusqu'à cet instant
 local prochainCoup, serie, dernierCoup = 0, 0, 0
 local tensions: { [any]: boolean } = {} -- ce qui maintient la pince tendue
 local tensionEnvoyee: Model?
@@ -147,16 +150,16 @@ local function plusProche(modele: Model, portee: number): Model?
 end
 
 -- Le geste part tout de suite sur notre écran ; le serveur dit s'il touche.
-local function frapper()
+local function frapper(): boolean
 	local modele = ViseeController.tir()
 	local camera = workspace.CurrentCamera
 	local maintenant = os.clock()
 	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) or next(soins) then
-		return
+		return false
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
 	if etat.Restantes == 0 then
-		return
+		return false
 	end
 	prochainCoup = maintenant + Combat.RechargeCoup
 	serie = if maintenant - dernierCoup <= Combat.SerieMax then serie % 3 + 1 else 1
@@ -170,6 +173,29 @@ local function frapper()
 		local cible = plusProche(modele, Combat.PorteeCoup)
 		evenement:FireServer(lacet, if cible then ViseeController.siteVers(cible.PrimaryPart :: BasePart) else 0)
 	end
+	return true
+end
+
+-- Appui bref : un coup. Appui long : le coup part, puis la pince reste ouverte devant.
+local function attaquer()
+	local maintenant = os.clock()
+	if maintenant < coupVoulu and frapper() then
+		coupVoulu = 0
+	end
+	if next(appuis) then
+		appuiDebut = appuiDebut or maintenant
+		if maintenant - (appuiDebut :: number) > MAINTIEN and not next(gardes) and not next(soins) then
+			tensions.attaque = true
+		end
+	else
+		appuiDebut = nil
+		tensions.attaque = nil
+	end
+end
+
+local function appuyer(cle: any)
+	appuis[cle] = true
+	coupVoulu = os.clock() + 0.3
 end
 
 -- Robot dont la pince tendue saisirait une patte, et cette patte.
@@ -261,10 +287,8 @@ local function rafraichir(dt: number)
 		EtatRobot.montrer(schemaEnnemi, nil, "")
 		return
 	end
+	attaquer()
 	garder(modele)
-	if next(appuis) then
-		frapper()
-	end
 	local charge = 1 - (prochainTir - maintenant) / Combat.Recharge
 	boutonTir.BackgroundTransparency = if charge >= 1 then 0.1 else 0.65
 	ViseeController.etat(charge, maintenant < toucheJusqua)
@@ -325,7 +349,7 @@ local function rafraichir(dt: number)
 	elseif modele:GetAttribute("Bloque") then
 		texteAide.Text = "En garde"
 	elseif pret and patteVisee then
-		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "Maintiens X : saisir la patte" else "Maintiens E : saisir la patte"
+		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "Maintiens RT : saisir la patte" else "Maintiens le clic : saisir la patte"
 	elseif abime and not adversaire then
 		texteAide.Text = if tactile then "Tu peux te réparer" elseif manette then "Maintiens croix bas : te réparer" else "Maintiens G : te réparer"
 	elseif not etat.Debout then
@@ -333,9 +357,9 @@ local function rafraichir(dt: number)
 	else
 		local n = math.floor(maintenant / 5) % 3
 		texteAide.Text = if tactile then ""
-			elseif n == 0 then (if manette then "RT : coup · LT : laser · L1 : bloquer" else "Clic : coup · droit : laser · F : bloquer")
+			elseif n == 0 then (if manette then "RT : coup, maintenir : saisir · LT : laser" else "Clic : coup, maintenir : saisir · droit : laser")
 			elseif n == 1 then (if manette then "A : sauter, maintenir : voler · R1 : dash" else "Espace : sauter, voler · Maj : dash")
-			else (if manette then "Croix droite : rafale ou rayon" else "C : rafale ou rayon continu")
+			else (if manette then "L1 : bloquer · croix droite : rafale ou rayon" else "F : bloquer · C : rafale ou rayon")
 	end
 	-- Partie que toucherait un coup.
 	local proche = plusProche(modele, Combat.PorteeCoup)
@@ -481,7 +505,7 @@ local function interface()
 	boutonTir.Activated:Connect(tirer)
 	boutonCoup.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
-			appuis[entree] = true
+			appuyer(entree)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(entree)
@@ -615,7 +639,7 @@ local function ecouter()
 			return
 		end
 		local bas = Vector3.new(0, -Arachnide.Racine.Hauteur, 0)
-		EffetsController.atterrir((if direct then cible.PrimaryPart else modele.PrimaryPart).Position + bas, true)
+		EffetsController.onde((if direct then cible.PrimaryPart else modele.PrimaryPart).Position + bas)
 		if direct or arrachee then
 			EffetsController.impact(cible.PrimaryPart.Position + Vector3.new(0, 2, 0), true)
 		end
@@ -691,7 +715,11 @@ function CombatController.demarrer()
 				appuis[nom] = nil
 				return Enum.ContextActionResult.Pass
 			end
-			appuis[nom] = if etat == Enum.UserInputState.Begin then true else nil
+			if etat == Enum.UserInputState.Begin then
+				appuyer(nom)
+			else
+				appuis[nom] = nil
+			end
 			return Enum.ContextActionResult.Pass
 		end
 	end

@@ -21,7 +21,7 @@ local DISTANCE_POUSSIERE = 140
 
 type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number? }
 -- Coup de pince ; `Lacet` dans le monde.
-type Geste = { Debut: number, Lacet: number }
+type Geste = { Debut: number, Lacet: number, Place: Vector3?, Part: number? }
 type Visuel = {
 	Modele: Model,
 	Racine: BasePart,
@@ -46,6 +46,7 @@ type Visuel = {
 	Gestes: { [number]: Geste },
 	Tendu: number, -- pince tendue pour arracher : 0 repliée, 1 devant
 	BrasTendu: number?,
+	Relais: { Place: Vector3, Debut: number }?, -- d'où part la pince quand elle prolonge un coup
 	LacetTendu: number,
 	Ouverture: number, -- angle des mâchoires de ce bras
 	Prise: { Cible: Model, Patte: number, Debut: number }?, -- patte ennemie que notre pince tient
@@ -53,7 +54,8 @@ type Visuel = {
 	Saisie: { Par: Model, Patte: number, Debut: number }?, -- une pince tient notre patte
 	Vol: boolean,
 	Buses: { Attachment }, -- sorties des turbos
-	Flammes: { ParticleEmitter },
+	Flammes: { EffetsController.Flamme },
+	Sommet: number, -- hauteur la plus haute depuis le décollage
 	SonTurbo: Sound?,
 	Voyants: { BasePart }, -- lumières sur le canon, de l'arrière vers la bouche
 	Boule: BasePart, -- lumière qui grossit à la bouche pendant la chauffe
@@ -89,16 +91,7 @@ local function emetteurs(dossier: Folder, nombre: number): { ParticleEmitter }
 	for _ = 1, nombre do
 		local attache = Instance.new("Attachment")
 		attache.Parent = support
-		local e = Instance.new("ParticleEmitter")
-		e.Enabled = false
-		e.Texture = "rbxasset://textures/particles/smoke_main.dds"
-		e.Color = ColorSequence.new(Color3.fromRGB(150, 150, 155))
-		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1.4) })
-		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.65), NumberSequenceKeypoint.new(1, 1) })
-		e.Lifetime = NumberRange.new(0.3, 0.55)
-		e.Speed = NumberRange.new(1, 3)
-		e.SpreadAngle = Vector2.new(75, 75)
-		e.Parent = attache
+		local e = EffetsController.poussiere(attache)
 		table.insert(liste, e)
 	end
 	return liste
@@ -238,10 +231,8 @@ local function monter(modele: Model)
 	local blessure = Instance.new("Attachment")
 	blessure.Name = "Blessure"
 	blessure.Parent = poussiere[1].Parent and (poussiere[1].Parent :: Instance).Parent
-	local fumee = EffetsController.fumee(blessure, 4)
-	fumee.Rate = 14
+	local fumee = EffetsController.fumee(blessure)
 	local etincelles = EffetsController.etincelles(blessure)
-	etincelles.Rate = 7
 	local _, lacet = racine.CFrame:ToOrientation()
 	dossier.Parent = workspace:WaitForChild("Visuels")
 	visuels[modele] = {
@@ -272,6 +263,7 @@ local function monter(modele: Model)
 		Gestes = {},
 		Tendu = 0,
 		BrasTendu = nil,
+		Relais = nil,
 		LacetTendu = 0,
 		Ouverture = 0,
 		Prise = nil,
@@ -280,6 +272,7 @@ local function monter(modele: Model)
 		Vol = false,
 		Buses = buses,
 		Flammes = flammes,
+		Sommet = 0,
 		SonTurbo = EffetsController.boucle("Turbo", buses[1]),
 		Voyants = voyants,
 		Boule = boule,
@@ -452,18 +445,22 @@ local function eclairer(v: Visuel)
 end
 
 -- En l'air ? Mesuré pareil pour tous les robots. Montre aussi la retombée et les flammes des turbos.
-local function voler(v: Visuel, corps: CFrame?)
+local function voler(v: Visuel, corps: CFrame?, dt: number)
 	local p = v.Racine.Position
 	local touche = workspace:Raycast(p, Vector3.new(0, -40, 0), rayon)
 	local hauteur = if touche then touche.Distance - v.Marche.robot.Racine.Hauteur else 0
 	local vitesse = v.Racine.AssemblyLinearVelocity
+	if v.Vol then
+		v.Sommet = math.max(v.Sommet, p.Y)
+	end
 	if v.Vol and hauteur < 0.6 then
 		v.Vol = false
 		if touche then
-			EffetsController.atterrir(touche.Position, false)
+			EffetsController.atterrir(touche.Position, touche.Normal, v.Sommet - p.Y, touche.Instance :: BasePart)
 		end
-	elseif hauteur > 1.1 then
+	elseif hauteur > 1.1 and not v.Vol then
 		v.Vol = true
+		v.Sommet = p.Y
 	end
 	local plat = vitesse * Vector3.new(1, 0, 1)
 	local elan = plat.Magnitude > v.Marche.robot.Vitesse * 1.9
@@ -480,7 +477,7 @@ local function voler(v: Visuel, corps: CFrame?)
 		end
 	end
 	for _, flamme in v.Flammes do
-		flamme.Enabled = pousse
+		EffetsController.bruler(flamme, pousse, dt)
 	end
 	if v.SonTurbo then
 		v.SonTurbo.Volume += ((if pousse then 0.5 else 0) - v.SonTurbo.Volume) * 0.2
@@ -520,7 +517,7 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	local angle = if not veut then 0 elseif ferme then machoire.Serree else machoire.Ouverte
 	v.Ouverture += (angle - v.Ouverture) * (1 - math.exp(-(if ferme then 30 else 14) * dt))
 	if v.Tendu <= 0 then
-		v.BrasTendu, v.Ouverture = nil, 0
+		v.BrasTendu, v.Ouverture, v.Relais = nil, 0, nil
 		return
 	end
 
@@ -531,6 +528,16 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	local bras = v.BrasTendu
 	if bras == nil then
 		v.LacetTendu = lacet :: number
+		-- La patte qui vient de frapper reste devant et s'ouvre, sans revenir au sol.
+		for i, g in v.Gestes do
+			if g.Place and not absentes[i] then
+				bras, v.BrasTendu = i, i
+				v.Relais = { Place = g.Place, Debut = os.clock() }
+				v.Tendu = math.max(v.Tendu, g.Part or 0)
+				v.Gestes[i] = nil
+				break
+			end
+		end
 	end
 	local reste = ((lacet :: number) - v.LacetTendu + math.pi) % (2 * math.pi) - math.pi
 	v.LacetTendu += reste * (1 - math.exp(-20 * dt))
@@ -550,6 +557,10 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	local cote = droite * (if versDehors(v, bras):Dot(droite) < 0 then -2.2 else 2.2)
 	local hauteur = math.clamp(2.9 + math.tan(math.clamp(site :: number, -1, 1)) * 3, -0.5, 3.3)
 	local place = centre + avant * 6.4 + cote + HAUT * hauteur
+	local relais = v.Relais
+	if relais then
+		place = (centre + relais.Place):Lerp(place, doux((os.clock() - relais.Debut) / 0.2))
+	end
 	local autre = if prise then visuels[prise.Cible] else nil
 	if prise and autre then
 		-- Va chercher la patte, puis tire vers soi en forçant.
@@ -579,6 +590,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 			Cible = arme:Lerp(touche, doux((x - 0.25) / 0.2)),
 			Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((x - 0.6) / 0.4),
 		}
+		g.Place, g.Part = resultat[i].Cible - centre, resultat[i].Part
 		if x >= 1 then
 			v.Gestes[i] = nil
 		end
@@ -689,7 +701,7 @@ local function afficher(dt: number)
 		v.Frappe *= math.exp(-5 * dt)
 		-- En tombant, il bascule plus fort du côté où il lui manque des pattes.
 		local penche = etat.Penche * (if chute then 1.5 else 1) + v.CoteFrappe * 0.4 * v.Frappe
-		voler(v, if v.Dernier then v.Dernier.Corps else nil)
+		voler(v, if v.Dernier then v.Dernier.Corps else nil, dt)
 		eclairer(v)
 		local s = v.Marche:avancer(v.Racine.CFrame, dt, {
 			Vol = v.Vol,
@@ -759,7 +771,7 @@ local function afficher(dt: number)
 				v.Tour = v.Tour % #v.Poussiere + 1
 				local e = v.Poussiere[v.Tour];
 				(e.Parent :: Attachment).WorldPosition = position
-				e:Emit(3)
+				e:Emit(1)
 			end
 		end
 	end

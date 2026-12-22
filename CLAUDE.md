@@ -50,5 +50,8 @@
 - Écraser : `CombatService.retomber` mesure lui-même la chute ; dégâts `Combat.Direct` (dessus) et `Combat.Onde` (autour).
 - Laser : `Combat.salve` (chauffe, puis rafale ou rayon continu ; C, croix droite pour choisir). L'attribut `Canon` allume les
   voyants du canon chez tout le monde.
+- Clic gauche (R2, COUP) : bref = coup ; maintenu = la pince reste ouverte devant pour saisir (`CombatController.attaquer`). E et X aussi.
+- Effets : peu de particules, textures de `tools/effets.py` envoyées par `tools/envoyer_modele.py --effets`. Pas de textures
+  de particules de Roblox. Cratère : `EffetsController.atterrir`, visuel seulement (aucun effet sur la marche).
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

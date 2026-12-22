@@ -40,7 +40,7 @@ local Combat = {
 	-- qu'elle touche, tire, puis l'arrache si la cible ne s'est pas dégagée et si on n'a pas lâché.
 	PinceMin = 2.5, -- la pince attrape entre ces deux distances devant le robot...
 	PinceMax = 8,
-	RayonPince = 3, -- ...et jusqu'à cet écart de côté
+	RayonPince = 3.6, -- ...et jusqu'à cet écart de côté
 	PorteeRompue = 18,
 	DureePrise = 1.1,
 	RechargeArracher = 2.5,
