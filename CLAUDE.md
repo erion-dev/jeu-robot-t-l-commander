@@ -14,8 +14,7 @@
 - Modèle : `python3 tools/modeles/arachnide.py` reconstruit `assets/models/Arachnide.glb` et
   `ArachnideFiche.luau` depuis `assets/source/arachnide.glb`, puis `python3 tools/envoyer_modele.py Arachnide`
   l'envoie sur Roblox (nouvel id dans `src/shared/Assets.luau`). Toujours refaire l'envoi avec la fiche.
-- `assets/source` et `assets/models` ne sont pas dans le dépôt (public ; licence du modèle à confirmer) : demander
-  le fichier d'origine à l'utilisateur pour reconstruire.
+- Modèle d'origine (`assets/source/arachnide.glb`) : créé par un proche du créateur du jeu, utilisé avec son accord.
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
