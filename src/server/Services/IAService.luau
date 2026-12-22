@@ -15,6 +15,7 @@ local IAService = {}
 local CADENCE = 8 -- secondes entre deux tirs
 local CADENCE_COUP = 1.4
 local CADENCE_PRISE = 9
+local GARDE = 0.3 -- chance de bloquer après un coup reçu
 local ERREUR = 0.14 -- radians, écart maximum de visée
 local ROTATION = 1.7 -- radians par seconde
 local PORTEE = 80
@@ -30,6 +31,8 @@ type Pilote = {
 	Tir: number,
 	Coup: number,
 	Prise: number,
+	Garde: number, -- bloque jusqu'à ce moment
+	Choc: number,
 	Envoi: number,
 }
 
@@ -69,6 +72,8 @@ local function creer(i: number)
 		Tir = os.clock() + Combat.Protection + 2,
 		Coup = 0,
 		Prise = os.clock() + 5,
+		Garde = 0,
+		Choc = 0,
 		Envoi = 0,
 	}
 end
@@ -112,6 +117,17 @@ local function penser(p: Pilote, dt: number)
 		p.Modele:SetAttribute("ViseeSite", p.Site)
 	end
 
+	-- Frappé : il se met parfois en garde un instant.
+	local choc = CombatService.dernierChoc(p.Modele)
+	if choc ~= p.Choc then
+		p.Choc = choc
+		if maintenant >= p.Garde and alea() < GARDE then
+			p.Garde = maintenant + 0.8 + alea() * 0.6
+			p.Coup = math.max(p.Coup, p.Garde)
+		end
+	end
+	CombatService.bloquer(p.Modele, maintenant < p.Garde)
+
 	local distance = (but.Position - moi).Magnitude
 	if distance < Combat.PorteeArracher - 1 and maintenant >= p.Prise then
 		p.Prise = maintenant + CADENCE_PRISE * (0.8 + 0.5 * alea())
@@ -119,7 +135,9 @@ local function penser(p: Pilote, dt: number)
 		CombatService.arracher(p.Modele)
 	elseif distance < Combat.PorteeCoup - 1 and maintenant >= p.Coup then
 		p.Coup = maintenant + CADENCE_COUP * (0.7 + 0.6 * alea())
-		CombatService.frapper(p.Modele, math.atan2(-vers.X, -vers.Z))
+		local tirage = alea()
+		local zone = if tirage < 0.35 then "Tete" elseif tirage < 0.6 then "Corps" else "Patte"
+		CombatService.frapper(p.Modele, math.atan2(-vers.X, -vers.Z), Combat.site(zone, distance))
 	end
 	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then

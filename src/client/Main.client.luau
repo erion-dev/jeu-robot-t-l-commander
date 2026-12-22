@@ -2,6 +2,7 @@
 local Controllers = script.Parent.Controllers
 require(Controllers.ViseeController).demarrer()
 require(Controllers.EffetsController).demarrer()
+require(Controllers.VisionController).demarrer()
 require(Controllers.AnimationController).demarrer()
 require(Controllers.PilotageController).demarrer()
 require(Controllers.CombatController).demarrer()

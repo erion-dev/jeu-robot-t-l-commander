@@ -1,7 +1,7 @@
 --!strict
 -- Commandes et affichage du combat. Frapper avec les pinces : clic gauche, gâchette droite ou bouton
--- (maintenir pour enchaîner). Tirer, plus rare : clic droit, gâchette gauche ou bouton. Arracher une
--- patte de près : F, X (manette) ou bouton. Le serveur décide de tout le reste.
+-- (maintenir pour enchaîner), sur la partie regardée. Tirer, plus rare : clic droit, gâchette gauche ou
+-- bouton. Bloquer (maintenir) : F, L1 ou bouton. Arracher une patte de près : E, X (manette) ou bouton. Le serveur décide de tout le reste.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -16,11 +16,12 @@ local AnimationController = require(script.Parent.AnimationController)
 local PilotageController = require(script.Parent.PilotageController)
 local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
+local VisionController = require(script.Parent.VisionController)
+local EtatRobot = require(script.Parent.EtatRobot)
 
 local CombatController = {}
 
 local FOND = Color3.fromRGB(24, 27, 33)
-local VERT = Color3.fromRGB(92, 214, 130)
 local ORANGE = Arachnide.Couleurs.Accent
 local ROUGE = Color3.fromRGB(235, 70, 60)
 local BLEU = Color3.fromRGB(90, 170, 255)
@@ -33,14 +34,18 @@ local prochainTir, prochainArrache, numero = 0, 0, 0
 local toucheJusqua, messageJusqua = 0, 0
 
 local panneau: Frame
-local barreVie: Frame
+local schemaMoi: EtatRobot.Schema
+local schemaEnnemi: EtatRobot.Schema
+local echelles: { UIScale } = {}
 local barreEquilibre: Frame
 local texteAide: TextLabel
 local message: TextLabel
-local points: { Frame } = {}
 local boutonTir: TextButton
 local boutonCoup: TextButton
 local boutonArrache: TextButton
+local boutonBloque: TextButton
+local gardes: { [any]: boolean } = {} -- ce qui maintient la garde
+local gardeEnvoyee: Model? -- robot pour lequel le serveur nous sait en garde
 
 local function arrondir(objet: GuiObject, rayon: UDim)
 	local c = Instance.new("UICorner")
@@ -54,10 +59,13 @@ local function dire(texte: string, duree: number)
 	messageJusqua = os.clock() + duree
 end
 
+local PORTEE_ETAT = 60 -- distance à laquelle on voit l'état de l'adversaire
+local texteVise: TextLabel
+
 local function tirer()
 	local modele, canon = ViseeController.tir()
 	local maintenant = os.clock()
-	if not (modele and canon) or maintenant < prochainTir or modele:GetAttribute("Detruit") then
+	if not (modele and canon) or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) then
 		return
 	end
 	prochainTir = maintenant + Combat.Recharge
@@ -72,12 +80,33 @@ local function tirer()
 	end
 end
 
+-- Robot ennemi le plus proche qu'on peut toucher.
+local function plusProche(modele: Model, portee: number): Model?
+	local moi = modele.PrimaryPart
+	local robots = workspace:FindFirstChild("Robots")
+	local cible: Model?, record = nil, portee
+	for _, autre in if robots and moi then robots:GetChildren() else {} do
+		local r = (autre :: Model).PrimaryPart
+		if autre ~= modele and r and not autre:GetAttribute("Detruit") and not autre:GetAttribute("Protege") then
+			local d = (r.Position - (moi :: BasePart).Position).Magnitude
+			if d <= record then
+				cible, record = autre :: Model, d
+			end
+		end
+	end
+	return cible
+end
+
 -- Le geste part tout de suite sur notre écran ; le serveur dit s'il touche.
 local function frapper()
 	local modele = ViseeController.tir()
 	local camera = workspace.CurrentCamera
 	local maintenant = os.clock()
-	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") then
+	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") or next(gardes) then
+		return
+	end
+	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
+	if etat.Restantes == 0 then
 		return
 	end
 	prochainCoup = maintenant + Combat.RechargeCoup
@@ -86,11 +115,11 @@ local function frapper()
 	local regard = camera.CFrame.LookVector
 	local lacet = math.atan2(-regard.X, -regard.Z)
 	local _, cap = (modele.PrimaryPart :: BasePart).CFrame:ToOrientation()
-	local absentes = Equilibre.etat(modele:GetAttribute("Pattes") :: string?).Absentes
-	AnimationController.coup(modele, Combat.bras(Equilibre.Pieds, absentes, lacet - cap, serie % 2 == 0), lacet)
+	AnimationController.coup(modele, Combat.bras(Equilibre.Pieds, etat.Absentes, lacet - cap, serie % 2 == 0), lacet)
 	local evenement = ReplicatedStorage:FindFirstChild("Frapper") :: RemoteEvent?
 	if evenement then
-		evenement:FireServer(lacet)
+		local cible = plusProche(modele, Combat.PorteeCoup)
+		evenement:FireServer(lacet, if cible then ViseeController.siteVers(cible.PrimaryPart :: BasePart) else 0)
 	end
 end
 
@@ -105,33 +134,40 @@ local function arracher()
 	end
 end
 
--- Robot ennemi le plus proche à portée de pinces, et la patte qui serait saisie.
+-- Robot à portée de pinces, et la patte qui serait saisie.
 local function aPortee(modele: Model): (Model?, number?)
-	local moi = modele.PrimaryPart
-	local robots = workspace:FindFirstChild("Robots")
-	if not (moi and robots) then
-		return nil, nil
-	end
-	local cible: Model?, record = nil, Combat.PorteeArracher
-	for _, autre in robots:GetChildren() do
-		local r = (autre :: Model).PrimaryPart
-		if autre ~= modele and r and not autre:GetAttribute("Detruit") and not autre:GetAttribute("Protege") then
-			local d = (r.Position - moi.Position).Magnitude
-			if d <= record then
-				cible, record = autre :: Model, d
-			end
-		end
-	end
+	local cible = plusProche(modele, Combat.PorteeArracher)
 	if not cible then
 		return nil, nil
 	end
 	local absentes = Equilibre.etat(cible:GetAttribute("Pattes") :: string?).Absentes
-	local patte = Equilibre.plusProche((cible.PrimaryPart :: BasePart).CFrame, absentes, moi.Position)
-	return cible, patte
+	local moi = (modele.PrimaryPart :: BasePart).Position
+	return cible, (Equilibre.plusProche((cible.PrimaryPart :: BasePart).CFrame, absentes, moi))
 end
 
-local function couleurVie(part: number): Color3
-	return if part > 0.6 then VERT elseif part > 0.3 then ORANGE else ROUGE
+-- Dit au serveur quand la garde se lève ou se baisse.
+local function garder(modele: Model?)
+	local voulue = if next(gardes) then modele else nil
+	if voulue == gardeEnvoyee then
+		return
+	end
+	local evenement = ReplicatedStorage:FindFirstChild("Bloquer") :: RemoteEvent?
+	if evenement then
+		gardeEnvoyee = voulue
+		evenement:FireServer(voulue ~= nil)
+	end
+end
+
+local NOMS = { Tete = "tête", Corps = "corps", Patte = "patte" }
+
+-- PC et manette : en bas à gauche. Téléphone : en haut à gauche, plus petit, hors des pouces.
+local function placer(tactile: boolean)
+	local cadre = schemaMoi.Cadre
+	cadre.AnchorPoint = Vector2.new(0, if tactile then 0 else 1)
+	cadre.Position = if tactile then UDim2.fromOffset(8, 4) else UDim2.new(0, 12, 1, -12)
+	for _, e in echelles do
+		e.Scale = if tactile then 0.72 else 1
+	end
 end
 
 local function rafraichir(dt: number)
@@ -142,16 +178,24 @@ local function rafraichir(dt: number)
 		message.Visible = false
 	end
 	panneau.Visible = modele ~= nil
+	texteVise.Visible = false
 	local tactile = UserInputService.TouchEnabled and UserInputService:GetLastInputType() == Enum.UserInputType.Touch
 	boutonTir.Visible = modele ~= nil and tactile
 	boutonCoup.Visible = modele ~= nil and tactile
 	boutonArrache.Visible = modele ~= nil and tactile
+	boutonBloque.Visible = modele ~= nil and tactile
 	if not modele then
 		AnimationController.designer(nil, nil)
 		veutArracher = false
 		table.clear(appuis)
+		table.clear(gardes)
+		garder(nil)
+		VisionController.avancer(nil, dt)
+		EtatRobot.montrer(schemaMoi, nil, "")
+		EtatRobot.montrer(schemaEnnemi, nil, "")
 		return
 	end
+	garder(modele)
 	if next(appuis) then
 		frapper()
 	end
@@ -159,21 +203,20 @@ local function rafraichir(dt: number)
 	boutonTir.BackgroundTransparency = if charge >= 1 then 0.1 else 0.65
 	ViseeController.etat(charge, maintenant < toucheJusqua)
 
-	local vie = ((modele:GetAttribute("Vie") or Combat.Vie) :: number) / Combat.Vie
+	VisionController.avancer((EtatRobot.vies(modele)), dt)
+	EtatRobot.montrer(schemaMoi, modele, "Ton robot")
+	local adversaire = if tactile then nil else plusProche(modele, PORTEE_ETAT)
+	EtatRobot.montrer(schemaEnnemi, adversaire, if adversaire then tostring(adversaire:GetAttribute("Titre") or "Adversaire") else "")
+	placer(tactile)
+
 	local equilibre = ((modele:GetAttribute("Equilibre") or 100) :: number) / 100
-	barreVie.Size = UDim2.fromScale(math.clamp(vie, 0, 1), 1)
-	barreVie.BackgroundColor3 = couleurVie(vie)
 	barreEquilibre.Size = UDim2.fromScale(math.clamp(equilibre, 0, 1), 1)
 	barreEquilibre.BackgroundColor3 = if equilibre > 0.35 then BLEU else ROUGE
 	local pattes = (modele:GetAttribute("Pattes") or "99999999") :: string
-	for i, point in points do
-		local n = tonumber(pattes:sub(i, i)) or 9
-		point.BackgroundColor3 = if n == 0 then Color3.fromRGB(70, 74, 82) else couleurVie(n / 9)
-		point.BackgroundTransparency = if n == 0 then 0.5 else 0
-	end
+	local etat = Equilibre.etat(pattes)
 
 	local cible, patteVisee = aPortee(modele)
-	local pret = cible ~= nil and maintenant >= prochainArrache and Equilibre.etat(pattes).Debout
+	local pret = cible ~= nil and maintenant >= prochainArrache and etat.Restantes > 0 and not next(gardes)
 	AnimationController.designer(if pret then cible else nil, if pret then patteVisee else nil)
 	-- Touche gardée enfoncée : la pince part dès qu'une patte est à portée.
 	if veutArracher and pret then
@@ -185,12 +228,24 @@ local function rafraichir(dt: number)
 		texteAide.Text = "Pinces accrochées !"
 	elseif modele:GetAttribute("Chute") then
 		texteAide.Text = "Équilibre perdu !"
-	elseif not Equilibre.etat(pattes).Debout then
+	elseif etat.Restantes == 0 then
+		texteAide.Text = "Plus de pattes : il te reste le canon"
+	elseif modele:GetAttribute("Bloque") then
+		texteAide.Text = "En garde"
+	elseif pret and patteVisee then
+		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "X : arracher · L1 : bloquer" else "E : arracher · F : bloquer"
+	elseif not etat.Debout then
 		texteAide.Text = "Trop de pattes perdues : tu rampes"
-	elseif pret then
-		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "X : arracher une patte" else "F : arracher une patte"
 	else
-		texteAide.Text = if tactile then "" elseif manette then "RT : frapper · LT : tirer" else "Clic gauche : coup · droit : tir"
+		texteAide.Text = if tactile then "" elseif manette then "RT : coup · LT : tir · L1 : bloquer" else "Clic : coup · droit : tir · F : bloquer"
+	end
+	-- Partie que toucherait un coup.
+	local proche = plusProche(modele, Combat.PorteeCoup)
+	texteVise.Visible = proche ~= nil and message.Visible == false
+	if proche then
+		local r = proche.PrimaryPart :: BasePart
+		local zone = Combat.zone(ViseeController.siteVers(r), (r.Position - (modele.PrimaryPart :: BasePart).Position).Magnitude)
+		texteVise.Text = `Coup : {NOMS[zone]}`
 	end
 end
 
@@ -203,7 +258,7 @@ local function interface()
 	panneau.Name = "Etat"
 	panneau.AnchorPoint = Vector2.new(0.5, 1)
 	panneau.Position = UDim2.new(0.5, 0, 1, -10)
-	panneau.Size = UDim2.fromOffset(270, 74)
+	panneau.Size = UDim2.fromOffset(290, 50)
 	panneau.BackgroundColor3 = FOND
 	panneau.BackgroundTransparency = 0.25
 	panneau.Visible = false
@@ -213,7 +268,7 @@ local function interface()
 	local function barre(nom: string, y: number): Frame
 		local titre = Instance.new("TextLabel")
 		titre.BackgroundTransparency = 1
-		titre.Position = UDim2.fromOffset(74, y)
+		titre.Position = UDim2.fromOffset(12, y)
 		titre.Size = UDim2.fromOffset(66, 14)
 		titre.Font = Enum.Font.GothamBold
 		titre.TextSize = 12
@@ -222,8 +277,8 @@ local function interface()
 		titre.Text = nom
 		titre.Parent = panneau
 		local fond = Instance.new("Frame")
-		fond.Position = UDim2.fromOffset(142, y)
-		fond.Size = UDim2.fromOffset(116, 14)
+		fond.Position = UDim2.fromOffset(84, y)
+		fond.Size = UDim2.fromOffset(194, 14)
 		fond.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
 		fond.BorderSizePixel = 0
 		fond.Parent = panneau
@@ -235,27 +290,15 @@ local function interface()
 		arrondir(plein, UDim.new(0, 5))
 		return plein
 	end
-	barreVie = barre("Vie", 10)
-	barreEquilibre = barre("Équilibre", 30)
-
-	-- Schéma du robot vu de dessus : un point par patte.
-	local corps = Instance.new("Frame")
-	corps.AnchorPoint = Vector2.new(0.5, 0.5)
-	corps.Position = UDim2.fromOffset(37, 37)
-	corps.Size = UDim2.fromOffset(18, 18)
-	corps.BackgroundColor3 = Color3.fromRGB(215, 218, 224)
-	corps.Parent = panneau
-	arrondir(corps, UDim.new(1, 0))
-	for i in Arachnide.Pattes do
-		local pied = Equilibre.pied(i)
-		local point = Instance.new("Frame")
-		point.AnchorPoint = Vector2.new(0.5, 0.5)
-		point.Position = UDim2.fromOffset(37 + pied.X * 4.4, 37 + pied.Z * 4.4)
-		point.Size = UDim2.fromOffset(10, 10)
-		point.BorderSizePixel = 0
-		point.Parent = panneau
-		arrondir(point, UDim.new(1, 0))
-		points[i] = point
+	barreEquilibre = barre("Équilibre", 8)
+	schemaMoi = EtatRobot.nouveau(gui, "MonRobot")
+	schemaEnnemi = EtatRobot.nouveau(gui, "Adversaire")
+	schemaEnnemi.Cadre.AnchorPoint = Vector2.new(1, 1)
+	schemaEnnemi.Cadre.Position = UDim2.new(1, -12, 1, -12)
+	for _, schema in { schemaMoi, schemaEnnemi } do
+		local e = Instance.new("UIScale")
+		e.Parent = schema.Cadre
+		table.insert(echelles, e)
 	end
 
 	local function texte(taille: number): TextLabel
@@ -268,11 +311,16 @@ local function interface()
 		return t
 	end
 	texteAide = texte(12)
-	texteAide.Position = UDim2.fromOffset(74, 50)
-	texteAide.Size = UDim2.fromOffset(188, 16)
-	texteAide.TextXAlignment = Enum.TextXAlignment.Left
+	texteAide.Position = UDim2.fromOffset(6, 27)
+	texteAide.Size = UDim2.new(1, -12, 0, 16)
 	texteAide.TextScaled = false
 	texteAide.Parent = panneau
+	texteVise = texte(14)
+	texteVise.AnchorPoint = Vector2.new(0.5, 0)
+	texteVise.Position = UDim2.fromScale(0.5, 0.2)
+	texteVise.Size = UDim2.fromOffset(200, 20)
+	texteVise.Visible = false
+	texteVise.Parent = gui
 	message = texte(24)
 	message.AnchorPoint = Vector2.new(0.5, 0)
 	message.Position = UDim2.new(0.5, 0, 0.2, 0)
@@ -301,6 +349,13 @@ local function interface()
 	boutonCoup = bouton("Coup", "COUP", 92, -75, -150)
 	boutonArrache = bouton("Arracher", "ARRACHER", 78, -170, -95)
 	boutonTir = bouton("Tir", "TIR", 66, -165, -190)
+	boutonBloque = bouton("Bloquer", "BLOQUER", 74, -75, -245)
+	boutonBloque.BackgroundColor3 = Color3.fromRGB(45, 110, 185)
+	boutonBloque.InputBegan:Connect(function(entree)
+		if entree.UserInputType == Enum.UserInputType.Touch then
+			gardes[entree] = true
+		end
+	end)
 	boutonTir.Activated:Connect(tirer)
 	boutonCoup.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
@@ -309,6 +364,7 @@ local function interface()
 	end)
 	UserInputService.InputEnded:Connect(function(entree)
 		appuis[entree] = nil
+		gardes[entree] = nil
 	end)
 	boutonArrache.Activated:Connect(arracher)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
@@ -322,7 +378,7 @@ local function etiquette(modele: Model)
 	end
 	local panneauVie = Instance.new("BillboardGui")
 	panneauVie.Name = "Etiquette"
-	panneauVie.Size = UDim2.fromOffset(120, 32)
+	panneauVie.Size = UDim2.fromOffset(170, 46)
 	panneauVie.StudsOffsetWorldSpace = Vector3.new(0, 11, 0)
 	panneauVie.AlwaysOnTop = true
 	panneauVie.MaxDistance = 160
@@ -346,16 +402,25 @@ local function etiquette(modele: Model)
 	plein.BorderSizePixel = 0
 	plein.Parent = fond
 	arrondir(plein, UDim.new(0, 4))
+	local detail = titre:Clone()
+	detail.Position = UDim2.fromOffset(0, 30)
+	detail.Size = UDim2.new(1, 0, 0, 16)
+	detail.TextSize = 12
+	detail.Parent = panneauVie
 	local function vie()
-		local part = ((modele:GetAttribute("Vie") or Combat.Vie) :: number) / Combat.Vie
+		local part, corps = EtatRobot.vies(modele)
+		detail.Text = `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
 		plein.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
-		plein.BackgroundColor3 = couleurVie(part)
+		plein.BackgroundColor3 = EtatRobot.couleur(part)
 		panneauVie.Enabled = part > 0
 	end
 	vie()
-	modele:GetAttributeChangedSignal("Vie"):Connect(vie)
+	modele:GetAttributeChangedSignal("Tete"):Connect(vie)
+	modele:GetAttributeChangedSignal("Corps"):Connect(vie)
 	panneauVie.Parent = racine
 end
+
+type Touche = { Zone: string, Arrachee: boolean, Bloque: boolean, Lourd: boolean? }
 
 local function ecouter()
 	local function evenement(nom: string): RemoteEvent
@@ -367,19 +432,40 @@ local function ecouter()
 			AnimationController.reculer(modele)
 		end
 	end)
-	evenement("ImpactVu").OnClientEvent:Connect(function(modele: Model?, n: number, position: Vector3, _, cible: Model?, arrachee: boolean)
-		local aMontrer = if modele then EffetsController.finir(`{modele.Name}/{n}`) else true
-		if aMontrer or arrachee then
-			EffetsController.impact(position, arrachee)
-		end
-		if modele and cible and modele:GetAttribute("Pilote") == joueur.UserId then
+	-- Suites d'une touche sur nous ou par nous. `force` : trouble de la vue si la tête est touchée.
+	local function touche(auteur: Model?, cible: Model, info: Touche, force: number)
+		local nous = cible:GetAttribute("Pilote") == joueur.UserId
+		if auteur and auteur:GetAttribute("Pilote") == joueur.UserId then
 			toucheJusqua = os.clock() + 0.25
-			if arrachee then
+			if info.Arrachee then
 				dire("Patte arrachée !", 1.5)
+			elseif info.Bloque then
+				dire("Bloqué !", 0.7)
+			elseif info.Lourd then
+				dire("Coup lourd !", 0.8)
 			end
+		elseif nous and info.Bloque then
+			dire("Bien bloqué !", 0.7)
+		end
+		if nous and info.Zone == "Tete" then
+			VisionController.troubler(if info.Bloque then force * 0.25 else force)
+		end
+	end
+	evenement("ImpactVu").OnClientEvent:Connect(function(modele: Model?, n: number, position: Vector3, normale: Vector3, cible: Model?, info: Touche)
+		local aMontrer = if modele then EffetsController.finir(`{modele.Name}/{n}`, position) else true
+		if aMontrer then
+			EffetsController.impactLaser(position, normale)
+		end
+		if info.Bloque then
+			EffetsController.parade(position, normale)
+		elseif info.Arrachee then
+			EffetsController.impact(position, true)
+		end
+		if cible then
+			touche(modele, cible, info, 1)
 		end
 	end)
-	evenement("CoupVu").OnClientEvent:Connect(function(modele: Model?, bras: number?, lacet: number, cible: Model?, position: Vector3, poussee: Vector3, lourd: boolean, arrachee: boolean)
+	evenement("CoupVu").OnClientEvent:Connect(function(modele: Model?, bras: number?, lacet: number, cible: Model?, position: Vector3, poussee: Vector3, info: Touche)
 		local mien = modele ~= nil and modele:GetAttribute("Pilote") == joueur.UserId
 		if modele and not mien then
 			AnimationController.coup(modele, bras, lacet)
@@ -389,16 +475,13 @@ local function ecouter()
 		end
 		-- La pince met un instant à arriver.
 		task.delay(if mien then 0 else Combat.DureeCoup * 0.35, function()
-			EffetsController.impact(position + Vector3.new(0, 2.5, 0), arrachee or lourd)
-		end)
-		if mien then
-			toucheJusqua = os.clock() + 0.25
-			if arrachee then
-				dire("Patte arrachée !", 1.5)
-			elseif lourd then
-				dire("Coup lourd !", 0.8)
+			if info.Bloque then
+				EffetsController.parade(position, -poussee)
+			else
+				EffetsController.impact(position, info.Arrachee or info.Lourd == true)
 			end
-		end
+			touche(modele, cible, info, if info.Lourd then 0.85 else 0.5)
+		end)
 		if cible:GetAttribute("Pilote") == joueur.UserId then
 			PilotageController.pousser(poussee)
 		end
@@ -460,7 +543,11 @@ function CombatController.demarrer()
 			end
 		end
 		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
+	end, false, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
+	ContextActionService:BindAction("Bloquer", function(_, etat)
+		gardes.touche = if etat == Enum.UserInputState.Begin and ViseeController.tir() then true else nil
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.F, Enum.KeyCode.ButtonL1)
 
 	task.spawn(ecouter)
 	task.spawn(function()

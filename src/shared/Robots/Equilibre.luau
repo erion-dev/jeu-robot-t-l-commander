@@ -1,7 +1,7 @@
 --!strict
 -- Équilibre du robot d'après les pattes qui lui restent. Les pieds forment un polygone au sol : plus le
 -- centre du robot est près du bord, plus il penche, ralentit et risque de tomber ; s'il en sort, il ne
--- tient plus debout et rampe. Calcul pur, testé hors de Roblox.
+-- tient plus debout et rampe ; sans aucune patte, il ne bouge plus. Calcul pur, testé hors de Roblox.
 
 local Arachnide = require(script.Parent.Arachnide)
 
@@ -102,8 +102,9 @@ function Equilibre.etat(pattes: string?): Etat
 		Stabilite = stabilite,
 		Debout = debout,
 		Penche = penche,
-		Allure = if debout then (0.35 + 0.65 * part) * (0.75 + 0.25 * stabilite) else 0.12 + 0.12 * part,
-		Tourne = if debout then 0.4 + 0.6 * part else 0.3,
+		-- Chaque patte perdue ralentit ; il rampe tant qu'il lui en reste une.
+		Allure = if n == 0 then 0 elseif debout then 0.3 + 0.7 * part else 0.12 + 0.35 * part,
+		Tourne = if n == 0 then 0 elseif debout then 0.4 + 0.6 * part else 0.3,
 	}
 	connus[cle] = etat
 	return etat

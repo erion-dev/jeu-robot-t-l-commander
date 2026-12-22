@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Accent = Reglages.Couleurs.Accent
 
 local ViseeController = {}
@@ -65,6 +66,17 @@ end
 -- Ce robot est-il celui qu'on pilote à la première personne ?
 function ViseeController.cockpit(r: BasePart): boolean
 	return premiere and r == racine
+end
+
+-- Hauteur visée sur un adversaire : voir Combat.siteRegarde.
+function ViseeController.siteVers(cible: BasePart): number
+	local camera = workspace.CurrentCamera
+	if not (racine and camera) then
+		return 0
+	end
+	local distance = (cible.Position - racine.Position).Magnitude
+	local sol = cible.Position.Y - Reglages.Racine.Hauteur
+	return Combat.siteRegarde(camera.CFrame.Position, camera.CFrame.LookVector, sol, cible.Position, distance)
 end
 
 -- Couleur du viseur : orange prêt, gris en recharge, blanc épais quand on touche.

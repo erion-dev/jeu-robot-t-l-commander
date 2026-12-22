@@ -15,13 +15,13 @@ for masque = 0, 255 do
 	local t = {}
 	for i = 1, 8 do t[i] = if bit32.btest(masque, bit32.lshift(1, i - 1)) then "0" else "9" end
 	local e = Equilibre.etat(table.concat(t))
-	assert(e.Stabilite == e.Stabilite and e.Allure > 0 and e.Allure <= 1 and e.Penche.Magnitude <= 0.341, "état " .. table.concat(t))
+	assert(e.Stabilite == e.Stabilite and (e.Allure > 0) == (e.Restantes > 0) and e.Allure <= 1 and e.Penche.Magnitude <= 0.341, "état " .. table.concat(t))
 	for i = 1, 8 do
 		if t[i] == "9" then
 			t[i] = "0"
 			local moins = Equilibre.etat(table.concat(t))
 			t[i] = "9"
-			assert(moins.Stabilite <= e.Stabilite + 1e-6 and moins.Allure <= e.Allure + 1e-6, "perdre une patte aide : " .. table.concat(t))
+			assert(moins.Stabilite <= e.Stabilite + 1e-6 and moins.Allure < e.Allure, "perdre une patte aide : " .. table.concat(t))
 		end
 	end
 	tombent[8 - e.Restantes] = tombent[8 - e.Restantes] or { 0, 0 }
@@ -66,7 +66,25 @@ end
 assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000009").Absentes, 0, true) == 8)
 assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000000").Absentes, 0, false) == nil)
 assert(Equilibre.plusProche(CFrame.new(20, 4.2, 0), tous, Vector3.new(0, 4.2, 0)) ~= nil)
-assert(2 * Combat.DegatsCoupPatte + Combat.DegatsCoupPatte * Combat.Lourd >= Combat.ViePatte, "une série doit arracher une patte")
+assert((2 + Combat.Lourd) * Combat.Coup.Patte >= Combat.ViePatte, "une série doit arracher une patte")
+-- Zones visées : ce que l'IA choisit est bien ce qu'elle touche ; regarder plus haut vise plus haut.
+for distance = 6, 12 do
+	for _, zone in { "Tete", "Corps", "Patte" } do
+		assert(Combat.zone(Combat.site(zone, distance), distance) == zone, `{zone} à {distance} studs`)
+	end
+	assert(Combat.zone(0, distance) == "Tete" and Combat.zone(-1.2, distance) == "Patte")
+end
+-- Le même point regardé donne la même zone, de l'œil du robot ou de derrière.
+for zone, hauteur in { Tete = 7.6, Corps = 5, Patte = 1.5 } do
+	local cible = Vector3.new(0, 4.2, -10)
+	for _, depart in { Vector3.new(0, 7.4, 1.6), Vector3.new(0, 16, 20) } do
+		local regard = (Vector3.new(0, hauteur, -10) - depart).Unit
+		assert(Combat.zone(Combat.siteRegarde(depart, regard, 0, cible, 10), 10) == zone, `regard vers {zone}`)
+	end
+end
+-- Garde : de face oui, dans le dos non.
+assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)))
+assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))
 -- Le départ du tir affiché à la première personne est accepté par le serveur.
 do
 	local racine = Vector3.new(0, 4.2, 0)

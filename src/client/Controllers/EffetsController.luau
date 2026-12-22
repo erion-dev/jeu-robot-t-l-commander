@@ -2,6 +2,7 @@
 -- Effets du combat sur cet écran : projectiles, éclairs, étincelles, fumée, débris et sons.
 
 local Debris = game:GetService("Debris")
+local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Sons = require(ReplicatedStorage.Shared.Assets).Sons
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
@@ -10,14 +11,17 @@ local EffetsController = {}
 
 local ORANGE = Color3.fromRGB(255, 140, 40)
 local CLAIR = Color3.fromRGB(255, 226, 170)
+local LASER = Color3.fromRGB(40, 190, 255)
+local COEUR = Color3.fromRGB(225, 250, 255)
 local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1 }
 
 local dossier: Folder
 
-type Projectile = { Part: BasePart, Position: Vector3, Direction: Vector3, Fin: number, Rayon: RaycastParams, Cle: string }
+type Laser = { Tete: BasePart, Bout: Attachment, Traits: { Beam } }
+type Projectile = { Laser: Laser, Position: Vector3, Direction: Vector3, Fin: number, Rayon: RaycastParams, Cle: string }
 local projectiles: { [string]: Projectile } = {}
 
-local function support(position: Vector3, duree: number): BasePart
+local function support(position: Vector3, duree: number): Part
 	local p = Instance.new("Part")
 	p.Name = "Effet"
 	p.Anchored = true
@@ -49,9 +53,9 @@ function EffetsController.son(nom: string, parent: Instance)
 	Debris:AddItem(s, 4)
 end
 
-local function eclair(parent: BasePart, portee: number, duree: number)
+local function eclair(parent: BasePart, portee: number, duree: number, couleur: Color3?)
 	local l = Instance.new("PointLight")
-	l.Color = ORANGE
+	l.Color = couleur or ORANGE
 	l.Range = portee
 	l.Brightness = 5
 	l.Parent = parent
@@ -107,38 +111,147 @@ function EffetsController.explosion(position: Vector3)
 	EffetsController.son("Explosion", p)
 end
 
--- Départ d'un tir : éclair à la bouche et projectile lumineux. `ignorer` : robot du tireur.
+-- Boule de lumière qui grandit et s'efface.
+local function halo(position: Vector3, de: number, a: number, duree: number, couleur: Color3)
+	local p = support(position, duree + 0.1)
+	p.Shape = Enum.PartType.Ball
+	p.Material = Enum.Material.Neon
+	p.Color = couleur
+	p.Transparency = 0.15
+	p.Size = Vector3.one * de
+	TweenService:Create(p, TweenInfo.new(duree, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.one * a,
+		Transparency = 1,
+	}):Play()
+end
+
+-- Anneau plat qui s'ouvre face à `normale`.
+local function anneau(position: Vector3, normale: Vector3, taille: number, duree: number)
+	local p = support(position + normale * 0.15, duree + 0.1)
+	p.CFrame = CFrame.lookAlong(p.Position, normale)
+	p.Size = Vector3.new(taille, taille, 0.05)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.LightInfluence = 0
+	gui.Brightness = 3
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(256, 256)
+	gui.Parent = p
+	local rond = Instance.new("Frame")
+	rond.AnchorPoint = Vector2.new(0.5, 0.5)
+	rond.Position = UDim2.fromScale(0.5, 0.5)
+	rond.Size = UDim2.fromScale(0.1, 0.1)
+	rond.BackgroundTransparency = 1
+	rond.Parent = gui
+	local coin = Instance.new("UICorner")
+	coin.CornerRadius = UDim.new(1, 0)
+	coin.Parent = rond
+	local trait = Instance.new("UIStroke")
+	trait.Color = LASER
+	trait.Thickness = 14
+	trait.Parent = rond
+	local info = TweenInfo.new(duree, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	TweenService:Create(rond, info, { Size = UDim2.fromScale(0.88, 0.88) }):Play()
+	TweenService:Create(trait, info, { Thickness = 1, Transparency = 1 }):Play()
+end
+
+local function etincellesLaser(parent: BasePart, nombre: number)
+	local e = particules("sparkles_main", ColorSequence.new(COEUR, LASER), { 0.35, 0 }, NumberRange.new(0.15, 0.45), NumberRange.new(10, 34), 1)
+	e.Drag = 4
+	e.Parent = parent
+	e:Emit(nombre)
+end
+
+function EffetsController.impactLaser(position: Vector3, normale: Vector3?)
+	local p = support(position, 1)
+	eclair(p, 18, 0.12, LASER)
+	halo(position, 0.8, 4.5, 0.28, LASER)
+	halo(position, 0.5, 1.8, 0.18, COEUR)
+	if normale and normale.Magnitude > 0.5 then
+		anneau(position, normale.Unit, 9, 0.4)
+	end
+	etincellesLaser(p, 26)
+	EffetsController.son("Impact", p)
+end
+
+-- Coup ou tir arrêté par la garde : un éclat bleu sur les pinces.
+function EffetsController.parade(position: Vector3, vers: Vector3)
+	local p = support(position, 1)
+	eclair(p, 14, 0.1, LASER)
+	if vers.Magnitude > 0.1 then
+		anneau(position, vers.Unit, 6, 0.3)
+	end
+	etincellesLaser(p, 14)
+	EffetsController.son("Impact", p)
+end
+
+-- Rayon continu de la bouche à la pointe : un cœur blanc, net, dans trois lueurs de plus en plus douces.
+local COUCHES = {
+	{ Largeur = 0.22, Couleur = COEUR, Transparence = 0 },
+	{ Largeur = 0.5, Couleur = LASER, Transparence = 0.35 },
+	{ Largeur = 1, Couleur = LASER, Transparence = 0.72 },
+	{ Largeur = 1.9, Couleur = LASER, Transparence = 0.9 },
+}
+
+local function laser(origine: Vector3): Laser
+	local depart = support(origine, Combat.Duree + 1)
+	local tete = support(origine, Combat.Duree + 1)
+	tete.Shape = Enum.PartType.Ball
+	tete.Material = Enum.Material.Neon
+	tete.Color = COEUR
+	tete.Transparency = 0
+	tete.Size = Vector3.one * 0.6
+	eclair(tete, 14, Combat.Duree, LASER)
+	local a, bout = Instance.new("Attachment"), Instance.new("Attachment")
+	a.Parent, bout.Parent = depart, tete
+	local traits = {}
+	for n, couche in COUCHES do
+		local b = Instance.new("Beam")
+		b.Attachment0, b.Attachment1 = a, bout
+		b.Width0, b.Width1 = couche.Largeur * 0.5, couche.Largeur
+		b.Color = ColorSequence.new(couche.Couleur)
+		b.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.25, 1 - (1 - couche.Transparence) * 0.55),
+			NumberSequenceKeypoint.new(1, couche.Transparence),
+		})
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.FaceCamera = true
+		b.Segments = 4
+		b.ZOffset = -n * 0.02
+		b.Parent = tete
+		table.insert(traits, b)
+	end
+	return { Tete = tete, Bout = bout, Traits = traits }
+end
+
+-- Le rayon s'affine et disparaît, sans laisser de fumée.
+local function eteindre(l: Laser, position: Vector3?)
+	if position then
+		l.Tete.Position = position
+	end
+	l.Tete.Transparency = 1
+	for _, enfant in l.Tete:GetChildren() do
+		if enfant:IsA("PointLight") then
+			enfant:Destroy()
+		end
+	end
+	local info = TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	for _, b in l.Traits do
+		TweenService:Create(b, info, { Width0 = 0, Width1 = 0 }):Play()
+	end
+	Debris:AddItem(l.Tete, 0.4)
+end
+
+-- Départ d'un tir : éclat à la bouche et rayon laser. `ignorer` : robot du tireur.
 function EffetsController.tir(cle: string, origine: Vector3, direction: Vector3, ignorer: Model)
 	local bouche = support(origine, 2)
-	eclair(bouche, 20, 0.07)
-	EffetsController.etincelles(bouche):Emit(10)
-	EffetsController.fumee(bouche, 2.4):Emit(4)
+	eclair(bouche, 16, 0.09, LASER)
+	halo(origine, 0.4, 1.5, 0.16, COEUR)
+	anneau(origine, -direction, 3, 0.25) -- tourné vers le tireur
 	EffetsController.son("Tir", bouche)
-
-	local part = Instance.new("Part")
-	part.Name = "Projectile"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = Enum.Material.Neon
-	part.Color = CLAIR
-	part.Size = Vector3.new(0.45, 0.45, 3.2)
-	part.CFrame = CFrame.lookAlong(origine, direction)
-	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-	a.Position, b.Position = Vector3.new(0, 0.25, 1), Vector3.new(0, -0.25, 1)
-	a.Parent, b.Parent = part, part
-	local trainee = Instance.new("Trail")
-	trainee.Attachment0, trainee.Attachment1 = a, b
-	trainee.Color = ColorSequence.new(ORANGE)
-	trainee.LightEmission = 1
-	trainee.FaceCamera = true
-	trainee.Lifetime = 0.14
-	trainee.Transparency = NumberSequence.new(0.2, 1)
-	trainee.Parent = part
-	eclair(part, 12, Combat.Duree)
-	part.Parent = dossier
+	local rayonLaser = laser(origine)
 
 	local rayon = RaycastParams.new()
 	rayon.FilterType = Enum.RaycastFilterType.Include
@@ -151,15 +264,15 @@ function EffetsController.tir(cle: string, origine: Vector3, direction: Vector3,
 	end
 	rayon.FilterDescendantsInstances = liste
 	projectiles[cle] =
-		{ Part = part, Position = origine, Direction = direction, Fin = os.clock() + Combat.Duree, Rayon = rayon, Cle = cle }
+		{ Laser = rayonLaser, Position = origine, Direction = direction, Fin = os.clock() + Combat.Duree, Rayon = rayon, Cle = cle }
 end
 
 -- Le serveur a jugé ce tir : le projectile s'arrête s'il volait encore. Renvoie vrai si l'impact reste à montrer.
-function EffetsController.finir(cle: string): boolean
+function EffetsController.finir(cle: string, position: Vector3?): boolean
 	local p = projectiles[cle]
 	if p then
 		projectiles[cle] = nil
-		p.Part:Destroy()
+		eteindre(p.Laser, position)
 		return true
 	end
 	return false
@@ -171,13 +284,13 @@ function EffetsController.avancer(dt: number)
 		local delta = p.Direction * Combat.Vitesse * dt
 		local touche = workspace:Spherecast(p.Position, Combat.Rayon, delta, p.Rayon)
 		if touche or maintenant > p.Fin then
-			EffetsController.finir(cle)
+			EffetsController.finir(cle, if touche then touche.Position else nil)
 			if touche then
-				EffetsController.impact(touche.Position, false)
+				EffetsController.impactLaser(touche.Position, touche.Normal)
 			end
 		else
 			p.Position += delta
-			p.Part.CFrame = CFrame.lookAlong(p.Position, p.Direction)
+			p.Laser.Tete.Position = p.Position
 		end
 	end
 end

@@ -2,22 +2,27 @@
 -- Règles du combat, communes au serveur (qui décide) et aux écrans (qui montrent). Calcul pur, testé hors de Roblox.
 
 local Combat = {
-	Vie = 100,
+	-- Vie de chaque partie. Le robot n'est détruit que quand sa tête est cassée ; corps cassé, la tête
+	-- n'est plus protégée et prend plus de dégâts.
+	Tete = 100,
+	Corps = 100,
 	ViePatte = 40,
-	DegatsCorps = 25, -- tir dans le corps ou la tête
-	DegatsPatte = 30, -- tir dans une patte : deux tirs l'arrachent...
-	DegatsPatteCorps = 6, -- ...et abîment un peu le robot
-	DegatsArrachee = 8, -- en plus, quand une patte part
+	TeteExposee = 1.5,
+	Tir = { Tete = 25, Corps = 30, Patte = 30 },
+	Coup = { Tete = 5, Corps = 11, Patte = 14 }, -- une série de trois sur la même patte l'arrache
+	DegatsArrachee = 8, -- au corps, quand une patte part
+	-- Garde : les pinces croisées devant arrêtent presque tout, sauf une prise.
+	Parade = 0.2, -- part des dégâts qui passe
+	ChocParade = 14, -- équilibre perdu à chaque coup bloqué
+	AllureGarde = 0.5,
 	Recharge = 6, -- secondes entre deux tirs : l'arme principale, ce sont les pinces
-	Vitesse = 170, -- studs par seconde
+	Vitesse = 450, -- studs par seconde
 	Rayon = 0.5,
 	Duree = 2.5,
 	-- Coups de pince ; le troisième d'une série est lourd.
 	PorteeCoup = 12, -- distance entre les deux robots
 	RechargeCoup = 0.7,
 	DureeCoup = 0.45,
-	DegatsCoup = 7,
-	DegatsCoupPatte = 14, -- une série de trois sur la même patte l'arrache
 	ElanPrise = 11, -- le robot se jette sur la patte qu'il saisit (studs par seconde)
 	ChocCoup = 10,
 	Poussee = 13, -- studs par seconde
@@ -86,6 +91,32 @@ function Combat.bras(pieds: { Vector3 }, absentes: { boolean }, lacet: number, a
 		end
 	end
 	return if alterne and second and p2 > 0.3 then second else premier
+end
+
+-- Partie visée par les pinces selon le regard (radians, vers le haut) et la distance de l'adversaire.
+local OEIL = 7.4
+function Combat.zone(site: number, distance: number): "Tete" | "Corps" | "Patte"
+	local hauteur = OEIL + math.tan(math.clamp(site, -1.4, 1.4)) * distance
+	return if hauteur > 6.5 then "Tete" elseif hauteur > 3.4 then "Corps" else "Patte"
+end
+
+-- Site à envoyer pour le point regardé : `depart` et `regard` de la caméra, première personne ou de derrière.
+function Combat.siteRegarde(depart: Vector3, regard: Vector3, sol: number, cible: Vector3, distance: number): number
+	local plat = Vector3.new(regard.X, 0, regard.Z).Magnitude
+	local loin = Vector3.new(cible.X - depart.X, 0, cible.Z - depart.Z).Magnitude
+	local hauteur = depart.Y - sol + regard.Y / math.max(plat, 0.05) * loin
+	return math.atan2(hauteur - OEIL, math.max(distance, 1))
+end
+
+-- Regard qui vise une partie (robot IA).
+function Combat.site(zone: string, distance: number): number
+	local hauteur = if zone == "Tete" then 7.6 elseif zone == "Corps" then 5 else 1.5
+	return math.atan2(hauteur - OEIL, math.max(distance, 1))
+end
+
+-- La garde tient-elle ? `regard` et `attaque` : directions à plat ; l'attaque vient de face.
+function Combat.pare(regard: Vector3, attaque: Vector3): boolean
+	return regard:Dot(attaque) < -0.2
 end
 
 -- État des pattes en texte, un chiffre par patte : 0 = arrachée, 9 = intacte.

@@ -1,0 +1,96 @@
+--!strict
+-- Vision du pilote : elle se trouble quand son robot est touché à la tête, puis revient. Tête presque
+-- cassée, les bords de l'image restent rouges.
+
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+
+local VisionController = {}
+
+local DUREE = 1.8 -- secondes pour retrouver une vue nette après un choc complet
+local FAIBLE = 0.35 -- part de vie de la tête sous laquelle les bords rougissent
+
+local trouble = 0
+local flou: BlurEffect
+local couleurs: ColorCorrectionEffect
+local bords: { Frame } = {}
+local champ: number? -- champ de vision normal, pendant un trouble
+
+-- `force` : 0 à 1.
+function VisionController.troubler(force: number)
+	trouble = math.clamp(math.max(trouble, force) + force * 0.25, 0, 1)
+end
+
+-- `tete` : part de vie de la tête de son robot, nil quand on ne pilote pas. À appeler caméra placée.
+function VisionController.avancer(tete: number?, dt: number)
+	if not tete then
+		trouble = 0
+	end
+	trouble = math.max(0, trouble - dt / DUREE)
+	local force = trouble * trouble * (3 - 2 * trouble)
+	flou.Enabled = force > 0
+	flou.Size = 26 * force
+	couleurs.Enabled = force > 0
+	couleurs.Saturation = -0.6 * force
+	couleurs.Contrast = 0.15 * force
+	couleurs.TintColor = Color3.new(1, 1 - 0.25 * force, 1 - 0.3 * force)
+
+	local camera = workspace.CurrentCamera
+	if camera then
+		if force > 0 then
+			-- Balancement lent : la vue tangue, le regard ne bouge pas.
+			local t = os.clock()
+			local normal = champ or camera.FieldOfView
+			champ = normal
+			camera.CFrame *= CFrame.Angles(0, 0, math.sin(t * 6) * 0.07 * force)
+			camera.FieldOfView = normal + math.sin(t * 4.3) * 5 * force
+		elseif champ then
+			camera.FieldOfView = champ
+			champ = nil
+		end
+	end
+
+	local rouge = if tete and tete > 0 then math.clamp((FAIBLE - tete) / FAIBLE, 0, 1) * 0.5 else 0
+	rouge = math.max(rouge, force * 0.6)
+	for _, bord in bords do
+		bord.Visible = rouge > 0
+		bord.BackgroundTransparency = 1 - rouge
+	end
+end
+
+function VisionController.demarrer()
+	flou = Instance.new("BlurEffect")
+	flou.Name = "Trouble"
+	flou.Enabled = false
+	flou.Parent = Lighting
+	couleurs = Instance.new("ColorCorrectionEffect")
+	couleurs.Name = "TroubleCouleurs"
+	couleurs.Enabled = false
+	couleurs.Parent = Lighting
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Vision"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = -1
+	-- Quatre bords en dégradé : gauche, haut, droite, bas.
+	for i = 0, 3 do
+		local vertical = i % 2 == 1
+		local f = Instance.new("Frame")
+		f.BorderSizePixel = 0
+		f.BackgroundColor3 = Color3.fromRGB(200, 25, 20)
+		f.Size = if vertical then UDim2.fromScale(1, 0.22) else UDim2.fromScale(0.16, 1)
+		f.AnchorPoint = Vector2.new(if i == 2 then 1 else 0, if i == 3 then 1 else 0)
+		f.Position = UDim2.fromScale(f.AnchorPoint.X, f.AnchorPoint.Y)
+		f.Visible = false
+		local d = Instance.new("UIGradient")
+		d.Rotation = i * 90
+		d.Transparency = NumberSequence.new(0, 1)
+		d.Parent = f
+		f.Parent = gui
+		table.insert(bords, f)
+	end
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+end
+
+return VisionController

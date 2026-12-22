@@ -10,6 +10,7 @@ local Visee = require(Robots.Visee)
 local Equilibre = require(Robots.Equilibre)
 local Combat = require(Robots.Combat)
 local EffetsController = require(script.Parent.EffetsController)
+local EtatRobot = require(script.Parent.EtatRobot)
 local ViseeController = require(script.Parent.ViseeController)
 
 local TYPES = {
@@ -37,6 +38,8 @@ type Visuel = {
 	Fumee: ParticleEmitter,
 	Etincelles: ParticleEmitter,
 	Bulle: BasePart,
+	Garde: number, -- 0 baissée, 1 levée
+	BrasGarde: { number },
 	Cockpit: boolean, -- tête et corps cachés : c'est notre robot, à la première personne
 	Gestes: { [number]: Geste },
 	Tenue: { Bras: number, Pieces: { { Part: BasePart, Place: CFrame } }, Fin: number }?, -- patte volée, dans la pince
@@ -163,6 +166,8 @@ local function monter(modele: Model)
 			Tourillon = genre.Fiche.Tourillon,
 		}, genre.Reglages.Visee, lacet),
 		Cockpit = false,
+		Garde = 0,
+		BrasGarde = {},
 		Pieces = pieces,
 		Dossier = dossier,
 		Poussiere = poussiere,
@@ -311,7 +316,7 @@ local function doux(x: number): number
 end
 
 -- Où va chaque pince occupée à se battre, pour cette image.
-local function gestes(v: Visuel): { [number]: any }
+local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]: any }
 	local maintenant = os.clock()
 	local resultat = {}
 	local centre = v.Racine.Position
@@ -347,6 +352,29 @@ local function gestes(v: Visuel): { [number]: any }
 				v.Gestes[i] = nil
 			end
 		end
+	end
+	-- Garde : les deux pattes de devant se lèvent et se croisent devant la tête.
+	v.Garde = math.clamp(v.Garde + (if v.Modele:GetAttribute("Bloque") then dt else -dt) / 0.14, 0, 1)
+	if v.Garde > 0 then
+		local lacet = (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
+		if #v.BrasGarde == 0 then
+			local _, cap = v.Racine.CFrame:ToOrientation()
+			local un = Combat.bras(Equilibre.Pieds, absentes, lacet - cap, false)
+			local deux = Combat.bras(Equilibre.Pieds, absentes, lacet - cap, true)
+			v.BrasGarde = if un and deux and un ~= deux then { un, deux } elseif un then { un } else {}
+		end
+		local avant = Combat.direction(lacet, 0)
+		local droite = Vector3.new(-avant.Z, 0, avant.X)
+		for _, i in v.BrasGarde do
+			if not absentes[i] and not v.Gestes[i] then
+				-- Chaque pince passe du côté opposé : les pattes se croisent.
+				local cote = if (v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i))):Dot(droite) > 0 then -1 else 1
+				local place = centre + avant * 5.4 + droite * cote * 0.7 + Vector3.new(0, 4.4, 0)
+				resultat[i] = { Cible = place, Part = doux(v.Garde) }
+			end
+		end
+	else
+		table.clear(v.BrasGarde)
 	end
 	-- Notre patte est tenue : elle se tend vers l'attaquant et tremble.
 	local saisie = v.Saisie
@@ -440,12 +468,13 @@ local function afficher(dt: number)
 			Absentes = etat.Absentes,
 			Penche = penche,
 			Baisse = if chute or not etat.Debout then 1.9 else 0,
-			Bras = gestes(v),
+			Bras = gestes(v, etat.Absentes, dt),
 		})
 		v.Dernier = s
-		local vie = (v.Modele:GetAttribute("Vie") or 100) :: number
-		v.Fumee.Enabled = vie < 50
-		v.Etincelles.Enabled = vie < 25 or etat.Restantes < 5
+		local tete, coque = EtatRobot.vies(v.Modele)
+		local pire = math.min(tete, coque)
+		v.Fumee.Enabled = pire < 0.5 and not ViseeController.cockpit(v.Racine)
+		v.Etincelles.Enabled = pire < 0.25 or etat.Restantes < 5
 		;(v.Fumee.Parent :: Attachment).WorldPosition = s.Corps * Vector3.new(0, 5, 0)
 		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") and not v.Cockpit then 0 else 1
 		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)

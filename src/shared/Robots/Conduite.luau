@@ -2,6 +2,7 @@
 -- Fait avancer la racine d'un robot : même code pour un joueur (sur son écran) et pour l'IA (serveur).
 
 local Reglages = require(script.Parent.Arachnide)
+local Combat = require(script.Parent.Combat)
 local Equilibre = require(script.Parent.Equilibre)
 
 export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number }
@@ -9,6 +10,7 @@ export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number }
 local Conduite = {}
 
 local PRISE = 0.45 -- allure pendant qu'une pince tient une patte
+local TOMBE = 0.2 -- allure maximum pendant une chute : il rampe
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
 	{ Vector3.zero, Vector3.new(2.6, 0, 2.6), Vector3.new(-2.6, 0, 2.6), Vector3.new(2.6, 0, -2.6), Vector3.new(-2.6, 0, -2.6) }
@@ -46,11 +48,14 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
 	local chute = modele:GetAttribute("Chute") == true
-	if chute then
-		voulu = Vector3.zero
-	end
 
 	local allure = etat.Allure * (if modele:GetAttribute("Prise") then PRISE else 1)
+	if modele:GetAttribute("Bloque") then
+		allure *= Combat.AllureGarde
+	end
+	if chute then
+		allure = math.min(allure, TOMBE)
+	end
 
 	-- Un robot bancal est tiré du côté où il lui manque des pattes : il faut corriger sa route.
 	local tire = CFrame.Angles(0, c.Lacet, 0):VectorToWorldSpace(etat.Penche) * 1.6 * voulu.Magnitude

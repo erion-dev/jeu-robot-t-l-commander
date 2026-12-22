@@ -34,7 +34,10 @@
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,
   pattes perdues), `Conduite` (déplacement, joueurs et IA), `Cerveau` (décisions de l'IA).
 - `CombatService` est le seul à changer la vie, les pattes et l'équilibre ; l'état passe par les attributs du
-  robot (Vie, Pattes, Equilibre, Chute, Protege, Detruit). Les écrans ne font que demander et montrer.
+  robot (Tete, Corps, Pattes, PattesPourcent, Equilibre, Chute, Bloque, Protege, Detruit). Les écrans ne font que demander et montrer.
+- Seule la tête cassée détruit le robot. Moins de pattes = plus lent ; il rampe tant qu'il lui en reste une.
+- Coup : la partie touchée dépend de la hauteur regardée (`Combat.zone`). Garde (F, L1) : `Combat.pare`, de face seulement.
+- Écran : `EtatRobot` (pourcentages), `VisionController` (vue troublée), `EffetsController` (laser).
 - Pinces : `Combat.bras` choisit la patte qui agit ; `Demarche` reçoit les gestes (`Bras`) ; un coup est jugé tout
   de suite, une prise dure `DureePrise` et échoue si la cible s'éloigne. Le tir est volontairement rare.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
