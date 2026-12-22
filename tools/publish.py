@@ -37,10 +37,13 @@ def envoyer(univers, lieu, mode):
             with urllib.request.urlopen(req, timeout=300) as r:
                 return json.load(r)["versionNumber"]
         except urllib.error.HTTPError as e:
-            if e.code in (409, 429) and essai < 3:
-                time.sleep(3 * (essai + 1))
+            message = e.read().decode(errors="replace")[:300]
+            occupe = "Server is busy" in message  # Roblox répond alors 400
+            if (e.code in (409, 429) or occupe) and essai < 3:
+                print("Roblox est occupé, nouvel essai...")
+                time.sleep(60 if occupe else 3 * (essai + 1))
                 continue
-            sys.exit(f"Échec HTTP {e.code} : {e.read().decode(errors='replace')[:300]}")
+            sys.exit(f"Échec HTTP {e.code} : {message}")
 
 
 def main():
