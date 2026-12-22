@@ -4,6 +4,7 @@
 
 local InsertService = game:GetService("InsertService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local Shared = ReplicatedStorage.Shared
 local Assets = require(Shared.Assets)
 local Assemblage = require(Shared.Robots.Assemblage)
@@ -70,6 +71,16 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		piece:SetAttribute("Place", pieces[fichePiece.Nom].CFrame)
 		piece:SetAttribute("Segment", fichePiece.Segment)
 		habiller(piece, fichePiece.Nom, couleurs)
+		-- Peinture et relief : un jeu de textures pour les pattes, un pour le reste.
+		local jeu = if fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
+		if surface and piece.Material ~= Enum.Material.Neon then
+			piece.Reflectance = 0
+			local copie = surface:Clone()
+			copie.Name = "Surface"
+			copie.Parent = piece
+			piece:SetAttribute("Texturee", true)
+		end
 		piece.Parent = dossier
 	end
 	return dossier

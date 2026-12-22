@@ -1,6 +1,6 @@
 """Aperçu du robot animé par le vrai code Luau, sans Roblox.
   lune run dev/tests/demarche.test.luau poses.json
-  python3 tools/modeles/apercu.py poses.json dossier [--images 20,80] [--vue persp|cote|dessus|face] [--res 700]
+  python3 tools/modeles/apercu.py poses.json dossier [--images 20,80] [--vue persp|cote|dessus|face|cockpit] [--res 700]
 Écrit dossier/<vue>_<image>.png (toutes les images sans --images)."""
 import argparse, json, math, os, re
 import bpy
@@ -26,6 +26,18 @@ def mat(nom, c, rough=.45, metal=0., emit=0.):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Arachnide.glb"))
 M = {"Coque": mat("c", (.72, .74, .77)), "Noyau": mat("n", (.035, .038, .05), .4, .6), "Accent": mat("a", (1, .19, .01), .5, 0, 1.6)}
+def texture(jeu):
+    base = os.path.join(ROOT, "assets", "textures", f"Arachnide_{jeu}_")
+    if not os.path.exists(base + "Couleur.png"): return None
+    m = mat(jeu, (1, 1, 1)); nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+    for genre, prise in (("Couleur", "Base Color"), ("Rugosite", "Roughness"), ("Metal", "Metallic"), ("Relief", None)):
+        n = nt.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(base + genre + ".png")
+        if genre != "Couleur": n.image.colorspace_settings.name = "Non-Color"
+        if prise: nt.links.new(n.outputs[0], b.inputs[prise])
+        else:
+            nm = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(n.outputs[0], nm.inputs["Color"]); nt.links.new(nm.outputs[0], b.inputs["Normal"])
+    return m
+T = {"Tronc": texture("Tronc"), "Pattes": texture("Pattes")}
 def couleur(n): return "Accent" if n.endswith("Lumiere") else "Coque" if n.endswith("Coque") else "Noyau"
 fiche = {}
 for l in open(os.path.join(ROOT, "src/shared/Robots/ArachnideFiche.luau"), encoding="utf-8"):
@@ -38,8 +50,8 @@ def lien(n, data):
     o = bpy.data.objects.new(n, data); s.collection.objects.link(o); return o
 montes = []  # (objet, chemin, décalage)
 for n, (seg, c) in fiche.items():
-    src[n].materials.clear(); src[n].materials.append(M[couleur(n)])
-    for q in ([None] if seg in ("Corps", "Tete") else [i for i in range(8)]):
+    src[n].materials.clear(); src[n].materials.append((None if n.endswith('Lumiere') else T['Pattes' if seg[-1] in 'DG' else 'Tronc']) or M[couleur(n)])
+    for q in ([None] if seg[-1] not in "DG" else [i for i in range(8)]):
         montes.append((n, seg, q, c))
 images = json.load(open(a.poses))
 objs = []
@@ -70,6 +82,11 @@ for i in nums[k::n]:
     im = images[i]
     for o, seg, q, loc in objs:
         o.matrix_world = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]]) @ loc
-    r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + .6)); v = Vector(VUES[a.vue]).normalized()
+    r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + 1.6)); v = Vector(VUES.get(a.vue, (1, 0, 0))).normalized()
     cam.location = cible + v * 80; cam.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
+    if a.vue == "cockpit":  # œil du pilote, champ de vision de Roblox (70 degrés en hauteur)
+        x, y, z, cap, site = im["Oeil"]
+        d = Vector((-math.sin(cap) * math.cos(site), math.cos(cap) * math.cos(site), math.sin(site)))
+        cam.data.type = "PERSP"; cam.data.sensor_fit = "VERTICAL"; cam.data.angle = math.radians(70); cam.data.clip_start = .1
+        cam.location = (x, -z, y); cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
     s.render.filepath = os.path.abspath(os.path.join(a.dossier, f"{a.vue}_{i:04}.png")); bpy.ops.render.render(write_still=True)

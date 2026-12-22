@@ -1,7 +1,8 @@
 """Reconstruit le robot arachnide à partir de assets/source/arachnide.glb.
 
   python3 tools/modeles/arachnide.py     écrit assets/models/Arachnide.glb et sa fiche
-                                         src/shared/Robots/ArachnideFiche.luau
+                                         src/shared/Robots/ArachnideFiche.luau, et peint
+                                         assets/textures (--sans-peinture : garde les textures)
 Dépend de bpy (Blender en module Python).
 
 - Une seule patte est extraite, mise à plat sur l'axe de son genou et coupée en segments
@@ -9,11 +10,14 @@ Dépend de bpy (Blender en module Python).
 - Corps et tête : on garde une moitié, puis miroir. La tête d'origine était tournée de 18 degrés.
 - Repères : Blender X à droite, Y devant, Z en haut ; Roblox (x, y, z) = Blender (x, z, -y).
 """
-import json, math, os
+import math, os, sys
 import bpy
 import bmesh
 import numpy as np
 from mathutils import Matrix, Vector
+
+import canon
+import peinture
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 SOURCE = os.path.join(ROOT, "assets", "source", "arachnide.glb")
@@ -206,8 +210,6 @@ def construire():
     ):
         droite = objet(f"D_{nom}", morceau, tris, dissoudre=dissoudre)
         pieces.append((droite.name, f"{segment}D", droite))
-        gauche = refleter(droite, f"G_{nom}")
-        pieces.append((gauche.name, f"{segment}G", gauche))
 
     # --- corps et tête, tournés pour regarder vers +Y
     def tourne(morceau, angle):
@@ -230,23 +232,95 @@ def construire():
     ajoute("Corps_Coque", "Corps", tourne(choisir(socle, lambda i, c: c[2] < COU), DROIT), 4200, miroir=True)
     ajoute("Corps_Cables", "Corps", tourne(fusion(cables + [feu]), DROIT), 1300)
 
-    ajoute("Tete_Coque", "Tete", tourne(disque[:2], TETE), 9000, miroir=True)
+    coque, centre, normale = tete_ronde(tourne(disque[:2], TETE))
+    ajoute("Tete_Coque", "Tete", coque, 7000, miroir=True)
     lampes = [(choisir(t[:2], lambda i, c, m=t[2]: m[i] == 0), choisir(t[:2], lambda i, c, m=t[2]: m[i] != 0)) for t in phares]
     ajoute("Tete_Phares", "Tete", tourne(fusion([a for a, _ in lampes]), TETE), 2400, miroir=True)
     ajoute("Tete_Lumiere", "Tete", tourne(fusion([b for _, b in lampes if len(b[1])]), TETE), 600, miroir=True)
     cou = choisir(socle, lambda i, c: c[2] >= COU)
     cous = [t[:2] for i in range(60, 75) for t in src[f"Plane.{i:03}"]]
     ajoute("Tete_Cou", "Tete", tourne(fusion([cou, axe] + cous), DROIT), 1700, miroir=True)
-    return pieces
+
+    # --- tourelle et canon neufs, sur le sommet de la tête
+    inclinaison = math.atan2(normale[1], normale[2])
+    pivot = centre + normale * 1.42
+    socle_t = canon.deplacer(canon.tour([(-0.55, 1.5), (-0.2, 1.42), (-0.06, 1.3), (0.0, 1.2)], 28, "z"), pivot, -inclinaison)
+    ajoute("Tete_Socle", "Tete", socle_t, 400)
+    for segment, morceaux in (("Tourelle", canon.tourelle()), ("Canon", canon.canon())):
+        for classe, morceau in morceaux.items():
+            ajoute(f"{segment}_{classe}", segment, morceau, 2600, dissoudre=0.5)
+    articulations = {"PivotTourelle": pivot, "InclinaisonTourelle": -inclinaison, "Tourillon": canon.TOURILLON,
+                     "Disque": (centre, np.array([(1, 0, 0), (0, normale[2], -normale[1]), normale]))}
+    return pieces, articulations
+
+
+def texturer(pieces, articulations, peindre=True):
+    """Déplie et peint les pièces, puis crée les pattes gauches (mêmes textures, en miroir)."""
+    mats = [x for x in pieces if not x[0].endswith("Lumiere")]
+    for jeu, obs in (("Pattes", [o for _, s, o in mats if s[-1] == "D"]), ("Tronc", [o for _, s, o in mats if s[-1] != "D"])):
+        peinture.deplier(obs, ("Canon", "Tourelle"))
+        if peindre:
+            print(jeu)
+            # Le relevé est long : --repeindre reprend le dernier (build/) si la forme n'a pas changé.
+            cache = os.path.join(ROOT, "build", f"releves_{jeu}.npz")
+            if "--repeindre" in sys.argv and os.path.exists(cache):
+                releves = dict(np.load(cache))
+            else:
+                releves = peinture.releves(obs)
+                os.makedirs(os.path.dirname(cache), exist_ok=True)
+                np.savez(cache, **{k: v.astype(np.float32) for k, v in releves.items()})
+            cartes = peinture.peindre(releves, [o.name for o in obs], articulations["Disque"])
+            peinture.enregistrer(cartes, f"Arachnide_{jeu}", os.path.join(ROOT, "assets", "textures"))
+    for nom, segment, ob in list(pieces):
+        if segment.endswith("D"):
+            gauche = refleter(ob, "G" + nom[1:])
+            pieces.append((gauche.name, segment[:-1] + "G", gauche))
+    return pieces, articulations
+
+
+def tete_ronde(morceau):
+    """Efface l'ancien canon : la moitié arrière du disque, sans ses antennes, est reflétée vers l'avant.
+    Renvoie (maillage, centre du disque, normale du disque)."""
+    v, f = morceau
+    bord = (np.hypot(v[:, 0], v[:, 1]) > 2.9) & (np.abs(v[:, 0]) > 1)
+    o = v[bord].mean(0) * (0, 1, 1)
+    q = v[bord] - o
+    n = np.linalg.eigh(q.T @ q)[1][:, 0]
+    n[0] = 0  # la tête est symétrique
+    n *= np.sign(n[2]) / np.linalg.norm(n)
+    rep = np.array([(1, 0, 0), (0, n[2], -n[1]), n])
+    w = (v - o) @ rep.T
+    w[:, 1] -= w[:, 1].min() + np.abs(w[:, 0]).max()  # centre du disque
+    decal = (v - o) @ rep.T - w
+    centre = o + decal[0] @ rep
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in w]
+    for face in f:
+        if max(w[i][2] for i in face) < 1.3:
+            bm.faces.new([vs[i] for i in face])
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0), plane_no=(0, -1, 0),
+                           clear_inner=True, dist=1e-4)
+    bmesh.ops.delete(bm, geom=[x for x in bm.verts if not x.link_faces], context="VERTS")
+    for x in bm.verts:
+        if abs(x.co.y) < 2e-3:
+            x.co.y = 0
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(3), verts=bm.verts, edges=bm.edges)
+    bm.verts.index_update()
+    demi = np.array([x.co[:] for x in bm.verts])
+    faces = [[x.index for x in g.verts] for g in bm.faces]
+    bm.free()
+    tout = fusion([(demi, faces), (demi * (1, -1, 1), [g[::-1] for g in faces])])
+    return (tout[0] @ rep + centre, tout[1]), centre, n
 
 
 COU = 4.62
 
 
-def exporter(pieces):
+def exporter(pieces, articulations):
     """Range les pièces des pattes à part (aucun chevauchement), écrit le GLB et la fiche."""
     decale = {"CuisseD": (14, 0, 0), "TibiaD": (14, 8, 0), "PinceD": (14, 16, 0),
-              "CuisseG": (-14, 0, 0), "TibiaG": (-14, 8, 0), "PinceG": (-14, 16, 0)}
+              "CuisseG": (-14, 0, 0), "TibiaG": (-14, 8, 0), "PinceG": (-14, 16, 0),
+              "Tourelle": (0, 0, 16), "Canon": (0, 10, 16)}
     lignes, total = [], 0
     for nom, segment, ob in pieces:
         v = np.array([x.co[:] for x in ob.data.vertices])
@@ -256,13 +330,13 @@ def exporter(pieces):
         ob.data.transform(Matrix.Translation(-Vector(c)))
         ob.data.calc_loop_triangles()
         n = len(ob.data.loop_triangles)
-        total += n * (4 if o.any() else 1)
+        total += n * (4 if segment[-1] in "DG" else 1)
         rbx = lambda a: ", ".join(f"{x:.4f}" for x in (a[0], a[2], -a[1]))
         lignes.append(f'\t{{ Nom = "{nom}", Segment = "{segment}", Triangles = {n}, Centre = Vector3.new({rbx(c)}), '
                       f'Taille = Vector3.new({rbx((t[0], -t[1], t[2]))}), Envoi = Vector3.new({rbx(c + o)}) }},')
         print(f"{nom:18} {n:5} triangles  taille {t.round(2)}")
     print("total du robot monté :", total)
-    long1 = np.linalg.norm(HANCHE) * ECHELLE
+    vec = lambda a: f"Vector3.new({a[0]:.4f}, {a[2]:.4f}, {-a[1]:.4f})"
     os.makedirs(os.path.dirname(FICHE), exist_ok=True)
     with open(FICHE, "w", encoding="utf-8") as f:
         f.write("--!strict\n-- Écrit par tools/modeles/arachnide.py : ne pas modifier à la main.\n"
@@ -271,10 +345,13 @@ def exporter(pieces):
                 f"\tEchelle = {ECHELLE},\n"
                 f"\tHancheVersGenou = Vector2.new({-HANCHE[0] * ECHELLE:.4f}, {-HANCHE[2] * ECHELLE:.4f}),\n"
                 f"\tGenouVersCheville = Vector2.new({CHEVILLE[0] * ECHELLE:.4f}, {CHEVILLE[2] * ECHELLE:.4f}),\n"
-                f"\tHauteurPince = {(2.42 - 1.86) * ECHELLE:.4f},\n\tPieces = {{\n" + "\n".join("\t" + x for x in lignes) + "\n\t},\n}\n")
+                f"\tHauteurPince = {(2.42 - 1.86) * ECHELLE:.4f},\n"
+                f"\tPivotTourelle = {vec(articulations['PivotTourelle'])},\n"
+                f"\tInclinaisonTourelle = {articulations['InclinaisonTourelle']:.4f},\n"
+                f"\tTourillon = {vec(articulations['Tourillon'])},\n\tPieces = {{\n" + "\n".join("\t" + x for x in lignes) + "\n\t},\n}\n")
     os.makedirs(os.path.dirname(GLB), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
 
 
 if __name__ == "__main__":
-    exporter(construire())
+    exporter(*texturer(*construire(), peindre="--sans-peinture" not in sys.argv))

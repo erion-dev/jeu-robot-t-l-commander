@@ -44,6 +44,8 @@ return {
 	PartPosee = 0.56, -- part du cycle où le pied est au sol
 	Levee = { Min = 0.55, Max = 1.05 },
 	Racine = { Taille = Vector3.new(6, 3, 6), Hauteur = 4.2 }, -- boîte de collision, centre au-dessus du sol
+	-- Bas et Haut : débattement du canon par rapport à la tourelle, qui penche de 13 degrés vers l'avant.
+	Visee = { Vitesse = 4, Bas = -0.3, Haut = 0.95, OeilHauteur = 1.95, OeilAvance = 0.35 },
 	Couleurs = {
 		Coque = Color3.fromRGB(222, 224, 228),
 		Noyau = Color3.fromRGB(52, 55, 62),

@@ -1,12 +1,14 @@
 --!strict
 -- Télécommande : les commandes habituelles de Roblox (clavier, manche tactile, manette) dirigent le
 -- robot par rapport à la caméra. R, Y (manette) ou le bouton : passer du robot à son personnage.
+-- V, croix haut (manette) ou le bouton : passer de la première personne à la vue de derrière.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local ViseeController = require(script.Parent.ViseeController)
 
 local PilotageController = {}
 
@@ -14,9 +16,11 @@ local joueur = Players.LocalPlayer
 local commandes: any
 local racine: BasePart?
 local pilote = true
+local premiere = true
 local vitesse = Vector3.zero
 local lacet, rotation = 0, 0
 local bouton: TextButton
+local boutonVue: TextButton
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
@@ -40,18 +44,33 @@ local function appliquer()
 			marcheAvant = nil
 		end
 	end
+	local cockpit = enPilotage and premiere
+	ViseeController.regler(if enPilotage then racine else nil, cockpit)
 	if camera then
-		camera.CameraSubject = if enPilotage then racine else h
+		camera.CameraSubject = if cockpit then ViseeController.oeil() elseif enPilotage then racine else h
 	end
+	joueur.CameraMode = if cockpit then Enum.CameraMode.LockFirstPerson else Enum.CameraMode.Classic
 	-- L'ordre compte : le minimum ne doit jamais dépasser le maximum.
-	if enPilotage then
+	if cockpit then
+		joueur.CameraMinZoomDistance = 0.5
+		joueur.CameraMaxZoomDistance = 0.5
+	elseif enPilotage then
 		joueur.CameraMaxZoomDistance = 48
 		joueur.CameraMinZoomDistance = 20
 	else
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 30
 	end
-	bouton.Text = if pilote then "Quitter la télécommande" else "Piloter le robot"
+	bouton.Text = if pilote then "Quitter le robot (R)" else "Piloter le robot (R)"
+	boutonVue.Visible = enPilotage
+	boutonVue.Text = if premiere then "Vue de derrière (V)" else "Première personne (V)"
+end
+
+local function changerVue()
+	if pilote and racine then
+		premiere = not premiere
+		appliquer()
+	end
 end
 
 local function basculer()
@@ -129,26 +148,33 @@ local function interface()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Telecommande"
 	gui.ResetOnSpawn = false
-	bouton = Instance.new("TextButton")
-	bouton.Name = "Bascule"
-	bouton.AnchorPoint = Vector2.new(0.5, 0)
-	bouton.Position = UDim2.new(0.5, 0, 0, 8)
-	bouton.Size = UDim2.fromOffset(230, 44)
-	bouton.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
-	bouton.TextColor3 = Color3.fromRGB(255, 255, 255)
-	bouton.Font = Enum.Font.GothamBold
-	bouton.TextSize = 16
-	bouton.Selectable = false -- à la manette : touche Y
-	bouton.Parent = gui
-	local coin = Instance.new("UICorner")
-	coin.CornerRadius = UDim.new(0, 10)
-	coin.Parent = bouton
-	local trait = Instance.new("UIStroke")
-	trait.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	trait.Color = Reglages.Couleurs.Accent
-	trait.Thickness = 2
-	trait.Parent = bouton
-	bouton.Activated:Connect(basculer)
+	local function creer(nom: string, x: number, action: () -> ()): TextButton
+		local b = Instance.new("TextButton")
+		b.Name = nom
+		b.AnchorPoint = Vector2.new(0.5, 0)
+		b.Position = UDim2.new(0.5, x, 0, 8)
+		b.Size = UDim2.fromOffset(190, 44)
+		b.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
+		b.TextColor3 = Color3.fromRGB(255, 255, 255)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 15
+		b.Selectable = false -- à la manette : touches Y et croix haut
+		b.Parent = gui
+		local coin = Instance.new("UICorner")
+		coin.CornerRadius = UDim.new(0, 10)
+		coin.Parent = b
+		local trait = Instance.new("UIStroke")
+		trait.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		trait.Color = Reglages.Couleurs.Accent
+		trait.Thickness = 2
+		trait.Parent = b
+		b.Activated:Connect(function()
+			action()
+		end)
+		return b
+	end
+	bouton = creer("Bascule", -100, basculer)
+	boutonVue = creer("Vue", 100, changerVue)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 
@@ -160,6 +186,12 @@ function PilotageController.demarrer()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
+	ContextActionService:BindAction("ChangerVue", function(_, etat)
+		if etat == Enum.UserInputState.Begin then
+			changerVue()
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.V, Enum.KeyCode.DPadUp)
 
 	task.spawn(function()
 		local module = joueur:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript

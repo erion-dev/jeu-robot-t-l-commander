@@ -6,6 +6,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Demarche = require(Robots.Demarche)
+local Visee = require(Robots.Visee)
+local ViseeController = require(script.Parent.ViseeController)
 
 local TYPES = {
 	Arachnide = { Reglages = require(Robots.Arachnide), Fiche = require(Robots.ArachnideFiche) },
@@ -14,8 +16,10 @@ local DISTANCE_POUSSIERE = 140
 
 type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number? }
 type Visuel = {
+	Modele: Model,
 	Racine: BasePart,
 	Marche: any,
+	Visee: any,
 	Pieces: { Piece },
 	Dossier: Folder,
 	Poussiere: { ParticleEmitter },
@@ -71,7 +75,10 @@ local function monter(modele: Model)
 	end
 	-- Les pièces d'un dossier déjà arrivé peuvent encore être en route.
 	for _, fiche in genre.Fiche.Pieces do
-		source:WaitForChild(fiche.Nom, 30)
+		local piece = source:WaitForChild(fiche.Nom, 30)
+		if piece and piece:GetAttribute("Texturee") then
+			piece:WaitForChild("Surface", 30)
+		end
 	end
 
 	local dossier = Instance.new("Folder")
@@ -89,7 +96,7 @@ local function monter(modele: Model)
 	end
 	for _, piece in source:GetChildren() do
 		local segment = piece:GetAttribute("Segment") :: string
-		if segment == "Corps" or segment == "Tete" then
+		if not segment:match("[DG]$") then
 			ajouter(piece, segment, nil)
 		else
 			for i, patte in genre.Reglages.Pattes do
@@ -100,10 +107,13 @@ local function monter(modele: Model)
 		end
 	end
 	local poussiere = emetteurs(dossier, 8)
+	local _, lacet = racine.CFrame:ToOrientation()
 	dossier.Parent = workspace:WaitForChild("Visuels")
 	visuels[modele] = {
+		Modele = modele,
 		Racine = racine,
 		Marche = Demarche.new(genre.Reglages, genre.Fiche, racine.CFrame, sol),
+		Visee = Visee.new(genre.Fiche, genre.Reglages.Visee, lacet),
 		Pieces = pieces,
 		Dossier = dossier,
 		Poussiere = poussiere,
@@ -120,8 +130,17 @@ local function afficher(dt: number)
 	local parts: { BasePart }, places: { CFrame } = {}, {}
 	for _, v in visuels do
 		local s = v.Marche:avancer(v.Racine.CFrame, dt)
+		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
+		local lacet, site = ViseeController.viser(v.Racine)
+		local vise = v.Visee:avancer(
+			s.Tete,
+			lacet or v.Modele:GetAttribute("ViseeLacet") or v.Visee.lacet,
+			site or v.Modele:GetAttribute("ViseeSite") or v.Visee.site,
+			dt
+		)
+		ViseeController.suivre(v.Racine, vise.Oeil, vise.Canon)
 		for _, piece in v.Pieces do
-			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment]
+			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]
 			table.insert(parts, piece.Part)
 			table.insert(places, repere * piece.Place)
 		end
@@ -160,7 +179,8 @@ function AnimationController.demarrer()
 			task.spawn(monter, modele :: Model)
 		end
 	end)
-	RunService.PreRender:Connect(afficher)
+	-- Juste après la caméra de Roblox : le canon suit le regard de cette image, sans retard.
+	RunService:BindToRenderStep("AfficherRobots", Enum.RenderPriority.Camera.Value + 1, afficher)
 end
 
 return AnimationController

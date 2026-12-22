@@ -117,6 +117,11 @@ local function verifier(joueur: Player, suivi: Suivi)
 	end
 end
 
+function RobotService.robotDe(joueur: Player): Model?
+	local suivi = suivis[joueur]
+	return if suivi then suivi.Racine.Parent :: Model? else nil
+end
+
 function RobotService.demarrer(places: { CFrame })
 	departs = places
 	dossier = Instance.new("Folder")

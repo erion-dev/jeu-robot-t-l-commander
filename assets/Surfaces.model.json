@@ -1,0 +1,25 @@
+{
+  "ClassName": "Folder",
+  "Children": [
+    {
+      "Name": "Arachnide_Pattes",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://83980059063012",
+        "MetalnessMap": "rbxassetid://125432756611868",
+        "NormalMap": "rbxassetid://125688481689302",
+        "RoughnessMap": "rbxassetid://83944261137814"
+      }
+    },
+    {
+      "Name": "Arachnide_Tronc",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://97168410156818",
+        "MetalnessMap": "rbxassetid://115541748273642",
+        "NormalMap": "rbxassetid://110843627745018",
+        "RoughnessMap": "rbxassetid://119188308184647"
+      }
+    }
+  ]
+}

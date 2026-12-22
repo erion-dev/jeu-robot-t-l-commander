@@ -3,6 +3,7 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "ServerStorage": { "Surfaces": { "$path": "assets/Surfaces.model.json" } },
     "ServerScriptService": { "Server": { "$path": "src/server" } },
     "StarterPlayer": { "StarterPlayerScripts": { "Client": { "$path": "src/client" } } },
     "Workspace": { "$properties": { "StreamingEnabled": false } },

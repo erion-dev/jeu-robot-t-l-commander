@@ -15,6 +15,12 @@
   `ArachnideFiche.luau` depuis `assets/source/arachnide.glb`, puis `python3 tools/envoyer_modele.py Arachnide`
   l'envoie sur Roblox (nouvel id dans `src/shared/Assets.luau`). Toujours refaire l'envoi avec la fiche.
 - Modèle d'origine (`assets/source/arachnide.glb`) : créé par un proche du créateur du jeu, utilisé avec son accord.
+- La tourelle et le canon sont modélisés par `tools/modeles/canon.py` ; les textures (`assets/textures/`, jeux
+  Tronc et Pattes) sont peintes par `tools/modeles/peinture.py`. Retoucher la peinture seule :
+  `arachnide.py --repeindre`, puis `envoyer_modele.py Arachnide` (le dépliage change avec la forme).
+  L'envoi écrit aussi `assets/Surfaces.model.json` (`--textures` : textures seules).
+- Visée : `Visee.luau` (pur) oriente la tourelle et le canon sans dépendre de la tête ; `ViseeController` gère
+  la première personne et le viseur ; `ViseeService` transmet la visée aux autres joueurs.
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.

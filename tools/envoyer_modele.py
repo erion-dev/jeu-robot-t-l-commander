@@ -1,7 +1,11 @@
 """Envoie un modèle 3D de assets/models dans l'inventaire Roblox et écrit son id dans
 src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de son créateur).
 
-  python3 tools/envoyer_modele.py Arachnide
+  python3 tools/envoyer_modele.py Arachnide              (forme et textures)
+  python3 tools/envoyer_modele.py Arachnide --textures   (textures seules)
+
+Les textures assets/textures/<Nom>_<Jeu>_<Genre>.png donnent assets/Surfaces.model.json
+(une SurfaceAppearance par jeu, rangée dans ServerStorage).
 
 CreatorUserId : tools/roblox.json. Clé : variable ROBLOX_API_KEY, jamais affichée.
 """
@@ -21,23 +25,24 @@ def requete(methode, url, corps=None, entetes=None):
         sys.exit(f"Échec HTTP {e.code} : {e.read().decode(errors='replace')[:400]}")
 
 
-def main():
-    nom = sys.argv[1]
-    assets = os.path.join(ROOT, "src", "shared", "Assets.luau")
-    with open(assets, encoding="utf-8") as f:
-        texte = f.read()
-    if not re.search(rf"\b{nom} = \d+", texte):
-        sys.exit(f"{nom} n'est pas dans Assets.luau.")
+CARTES = {"Couleur": "ColorMap", "Relief": "NormalMap", "Rugosite": "RoughnessMap", "Metal": "MetalnessMap"}
+
+
+def createur():
     with open(os.path.join(ROOT, "tools", "roblox.json"), encoding="utf-8") as f:
-        createur = json.load(f)["CreatorUserId"]
-    with open(os.path.join(ROOT, "assets", "models", f"{nom}.glb"), "rb") as f:
+        return str(json.load(f)["CreatorUserId"])
+
+
+def envoyer(chemin, genre, titre, mime):
+    """Envoie un fichier et attend le contrôle de Roblox ; renvoie l'id."""
+    with open(chemin, "rb") as f:
         contenu = f.read()
-    demande = json.dumps({"assetType": "Model", "displayName": f"Robot {nom}", "description": "Robot du jeu.",
-                          "creationContext": {"creator": {"userId": str(createur)}}})
+    demande = json.dumps({"assetType": genre, "displayName": titre, "description": "Robot du jeu.",
+                          "creationContext": {"creator": {"userId": createur()}}})
     b = uuid.uuid4().hex
     corps = (f'--{b}\r\nContent-Disposition: form-data; name="request"\r\nContent-Type: application/json\r\n\r\n{demande}\r\n'
-             f'--{b}\r\nContent-Disposition: form-data; name="fileContent"; filename="{nom}.glb"\r\n'
-             "Content-Type: model/gltf-binary\r\n\r\n").encode() + contenu + f"\r\n--{b}--\r\n".encode()
+             f'--{b}\r\nContent-Disposition: form-data; name="fileContent"; filename="{os.path.basename(chemin)}"\r\n'
+             f"Content-Type: {mime}\r\n\r\n").encode() + contenu + f"\r\n--{b}--\r\n".encode()
     op = requete("POST", f"{API}/assets", corps, {"Content-Type": f"multipart/form-data; boundary={b}"})
     for _ in range(60):
         if op.get("done"):
@@ -45,11 +50,42 @@ def main():
         time.sleep(3)
         op = requete("GET", f"{API}/{op.get('path') or 'operations/' + op['operationId']}")
     if not op.get("done") or op.get("error"):
-        sys.exit(f"Roblox n'a pas accepté le modèle : {op}")
-    numero = op["response"]["assetId"]
+        sys.exit(f"Roblox n'a pas accepté {titre} : {op}")
+    r = op["response"]
+    print(f"{titre} envoyé : id {r['assetId']}, contrôle : {r.get('moderationResult')}")
+    return r["assetId"]
+
+
+def textures(nom):
+    dossier = os.path.join(ROOT, "assets", "textures")
+    jeux = {}
+    for fichier in sorted(os.listdir(dossier)):
+        m = re.fullmatch(rf"({nom}_\w+)_({'|'.join(CARTES)})\.png", fichier)
+        if m:
+            numero = envoyer(os.path.join(dossier, fichier), "Image", fichier[:-4].replace("_", " "), "image/png")
+            jeux.setdefault(m[1], {})[CARTES[m[2]]] = f"rbxassetid://{numero}"
+    surfaces = os.path.join(ROOT, "assets", "Surfaces.model.json")
+    with open(surfaces, encoding="utf-8") as f:
+        arbre = json.load(f)
+    autres = [c for c in arbre["Children"] if c["Name"] not in jeux]
+    arbre["Children"] = autres + [{"Name": k, "ClassName": "SurfaceAppearance", "Properties": v} for k, v in jeux.items()]
+    with open(surfaces, "w", encoding="utf-8") as f:
+        json.dump(arbre, f, indent=2)
+
+
+def main():
+    nom = sys.argv[1]
+    textures(nom)
+    if "--textures" in sys.argv:
+        return
+    assets = os.path.join(ROOT, "src", "shared", "Assets.luau")
+    with open(assets, encoding="utf-8") as f:
+        texte = f.read()
+    if not re.search(rf"\b{nom} = \d+", texte):
+        sys.exit(f"{nom} n'est pas dans Assets.luau.")
+    numero = envoyer(os.path.join(ROOT, "assets", "models", f"{nom}.glb"), "Model", f"Robot {nom}", "model/gltf-binary")
     with open(assets, "w", encoding="utf-8") as f:
         f.write(re.sub(rf"\b{nom} = \d+", f"{nom} = {numero}", texte))
-    print(f"{nom} envoyé : id {numero}, contrôle : {op['response'].get('moderationResult')}")
 
 
 if __name__ == "__main__":
