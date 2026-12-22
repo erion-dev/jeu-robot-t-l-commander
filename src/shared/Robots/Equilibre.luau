@@ -59,6 +59,18 @@ function Equilibre.pied(i: number): Vector3
 	return pieds[i]
 end
 
+-- Patte restante la plus proche d'un point, et la place de son pied.
+function Equilibre.plusProche(racine: CFrame, absentes: { boolean }, point: Vector3): (number?, Vector3)
+	local choix: number?, place, record = nil, racine.Position, math.huge
+	for i, p in pieds do
+		local pied = racine * p
+		if not absentes[i] and (pied - point).Magnitude < record then
+			choix, place, record = i, pied, (pied - point).Magnitude
+		end
+	end
+	return choix, place
+end
+
 -- `pattes` : texte de Combat.texte (nil : robot intact).
 function Equilibre.etat(pattes: string?): Etat
 	local texte = pattes or string.rep("9", #pieds)

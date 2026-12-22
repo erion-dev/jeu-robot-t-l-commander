@@ -28,6 +28,7 @@ local BLEU = Color3.fromRGB(90, 170, 255)
 local joueur = Players.LocalPlayer
 local appuis: { [any]: boolean } = {} -- ce qui maintient les coups (clic, gâchette, doigt)
 local prochainCoup, serie, dernierCoup = 0, 0, 0
+local veutArracher, demandeArrache = false, 0
 local prochainTir, prochainArrache, numero = 0, 0, 0
 local toucheJusqua, messageJusqua = 0, 0
 
@@ -95,7 +96,8 @@ end
 
 local function arracher()
 	local modele = ViseeController.tir()
-	if modele and os.clock() >= prochainArrache then
+	if modele and os.clock() >= prochainArrache and os.clock() >= demandeArrache then
+		demandeArrache = os.clock() + 0.25
 		local evenement = ReplicatedStorage:FindFirstChild("Arracher") :: RemoteEvent?
 		if evenement then
 			evenement:FireServer()
@@ -103,22 +105,29 @@ local function arracher()
 	end
 end
 
--- Robot ennemi le plus proche à portée de pinces ?
-local function aPortee(modele: Model): boolean
+-- Robot ennemi le plus proche à portée de pinces, et la patte qui serait saisie.
+local function aPortee(modele: Model): (Model?, number?)
 	local moi = modele.PrimaryPart
 	local robots = workspace:FindFirstChild("Robots")
 	if not (moi and robots) then
-		return false
+		return nil, nil
 	end
+	local cible: Model?, record = nil, Combat.PorteeArracher
 	for _, autre in robots:GetChildren() do
 		local r = (autre :: Model).PrimaryPart
 		if autre ~= modele and r and not autre:GetAttribute("Detruit") and not autre:GetAttribute("Protege") then
-			if (r.Position - moi.Position).Magnitude <= Combat.PorteeArracher then
-				return true
+			local d = (r.Position - moi.Position).Magnitude
+			if d <= record then
+				cible, record = autre :: Model, d
 			end
 		end
 	end
-	return false
+	if not cible then
+		return nil, nil
+	end
+	local absentes = Equilibre.etat(cible:GetAttribute("Pattes") :: string?).Absentes
+	local patte = Equilibre.plusProche((cible.PrimaryPart :: BasePart).CFrame, absentes, moi.Position)
+	return cible, patte
 end
 
 local function couleurVie(part: number): Color3
@@ -138,6 +147,8 @@ local function rafraichir(dt: number)
 	boutonCoup.Visible = modele ~= nil and tactile
 	boutonArrache.Visible = modele ~= nil and tactile
 	if not modele then
+		AnimationController.designer(nil, nil)
+		veutArracher = false
 		table.clear(appuis)
 		return
 	end
@@ -161,8 +172,13 @@ local function rafraichir(dt: number)
 		point.BackgroundTransparency = if n == 0 then 0.5 else 0
 	end
 
-	local proche = aPortee(modele)
-	local pret = proche and maintenant >= prochainArrache
+	local cible, patteVisee = aPortee(modele)
+	local pret = cible ~= nil and maintenant >= prochainArrache and Equilibre.etat(pattes).Debout
+	AnimationController.designer(if pret then cible else nil, if pret then patteVisee else nil)
+	-- Touche gardée enfoncée : la pince part dès qu'une patte est à portée.
+	if veutArracher and pret then
+		arracher()
+	end
 	boutonArrache.BackgroundTransparency = if pret then 0.1 else 0.65
 	local manette = UserInputService:GetLastInputType().Name:match("^Gamepad") ~= nil
 	if modele:GetAttribute("Prise") then
@@ -387,13 +403,14 @@ local function ecouter()
 			PilotageController.pousser(poussee)
 		end
 	end)
-	evenement("PriseVue").OnClientEvent:Connect(function(modele: Model?, bras: number?, cible: Model?, patte: number)
+	evenement("PriseVue").OnClientEvent:Connect(function(modele: Model?, bras: number?, cible: Model?, patte: number, elan: Vector3)
 		if not (modele and cible) then
 			return
 		end
 		AnimationController.saisir(modele, bras, cible, patte)
 		if modele:GetAttribute("Pilote") == joueur.UserId then
 			prochainArrache = os.clock() + Combat.RechargeArracher
+			PilotageController.pousser(elan)
 		elseif cible:GetAttribute("Pilote") == joueur.UserId then
 			dire("Il te tient une patte : éloigne-toi !", Combat.DureePrise)
 		end
@@ -434,8 +451,13 @@ function CombatController.demarrer()
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
 	ContextActionService:BindAction("ArracherPatte", function(_, etat)
-		if etat == Enum.UserInputState.Begin then
-			arracher()
+		veutArracher = etat == Enum.UserInputState.Begin
+		if veutArracher and ViseeController.tir() then
+			if os.clock() < prochainArrache then
+				dire("Pinces pas encore prêtes", 0.7)
+			elseif not aPortee(ViseeController.tir() :: Model) then
+				dire("Approche-toi et garde la touche enfoncée", 1)
+			end
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.F, Enum.KeyCode.ButtonX)

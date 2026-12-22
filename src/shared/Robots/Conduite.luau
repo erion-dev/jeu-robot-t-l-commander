@@ -8,7 +8,7 @@ export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number }
 
 local Conduite = {}
 
-local PRISE = 0.35 -- allure pendant qu'une pince tient une patte
+local PRISE = 0.45 -- allure pendant qu'une pince tient une patte
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
 	{ Vector3.zero, Vector3.new(2.6, 0, 2.6), Vector3.new(-2.6, 0, 2.6), Vector3.new(2.6, 0, -2.6), Vector3.new(-2.6, 0, -2.6) }

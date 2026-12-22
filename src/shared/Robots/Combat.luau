@@ -17,20 +17,21 @@ local Combat = {
 	RechargeCoup = 0.7,
 	DureeCoup = 0.45,
 	DegatsCoup = 7,
-	DegatsCoupPatte = 11,
+	DegatsCoupPatte = 14, -- une série de trois sur la même patte l'arrache
+	ElanPrise = 11, -- le robot se jette sur la patte qu'il saisit (studs par seconde)
 	ChocCoup = 10,
 	Poussee = 13, -- studs par seconde
 	Lourd = 1.8,
 	SerieMax = 1.6, -- secondes entre deux coups d'une même série
 	-- Arracher : la pince saisit une patte, tire, puis l'arrache si la cible ne s'est pas dégagée.
-	PorteeArracher = 12,
-	PorteeRompue = 14.5,
-	DureePrise = 0.9,
-	RechargeArracher = 6,
-	EquilibreArracher = 25, -- effort demandé à celui qui arrache
+	PorteeArracher = 15,
+	PorteeRompue = 20,
+	DureePrise = 0.7,
+	RechargeArracher = 4,
+	EquilibreArracher = 15, -- effort demandé à celui qui arrache
 	Retour = 5, -- secondes avant de réapparaître
 	Protection = 3,
-	HauteurBouche = 5.5, -- au-dessus du centre de la racine
+	HauteurBouche = 4.4, -- au-dessus du centre de la racine
 	LongueurBouche = 3.5,
 }
 

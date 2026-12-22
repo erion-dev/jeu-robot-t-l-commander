@@ -13,7 +13,7 @@ local ViseeController = {}
 
 local PORTEE = 500
 -- Vue de derrière
-local HAUTEUR = 8.5 -- point suivi, au-dessus du corps
+local HAUTEUR = 8 -- point suivi, au-dessus du corps
 local REPLACER = 0.8 -- secondes sans tourner la vue avant qu'elle revienne dans le dos du robot
 local REPLACER_MAX = math.rad(125) -- pas quand il recule vers nous
 local DISTANCE_MIN = 12
@@ -60,6 +60,11 @@ function ViseeController.tir(): (Model?, CFrame?)
 		return modele :: Model, canon
 	end
 	return nil, nil
+end
+
+-- Ce robot est-il celui qu'on pilote à la première personne ?
+function ViseeController.cockpit(r: BasePart): boolean
+	return premiere and r == racine
 end
 
 -- Couleur du viseur : orange prêt, gris en recharge, blanc épais quand on touche.
@@ -190,6 +195,13 @@ function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon
 		return
 	end
 	canon = nouveauCanon
+	if premiere then
+		-- Un peu en arrière : les pattes de devant et leurs pinces entrent dans l'image.
+		local regard = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+		if regard.Magnitude > 1e-3 then
+			positionOeil -= regard.Unit * Reglages.Cockpit.Recul
+		end
+	end
 	oeil.CFrame = CFrame.new(positionOeil)
 	if premiere then
 		-- La vue se penche avec le robot (la caméra de Roblox repart droite à chaque image).

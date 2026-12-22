@@ -202,17 +202,10 @@ local function ennemiProche(r: Robot, portee: number, vers: Vector3?): (Robot?, 
 			end
 		end
 	end
-	local patte: number?, place = nil, moi
-	if cible then
-		place = cible.Racine.Position
-		local proche = math.huge
-		for i, vie in cible.Pattes do
-			local pied = cible.Racine.CFrame * Equilibre.pied(i)
-			if vie > 0 and (pied - moi).Magnitude < proche then
-				patte, place, proche = i, pied, (pied - moi).Magnitude
-			end
-		end
+	if not cible then
+		return nil, nil, moi
 	end
+	local patte, place = Equilibre.plusProche(cible.Racine.CFrame, cible.Etat.Absentes, moi)
 	return cible, patte, place
 end
 
@@ -255,7 +248,7 @@ end
 -- La pince saisit la patte ennemie la plus proche. Demande un effort d'équilibre.
 local function arracher(r: Robot)
 	local maintenant = os.clock()
-	if not vivant(r) or r.Prise or maintenant < r.Releve or not r.Etat.Debout or r.Jauge < Combat.EquilibreArracher then
+	if not vivant(r) or r.Prise or maintenant < r.Releve or not r.Etat.Debout then
 		return
 	end
 	local cible, patte = ennemiProche(r, Combat.PorteeArracher, nil)
@@ -267,15 +260,20 @@ local function arracher(r: Robot)
 		return
 	end
 	r.Arrache = prochain
-	r.Jauge -= Combat.EquilibreArracher
+	r.Jauge = math.max(1, r.Jauge - Combat.EquilibreArracher)
+	r.Pousse = maintenant
 	r.Prise = { Cible = cible, Patte = patte, Fin = maintenant + Combat.DureePrise }
 	retirerProtection(r)
 	ecrire(r)
 	r.Modele:SetAttribute("Prise", true)
 	cible.Modele:SetAttribute("Prise", true)
-	local vers = cible.Racine.Position - r.Racine.Position
+	local vers = (cible.Racine.Position - r.Racine.Position) * Vector3.new(1, 0, 1)
+	local elan = if vers.Magnitude > 8 then vers.Unit * Combat.ElanPrise else Vector3.zero
+	if r.Pousser then
+		r.Pousser(elan)
+	end
 	local bras = Combat.bras(Equilibre.Pieds, r.Etat.Absentes, lacetLocal(r, vers), false)
-	evenements.PriseVue:FireAllClients(r.Modele, bras, cible.Modele, patte)
+	evenements.PriseVue:FireAllClients(r.Modele, bras, cible.Modele, patte, elan)
 end
 
 -- Fin d'une prise : la patte part, sauf si la cible s'est dégagée ou si l'attaquant est tombé.

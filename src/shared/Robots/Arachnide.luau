@@ -32,10 +32,21 @@ end
 quatuor("Longue", 1.275, 2.54, 20, 0, 0.06)
 quatuor("Laterale", 1.94, 1.58, 56, 0.5, 0.06)
 
+-- Tête affichée plus petite que dans le modèle, réduite autour du cou. Le canon garde sa taille.
+local PIVOT_TETE = Vector3.new(0, 5.775, 0)
+local ECHELLE_TETE = 0.7
+
 return {
+	EchelleTete = ECHELLE_TETE,
+	-- Point de la tête du modèle (repère du robot) une fois la tête réduite.
+	ReduireTete = function(p: Vector3): Vector3
+		return PIVOT_TETE + (p - PIVOT_TETE) * ECHELLE_TETE
+	end,
+	-- Première personne : œil et canon plus bas, tête et corps cachés, pour voir ses pattes.
+	Cockpit = { Oeil = 7.4, Canon = 6.4, Recul = 1.6, ReculCanon = 1.3 },
 	Pattes = pattes,
 	HauteurCorps = 0.05, -- de l'origine du modèle au-dessus du sol
-	PivotTete = Vector3.new(0, 5.775, 0),
+	PivotTete = PIVOT_TETE,
 	RayonPied = 3.75, -- distance hanche-pied au repos, vue de dessus
 	Vitesse = 11, -- studs par seconde
 	Acceleration = 26,

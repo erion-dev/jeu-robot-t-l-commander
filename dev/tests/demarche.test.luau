@@ -36,7 +36,7 @@ end
 local H = Arachnide.Racine.Hauteur
 local position, lacet, vitesse = Vector3.new(0, H, 0), 0, Vector3.zero
 local marche = Demarche.new(Arachnide, Fiche, CFrame.new(position), sol)
-local visee = Visee.new(Fiche, Arachnide.Visee, 0)
+local visee = Visee.new({ PivotTourelle = Arachnide.ReduireTete(Fiche.PivotTourelle), InclinaisonTourelle = Fiche.InclinaisonTourelle, Tourillon = Fiche.Tourillon }, Arachnide.Visee, 0)
 local DT = 1 / 60
 local function consigne(t)
 	if t < 1 then return Vector3.zero, 0

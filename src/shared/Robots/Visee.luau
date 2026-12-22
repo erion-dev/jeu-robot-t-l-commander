@@ -15,6 +15,7 @@ local function direction(lacet: number, site: number): Vector3
 	return Vector3.new(-math.sin(lacet) * math.cos(site), math.sin(site), -math.cos(lacet) * math.cos(site))
 end
 
+-- `mesures.PivotTourelle` : déjà réduit comme la tête (Arachnide.ReduireTete).
 function Visee.new(mesures: Mesures, reglages: Reglages, lacet: number)
 	return setmetatable({ mesures = mesures, reglages = reglages, lacet = lacet, site = 0.1 }, Visee)
 end

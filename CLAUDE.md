@@ -21,6 +21,8 @@
   L'envoi écrit aussi `assets/Surfaces.model.json` (`--textures` : textures seules).
 - Visée : `Visee.luau` (pur) oriente la tourelle et le canon sans dépendre de la tête ; `ViseeController` gère
   la première personne et le viseur ; `ViseeService` transmet la visée aux autres joueurs.
+- Tête réduite en jeu (`EchelleTete`, sans refaire le modèle). Première personne (`Cockpit`) : seuls le canon et les
+  pattes de son robot sont affichés.
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.

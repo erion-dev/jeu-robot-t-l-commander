@@ -101,7 +101,7 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 	cap.Parent = racine
 
 	local bas = -Arachnide.Racine.Hauteur
-	zone(racine, "ZoneTete", Vector3.new(7, 5.4, 7), CFrame.new(0, 8.5 + bas, 0))
+	zone(racine, "ZoneTete", Vector3.new(5.4, 4, 5.4), CFrame.new(0, 7.6 + bas, 0))
 	for i, patte in Arachnide.Pattes do
 		local sens = CFrame.new(patte.Hanche.X, 0, patte.Hanche.Z) * CFrame.Angles(0, -patte.Azimut, 0)
 		zone(racine, `ZonePatte{i}`, Vector3.new(1.8, 4.6, 4.2), CFrame.new(0, bas + 2.4, 0) * sens * CFrame.new(0, 0, -2.3))

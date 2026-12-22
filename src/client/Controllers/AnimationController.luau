@@ -37,6 +37,7 @@ type Visuel = {
 	Fumee: ParticleEmitter,
 	Etincelles: ParticleEmitter,
 	Bulle: BasePart,
+	Cockpit: boolean, -- tête et corps cachés : c'est notre robot, à la première personne
 	Gestes: { [number]: Geste },
 	Tenue: { Bras: number, Pieces: { { Part: BasePart, Place: CFrame } }, Fin: number }?, -- patte volée, dans la pince
 	Saisie: { Par: Model, Bras: number, Patte: number }?, -- une pince tient notre patte
@@ -156,7 +157,12 @@ local function monter(modele: Model)
 		Modele = modele,
 		Racine = racine,
 		Marche = Demarche.new(genre.Reglages, genre.Fiche, racine.CFrame, sol),
-		Visee = Visee.new(genre.Fiche, genre.Reglages.Visee, lacet),
+		Visee = Visee.new({
+			PivotTourelle = genre.Reglages.ReduireTete(genre.Fiche.PivotTourelle),
+			InclinaisonTourelle = genre.Fiche.InclinaisonTourelle,
+			Tourillon = genre.Fiche.Tourillon,
+		}, genre.Reglages.Visee, lacet),
+		Cockpit = false,
 		Pieces = pieces,
 		Dossier = dossier,
 		Poussiere = poussiere,
@@ -316,7 +322,7 @@ local function gestes(v: Visuel): { [number]: any }
 			-- Armer en hauteur, frapper d'un coup sec, revenir. Assez haut pour se voir à la première personne.
 			local x = t / Combat.DureeCoup
 			local arme = centre + avant * 4 + Vector3.new(0, 5.2, 0)
-			local touche = centre + avant * 7.8 + Vector3.new(0, 2.4, 0)
+			local touche = centre + avant * 7.8 + Vector3.new(0, 1.4, 0)
 			resultat[i] = {
 				Cible = arme:Lerp(touche, doux((x - 0.25) / 0.2)),
 				Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((x - 0.6) / 0.4),
@@ -354,6 +360,30 @@ local function gestes(v: Visuel): { [number]: any }
 		end
 	end
 	return resultat
+end
+
+-- Entoure la patte ennemie qu'on peut arracher ; nil : aucune.
+local designee: { Modele: Model?, Patte: number?, Contours: { Highlight } } = { Modele = nil, Patte = nil, Contours = {} }
+function AnimationController.designer(modele: Model?, patte: number?)
+	if modele == designee.Modele and patte == designee.Patte then
+		return
+	end
+	for _, c in designee.Contours do
+		c:Destroy()
+	end
+	designee = { Modele = modele, Patte = patte, Contours = {} }
+	local v = if modele then visuels[modele] else nil
+	for _, piece in if v and patte then v.Pieces else {} do
+		if piece.Patte == patte then
+			local c = Instance.new("Highlight")
+			c.FillColor = Color3.fromRGB(255, 70, 50)
+			c.FillTransparency = 0.55
+			c.OutlineColor = Color3.new(1, 1, 1)
+			c.Adornee = piece.Part
+			c.Parent = piece.Part
+			table.insert(designee.Contours, c)
+		end
+	end
 end
 
 function AnimationController.coup(modele: Model, bras: number?, lacet: number)
@@ -417,7 +447,7 @@ local function afficher(dt: number)
 		v.Fumee.Enabled = vie < 50
 		v.Etincelles.Enabled = vie < 25 or etat.Restantes < 5
 		;(v.Fumee.Parent :: Attachment).WorldPosition = s.Corps * Vector3.new(0, 5, 0)
-		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") then 0 else 1
+		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") and not v.Cockpit then 0 else 1
 		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)
 		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
 		local lacet, site = ViseeController.viser(v.Racine)
@@ -427,6 +457,22 @@ local function afficher(dt: number)
 			site or v.Modele:GetAttribute("ViseeSite") or v.Visee.site,
 			dt
 		)
+		local cockpit = ViseeController.cockpit(v.Racine)
+		if cockpit then
+			local reglages = v.Marche.robot.Cockpit
+			vise.Oeil = s.Corps * Vector3.new(0, reglages.Oeil, 0)
+			-- L'arrière du canon reste sous l'image, comme une arme tenue.
+			vise.Canon = vise.Canon.Rotation
+				+ s.Corps * Vector3.new(0, reglages.Canon, 0)
+				- vise.Canon.LookVector * reglages.ReculCanon
+		end
+		if cockpit ~= v.Cockpit then
+			v.Cockpit = cockpit
+			for _, piece in v.Pieces do
+				local garde = piece.Patte ~= nil or piece.Segment == "Canon"
+				piece.Part.LocalTransparencyModifier = if cockpit and not garde then 1 else 0
+			end
+		end
 		ViseeController.suivre(v.Racine, vise.Oeil, vise.Canon, s.Corps, dt)
 		vise.Canon *= CFrame.new(0, 0, v.Recul * 0.6)
 		for _, piece in v.Pieces do

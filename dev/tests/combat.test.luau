@@ -65,10 +65,21 @@ for k = 0, 15 do
 end
 assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000009").Absentes, 0, true) == 8)
 assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000000").Absentes, 0, false) == nil)
+assert(Equilibre.plusProche(CFrame.new(20, 4.2, 0), tous, Vector3.new(0, 4.2, 0)) ~= nil)
+assert(2 * Combat.DegatsCoupPatte + Combat.DegatsCoupPatte * Combat.Lourd >= Combat.ViePatte, "une série doit arracher une patte")
+-- Le départ du tir affiché à la première personne est accepté par le serveur.
+do
+	local racine = Vector3.new(0, 4.2, 0)
+	for a = 0, 6 do
+		local d = Combat.direction(a, 0.1)
+		local bouche = Vector3.new(0, Arachnide.Cockpit.Canon, 0) + d * (Arachnide.LongueurCanon - Arachnide.Cockpit.ReculCanon)
+		assert(Combat.valider(racine, bouche, d) == bouche, "tir du cockpit déplacé")
+	end
+end
 -- Un coup tendu à 7,8 studs, à la hauteur affichée par AnimationController, est bien à portée de la patte.
 do
 	local m = Demarche.new(Arachnide, Fiche, CFrame.new(0, 4.2, 0), function() return 0 end)
-	local cible = Vector3.new(0, 6.6, -7.8)
+	local cible = Vector3.new(0, 5.6, -7.8)
 	local i = Combat.bras(Equilibre.Pieds, tous, 0, false)
 	local s
 	for _ = 1, 30 do s = m:avancer(CFrame.new(0, 4.2, 0), 1 / 60, { Absentes = tous, Penche = Vector3.new(0, 0, -0.2), Baisse = 0, Bras = { [i] = { Cible = cible, Part = 1 } } }) end
@@ -121,7 +132,7 @@ for _, texte in { "90999999", "00999999", "90909999", "00009999", "99990000", "9
 	local pose = m:avancer(CFrame.new(0, 4.2, z), 1 / 60, { Absentes = e.Absentes, Penche = e.Penche, Baisse = if e.Debout then 0 else 1.7 })
 	local haut = pose.Corps.UpVector
 	local function comp(cf) return { cf:GetComponents() } end
-	local visee = load(P .. "Visee.luau").new(Fiche, Arachnide.Visee, 0)
+	local visee = load(P .. "Visee.luau").new({ PivotTourelle = Arachnide.ReduireTete(Fiche.PivotTourelle), InclinaisonTourelle = Fiche.InclinaisonTourelle, Tourillon = Fiche.Tourillon }, Arachnide.Visee, 0)
 	local v
 	for _ = 1, 60 do v = visee:avancer(pose.Tete, 0.5, 0.05, 1 / 60) end
 	local pattes = {}

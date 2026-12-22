@@ -65,10 +65,15 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		piece.CanCollide = false
 		piece.CanTouch = false
 		piece.CanQuery = false
-		piece.Size = pieces[fichePiece.Nom].Size
-		piece.CFrame = pieces[fichePiece.Nom].CFrame
+		local taille, place = pieces[fichePiece.Nom].Size, pieces[fichePiece.Nom].CFrame
+		if fichePiece.Segment == "Tete" then
+			taille *= Arachnide.EchelleTete
+			place = place.Rotation + Arachnide.ReduireTete(place.Position)
+		end
+		piece.Size = taille
+		piece.CFrame = place
 		-- Position de la pièce dans son segment, lue par l'animation de chaque écran.
-		piece:SetAttribute("Place", pieces[fichePiece.Nom].CFrame)
+		piece:SetAttribute("Place", place)
 		piece:SetAttribute("Segment", fichePiece.Segment)
 		habiller(piece, fichePiece.Nom, couleurs)
 		-- Peinture et relief : un jeu de textures pour les pattes, un pour le reste.

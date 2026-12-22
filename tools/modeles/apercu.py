@@ -57,7 +57,11 @@ images = json.load(open(a.poses))
 objs = []
 for n, seg, q, c in montes:
     if q is not None and images[0]["Pattes"][q]["Cote"] != seg[-1]: continue
-    objs.append((lien(n, src[n]), seg, q, B @ Matrix.Translation(c) @ B.inverted()))
+    loc = B @ Matrix.Translation(c) @ B.inverted()
+    if seg == "Tete":  # tête réduite comme dans le jeu (Arachnide.EchelleTete)
+        k = float(re.search(r"ECHELLE_TETE = ([\d.]+)", open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read())[1])
+        cou = Matrix.Translation((0, 0, 5.775)); loc = cou @ Matrix.Scale(k, 4) @ cou.inverted() @ loc
+    objs.append((lien(n, src[n]), seg, q, loc))
 def cf(v): return B @ Matrix(((v[3], v[4], v[5], v[0]), (v[6], v[7], v[8], v[1]), (v[9], v[10], v[11], v[2]), (0, 0, 0, 1))) @ B.inverted()
 
 # sol : même relief que le test
@@ -81,6 +85,7 @@ k, n = map(int, a.part.split("/"))
 for i in nums[k::n]:
     im = images[i]
     for o, seg, q, loc in objs:
+        if a.vue == "cockpit" and q is None and seg != "Canon": o.hide_render = True; continue
         if q is not None and im["Pattes"][q].get("Absente"): o.hide_render = True; continue
         o.hide_render = False
         o.matrix_world = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]]) @ loc

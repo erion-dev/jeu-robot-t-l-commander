@@ -190,6 +190,7 @@ function EffetsController.detacher(pieces: { BasePart }, vitesse: Vector3, tourn
 	end
 	for _, p in pieces do
 		p.CollisionGroup = "Debris"
+		p.LocalTransparencyModifier = 0
 		p.CanCollide = p.Size.Magnitude > 1
 		p.Parent = dossier
 		if p ~= base then
