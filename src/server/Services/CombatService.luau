@@ -2,7 +2,8 @@
 -- Seul juge du combat : tirs, dégâts, pattes arrachées, équilibre, destruction et score.
 -- Les écrans demandent (Tirer, Frapper, Arracher, Bloquer) et montrent ; l'état d'un robot est dans ses attributs :
 --   Tete, Corps, Equilibre (0 à 100), Pattes (un chiffre par patte), PattesPourcent (« 100,65,... »),
---   Chute, Prise (tenu ou tenant), Tient (sa pince tient une patte ennemie), Tend (pince tendue), Repare, Bloque, Protege, Detruit, Canon (Pret, Chauffe, Tir, Vide).
+--   Chute, Prise (tenu ou tenant), Tient (sa pince tient une patte ennemie), Tend (pince tendue), Repare, Bloque, Protege, Detruit, Canon (Pret, Chauffe, Tir, Vide),
+--   Eliminations (robots détruits sans l'être soi-même), Grenades (prêtes à lancer).
 
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
@@ -10,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
+local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
 local Membre = require(Robots.Membre)
@@ -34,6 +36,8 @@ type Robot = {
 	Arme: boolean, -- prêt à lancer la patte qu'il porte dès qu'il lâche
 	Elan: number, -- percute un robot jusqu'à cet instant
 	ElanVers: Vector3,
+	Eliminations: number, -- à la suite
+	Grenades: number,
 	Pattes: { number },
 	Etat: Equilibre.Etat,
 	Jauge: number,
@@ -122,6 +126,18 @@ local function detruire(r: Robot, auteur: Robot?)
 			valeur.Value += 1
 		end
 	end
+	-- Série : elle ne compte que pour un robot encore debout. Elle repart de zéro avec le robot suivant.
+	local gagne = false
+	if auteur and auteur ~= r and vivant(auteur) then
+		auteur.Eliminations += 1
+		if auteur.Joueur and auteur.Eliminations % Combat.Grenade.Serie == 0 then
+			gagne = true
+			auteur.Grenades = math.min(auteur.Grenades + 1, Combat.Grenade.Maximum)
+			auteur.Modele:SetAttribute("Grenades", auteur.Grenades)
+		end
+		auteur.Modele:SetAttribute("Eliminations", auteur.Eliminations)
+	end
+	evenements.DetruitVu:FireAllClients(if auteur ~= r then auteur and auteur.Modele else nil, r.Modele, if auteur then auteur.Eliminations else 0, gagne)
 	task.delay(Combat.Retour, function()
 		if r.Modele.Parent then
 			r.Refaire()
@@ -222,7 +238,7 @@ local function blesser(r: Robot, auteur: Robot, zone: Zone, degats: number, patt
 			end
 			local dehors = r.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(patte).Unit) :: Vector3
 			local place = horsMur(r, r.Racine.Position + dehors * 4 + Vector3.new(0, 1, 0))
-			local membre = MembreService.creer(Arachnide.Pattes[patte].Cote, place, dehors * 15 + Vector3.new(0, 20, 0))
+			local membre = MembreService.creer("Patte", Arachnide.Pattes[patte].Cote, place, dehors * 15 + Vector3.new(0, 20, 0))
 			if ramasseur and not MembreService.porte(ramasseur.Modele) then
 				MembreService.donner(membre, ramasseur.Modele)
 			end
@@ -400,7 +416,8 @@ function frapper(r: Robot, lacet: number, site: number)
 		return
 	end
 	local massue = MembreService.porte(r.Modele)
-	local prochain = Combat.recharger(maintenant, r.Coup, if massue then Membre.Recharge else Combat.RechargeCoup)
+	local arme = if massue then Armes.Liste[massue.Genre] else nil
+	local prochain = Combat.recharger(maintenant, r.Coup, if arme then arme.Recharge else Combat.RechargeCoup)
 	if not prochain then
 		return
 	end
@@ -411,9 +428,9 @@ function frapper(r: Robot, lacet: number, site: number)
 	local vers = Combat.direction(lacet, 0)
 	local bras = Combat.bras(Equilibre.Pieds, r.Etat.Absentes, lacetLocal(r, vers), r.Serie % 2 == 0)
 	local lourd = r.Serie == 3
-	local force = (if lourd then Combat.Lourd else 1) * (if massue then Membre.Force else 1)
+	local force = (if lourd then Combat.Lourd else 1) * (if arme then arme.Force else 1)
 	desequilibrer(r, 3 * force)
-	local cible, patte, place = ennemiProche(r, if massue then Membre.Portee else Combat.PorteeCoup, vers)
+	local cible, patte, place = ennemiProche(r, if arme then arme.Portee else Combat.PorteeCoup, vers)
 	local poussee = vers * Combat.Poussee * force
 	local arrachee, bloque, zone = false, false, "Corps" :: Zone
 	if cible then
@@ -435,9 +452,9 @@ function frapper(r: Robot, lacet: number, site: number)
 			poussee *= 0.4
 			desequilibrer(cible, Combat.ChocParade * force)
 		else
-			desequilibrer(cible, 12 + Combat.ChocCoup * force)
+			desequilibrer(cible, 12 + Combat.ChocCoup * force + (if arme then arme.Choc else 0))
 		end
-		arrachee = blesser(cible, r, zone, (Combat.Coup :: { [string]: number })[zone] * force * r.Force * (if bloque then Combat.Parade else 1), patte)
+		arrachee = blesser(cible, r, zone, (Combat.Coup :: { [string]: number })[zone] * force * (if arme and zone == "Patte" then arme.Patte else 1) * r.Force * (if bloque then Combat.Parade else 1), patte)
 		if cible.Pousser and vivant(cible) then
 			cible.Pousser(poussee)
 		end
@@ -568,7 +585,8 @@ local function recevoir(o: MembreService.Objet, modele: Model, touche: RaycastRe
 	local poussee = (if plat.Magnitude > 1 then plat.Unit else Vector3.zero) * Membre.Jet.Poussee * (if bloque then 0.4 else 1)
 	cible.Pousse = os.clock()
 	desequilibrer(cible, if bloque then Combat.ChocParade else Membre.Jet.Choc)
-	local degats = (Membre.Jet :: { [string]: number })[zone] * part * (if auteur then auteur.Force else 1)
+	local arme = Armes.Liste[o.Genre]
+	local degats = (Membre.Jet :: { [string]: number })[zone] * arme.Force / Armes.Liste.Patte.Force * part * (if auteur then auteur.Force else 1)
 	local arrachee = blesser(cible, auteur or cible, zone, degats, patte)
 	if cible.Pousser and vivant(cible) then
 		cible.Pousser(poussee)
@@ -576,6 +594,50 @@ local function recevoir(o: MembreService.Objet, modele: Model, touche: RaycastRe
 	evenements.JetVu:FireAllClients(o.Auteur, modele, touche.Position, poussee, { Zone = zone, Arrachee = arrachee, Bloque = bloque, Lourd = true })
 	MembreService.user(o, 2)
 	return o.Coups <= 0
+end
+
+-- La grenade saute : tout ce qui est proche est en miettes. Elle épargne celui qui l'a lancée.
+local function sauter(auteur: Robot, place: Vector3)
+	local touches = {}
+	for _, cible in table.clone(robots) do
+		local ecart = cible.Racine.Position - place
+		local part = Combat.explosion(ecart.Magnitude)
+		if cible ~= auteur and part > 0 and vivant(cible) and os.clock() >= cible.Protege then
+			local vers = if ecart.Magnitude > 0.5 then ecart.Unit else Vector3.new(0, 1, 0)
+			local bloque = pare(cible, vers)
+			part *= if bloque then Combat.Grenade.Parade else 1
+			local plat = vers * Vector3.new(1, 0, 1)
+			local poussee = (if plat.Magnitude > 0.1 then plat.Unit else Vector3.zero) * Combat.Grenade.Poussee * part
+			cible.Pousse = os.clock()
+			desequilibrer(cible, Combat.Grenade.Choc * part)
+			-- La tête en dernier : un robot détruit ne perd plus rien.
+			for i, vie in cible.Pattes do
+				if vie > 0 then
+					blesser(cible, auteur, "Patte", Combat.Grenade.Degats.Patte * part, i)
+				end
+			end
+			blesser(cible, auteur, "Corps", Combat.Grenade.Degats.Corps * part)
+			blesser(cible, auteur, "Tete", Combat.Grenade.Degats.Tete * part)
+			if cible.Pousser and vivant(cible) then
+				cible.Pousser(poussee)
+			end
+			table.insert(touches, { Cible = cible.Modele, Bloque = bloque, Poussee = poussee })
+		end
+	end
+	evenements.GrenadeVue:FireAllClients(place, touches)
+end
+
+local function grenader(r: Robot, vitesse: Vector3)
+	if r.Grenades <= 0 or not vivant(r) or enGarde(r) or r.Prise or os.clock() < r.Releve then
+		return
+	end
+	r.Grenades -= 1
+	r.Modele:SetAttribute("Grenades", r.Grenades)
+	retirerProtection(r)
+	local depart = horsMur(r, r.Racine.Position + Vector3.new(0, 4.5, 0) + vitesse.Unit * 4)
+	MembreService.grenade(depart, vitesse, r.Modele, function(place)
+		sauter(r, place)
+	end)
 end
 
 -- Pendant un élan : le premier robot rencontré devant est percuté.
@@ -756,6 +818,8 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Arme = false,
 		Elan = 0,
 		ElanVers = Vector3.zero,
+		Eliminations = 0,
+		Grenades = 0,
 		Pattes = pattes,
 		Etat = Equilibre.etat(nil),
 		Jauge = 100,
@@ -914,7 +978,7 @@ function CombatService.demarrer()
 	PhysicsService:RegisterCollisionGroup("Debris")
 	PhysicsService:CollisionGroupSetCollidable("Robots", "Debris", false)
 
-	for _, nom in { "Tirer", "Arracher", "TirVu", "ImpactVu", "ArracheVu", "Frapper", "CoupVu", "PriseVue", "Bloquer", "Reparer", "Charger", "RayonVu", "EcraseVu", "JetVu", "ChargeVue" } do
+	for _, nom in { "Tirer", "Arracher", "TirVu", "ImpactVu", "ArracheVu", "Frapper", "CoupVu", "PriseVue", "Bloquer", "Reparer", "Charger", "RayonVu", "EcraseVu", "JetVu", "ChargeVue", "DetruitVu", "GrenadeVue", "Grenade" } do
 		local e = Instance.new("RemoteEvent")
 		e.Name = nom
 		e.Parent = ReplicatedStorage
@@ -950,6 +1014,12 @@ function CombatService.demarrer()
 		local r = robotDe(joueur)
 		if r and angle(lacet) and angle(site) then
 			frapper(r, lacet, site)
+		end
+	end)
+	evenements.Grenade.OnServerEvent:Connect(function(joueur: Player, lacet: any, site: any)
+		local r = robotDe(joueur)
+		if r and angle(lacet) and angle(site) then
+			grenader(r, Combat.direction(lacet, math.clamp(site, -1.5, 1.3) + Combat.Grenade.Lever) * Combat.Grenade.Vitesse)
 		end
 	end)
 	-- Appui : tend la pince, ou arme le lancer s'il porte une patte. Relâché : la patte armée part vers le regard.

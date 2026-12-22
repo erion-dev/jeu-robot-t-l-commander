@@ -48,6 +48,21 @@ local Combat = {
 	Dechirure = { Corps = 10, Choc = 25 },
 	-- Percuter un robot pendant un élan.
 	Charge = { Portee = 10.6, Corps = 12, Patte = 10, Choc = 25, Poussee = 20, Duree = 0.6 },
+	-- Grenade : gagnée toutes les `Serie` destructions sans être détruit. Tout ce qui est à moins de `Plein` est détruit.
+	Grenade = {
+		Serie = 3,
+		Maximum = 2,
+		Vitesse = 58,
+		Lever = 0.16,
+		Meche = 2, -- secondes ; elle explose aussi en touchant un robot
+		Plein = 11,
+		Rayon = 26,
+		Reste = 0.3, -- part des dégâts au bord
+		Parade = 0.45, -- la garde n'en arrête que la moitié
+		Degats = { Tete = 105, Corps = 80, Patte = 45 },
+		Choc = 80,
+		Poussee = 22,
+	},
 	DureePrise = 1.1,
 	RechargeArracher = 2.5,
 	EquilibreArracher = 15, -- effort demandé à celui qui arrache
@@ -143,6 +158,15 @@ function Combat.ecartPince(moi: Vector3, lacet: number, point: Vector3): number
 	local d = Combat.direction(lacet, 0)
 	local vers = Vector3.new(point.X - moi.X, 0, point.Z - moi.Z)
 	return (vers - d * math.clamp(vers:Dot(d), Combat.PinceMin, Combat.PinceMax)).Magnitude
+end
+
+-- Part des dégâts d'une grenade à cette distance ; 0 : hors de portée.
+function Combat.explosion(distance: number): number
+	local g = Combat.Grenade
+	if distance >= g.Rayon then
+		return 0
+	end
+	return 1 - (1 - g.Reste) * math.clamp((distance - g.Plein) / (g.Rayon - g.Plein), 0, 1)
 end
 
 -- Partie visée par les pinces selon le regard (radians, vers le haut) et la distance de l'adversaire.

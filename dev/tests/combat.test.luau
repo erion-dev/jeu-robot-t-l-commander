@@ -373,6 +373,33 @@ do
 	end
 end
 
+-- 8. Armes : tout ce qui tombe du ciel existe, vaut mieux qu'une pince et tient dans la main ; grenade.
+do
+	local Armes = load(P .. "Armes.luau")
+	for _, nom in Armes.AuSol do
+		local a = Armes.Liste[nom]
+		local poignee, coup = false, Combat.Coup.Corps * Combat.Lourd * a.Force
+		for _, p in a.Pieces do
+			local d = p.Place:PointToObjectSpace(Vector3.new(0, 0, Membre.Poignee))
+			poignee = poignee or (math.abs(d.X) <= p.Taille.X / 2 and math.abs(d.Y) <= p.Taille.Y / 2 and math.abs(d.Z) <= p.Taille.Z / 2)
+		end
+		assert(poignee, nom .. " : la pince ne tient rien")
+		assert(a.Portee > Combat.PorteeCoup and a.Force > Armes.Liste.Patte.Force and a.Coups > 0, nom)
+		assert(coup < Combat.Corps * 0.6, nom .. " trop fort")
+		print(`{nom} : {math.round(Combat.Coup.Corps * a.Force / a.Recharge)} dégâts par seconde au corps, pince : {math.round(Combat.Coup.Corps / Combat.RechargeCoup)}`)
+	end
+	local g = Combat.Grenade
+	local avant = 1
+	for d = 0, 40 do
+		local p = Combat.explosion(d)
+		assert(p <= avant and p >= 0, "plus loin fait plus mal")
+		avant = p
+	end
+	assert(Combat.explosion(g.Plein) * g.Degats.Tete >= Combat.Tete and Combat.explosion(g.Rayon) == 0, "grenade trop faible")
+	assert(g.Degats.Tete * g.Parade * Combat.TeteExposee < Combat.Tete, "la garde doit sauver")
+	assert(Membre.vol(Vector3.new(0, 8, 0), Combat.direction(0, g.Lever) * g.Vitesse, 0.9).Y < 8, "grenade trop haute")
+end
+
 local sortie = require("@lune/process").args[1]
 if sortie then require("@lune/fs").writeFile(sortie, require("@lune/serde").encode("json", images)) end
 print("combat : OK")

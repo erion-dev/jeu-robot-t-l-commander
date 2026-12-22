@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
 local Cerveau = require(Robots.Cerveau)
+local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
@@ -221,7 +222,7 @@ local function penser(p: Pilote, dt: number)
 	elseif not porte and distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
 		p.Prise = maintenant + n.Prise * (0.8 + 0.5 * alea())
 		p.Tend = maintenant + 1.4
-	elseif distance < (if porte then Membre.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup then
+	elseif distance < (if porte then Armes.Liste.Patte.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup then
 		p.Coup = maintenant + math.max(n.Coup * (0.7 + 0.6 * alea()), Combat.RechargeCoup)
 		local tirage = alea()
 		local zone = if tirage < n.ViseTete then "Tete" elseif tirage < n.ViseTete + 0.25 then "Corps" else "Patte"

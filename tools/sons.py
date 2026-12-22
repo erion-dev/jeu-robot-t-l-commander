@@ -71,3 +71,8 @@ n = int(F * 0.5); k = np.linspace(0, 1, n); x[:n] = x[:n] * np.sqrt(k) + x[-n:] 
 enregistrer("Turbo", x[:-n], boucle=True)
 t = temps(1.1)
 enregistrer("Ecrase", 1.2 * glisse(t, 95, 26, 0.09, 0.3) + 0.7 * souffle(t, 60, 2200, 0.16) + 0.3 * metal(t, 150, 0.35))
+t = temps(1.0)  # série de destructions : trois notes qui montent
+enregistrer("Serie", sum((np.sin(2 * np.pi * f * (t - d)) + 0.35 * np.sin(4 * np.pi * f * (t - d))) * np.exp(-(t - d) / 0.25) * (t >= d)
+                         for f, d in ((523, 0), (659, 0.09), (1046, 0.18))) * 0.6)
+t = temps(3.4)  # grenade : claquement, très grave, long roulement
+enregistrer("Grenade", 1.4 * glisse(t, 95, 21, 0.22, 1.0) + 0.9 * souffle(t, 700, 9000, 0.06) + 1.1 * souffle(t, 25, 600, 1.0) + 0.35 * souffle(t, 200, 3000, 0.45))

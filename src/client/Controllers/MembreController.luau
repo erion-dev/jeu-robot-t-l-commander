@@ -1,9 +1,11 @@
 --!strict
--- Dessine les pattes arrachées d'après les fiches de workspace.Membres (voir MembreService) : dans une pince, en vol
+-- Dessine les pattes arrachées, les armes et les grenades d'après les fiches de workspace.Membres (voir MembreService) : dans une pince, en vol
 -- ou au sol. AnimationController donne la place de celles qui sont tenues et déplace tout en une fois.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Robots = ReplicatedStorage.Shared.Robots
+local Arachnide = require(Robots.Arachnide)
+local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Fiche = require(Robots.ArachnideFiche)
 local Membre = require(Robots.Membre)
@@ -15,6 +17,8 @@ type Vue = {
 	Pieces: { { Part: BasePart, Place: CFrame } },
 	Dossier: Model,
 	Ruban: BasePart,
+	Genre: string,
+	Balise: EffetsController.Balise?, -- lumière d'une arme à ramasser ou d'une grenade
 	Etat: string,
 	Debut: number, -- début de vol connu : un rebond en commence un autre
 	Ancienne: CFrame?, -- place au dernier changement, pour enchaîner sans saut
@@ -27,16 +31,53 @@ local segments = Membre.segments(Fiche)
 local vues: { [Instance]: Vue } = {}
 local contour: Highlight
 
+local TEINTES = {
+	Coque = { Arachnide.Couleurs.Coque, Enum.Material.Metal },
+	Accent = { Arachnide.Couleurs.Accent, Enum.Material.Metal },
+	Sombre = { Color3.fromRGB(38, 41, 48), Enum.Material.Metal },
+}
+
+-- Pièces d'une arme, d'après ses formes (voir Armes).
+local function forger(arme: Armes.Arme, dossier: Model): { { Part: BasePart, Place: CFrame } }
+	local pieces = {}
+	for _, p in arme.Pieces do
+		local part: BasePart
+		if p.Forme == "Coin" then
+			part = Instance.new("WedgePart")
+		else
+			local simple = Instance.new("Part")
+			simple.Shape = if p.Forme == "Cylindre" then Enum.PartType.Cylinder elseif p.Forme == "Boule" then Enum.PartType.Ball else Enum.PartType.Block
+			simple.TopSurface, simple.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+			part = simple
+		end
+		local teinte = (TEINTES :: any)[p.Teinte]
+		part.Size = p.Taille
+		part.Color = if teinte then teinte[1] else arme.Couleur
+		part.Material = if teinte then teinte[2] else Enum.Material.Neon
+		part.Anchored = true
+		part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
+		part.CFrame = CFrame.new(0, -100, 0)
+		part.Parent = dossier
+		table.insert(pieces, { Part = part, Place = p.Place })
+	end
+	return pieces
+end
+
 local function dessiner(fiche: Instance)
-	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild("Arachnide", 120)
-	local cote = fiche:GetAttribute("Cote") :: string?
-	if not (source and cote and fiche.Parent) then
+	local genre = (fiche:GetAttribute("Genre") or "Patte") :: string
+	local arme = Armes.Liste[genre]
+	if not arme then
 		return
 	end
 	local dossier = Instance.new("Model") -- un Highlight entoure un Model, pas un Folder
 	dossier.Name = "Membre"
-	local pieces = {}
-	for _, piece in source:GetChildren() do
+	local pieces = forger(arme, dossier)
+	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild("Arachnide", 120)
+	local cote = fiche:GetAttribute("Cote") :: string?
+	if not (source and fiche.Parent) then
+		return
+	end
+	for _, piece in if cote then source:GetChildren() else {} do
 		local segment = piece:GetAttribute("Segment") :: string
 		local repere = segments[segment:sub(1, -2)]
 		if repere and segment:sub(-1) == cote then
@@ -48,7 +89,22 @@ local function dessiner(fiche: Instance)
 	local ruban = EffetsController.ruban(dossier, CFrame.new(0, -100, 0), math.huge)
 	;(ruban:FindFirstChildOfClass("Trail") :: Trail).Enabled = false
 	dossier.Parent = workspace:WaitForChild("Visuels")
-	vues[fiche] = { Pieces = pieces, Dossier = dossier, Ruban = ruban, Etat = "", Debut = 0, Ancienne = nil, Depuis = 0, Place = nil }
+	vues[fiche] = { Pieces = pieces, Dossier = dossier, Ruban = ruban, Genre = genre, Balise = if genre == "Patte" then nil else EffetsController.balise(dossier, arme.Couleur, genre ~= "Grenade"), Etat = "", Debut = 0, Ancienne = nil, Depuis = 0, Place = nil }
+end
+
+-- Ce que porte cette fiche : patte ou arme.
+function MembreController.arme(fiche: Instance): Armes.Arme
+	return Armes.Liste[(fiche:GetAttribute("Genre") or "Patte") :: string]
+end
+
+-- Une grenade va sauter trop près de ce point.
+function MembreController.danger(moi: Vector3, sauf: string): boolean
+	for fiche, vue in vues do
+		if vue.Genre == "Grenade" and vue.Place and fiche:GetAttribute("Lanceur") ~= sauf and (vue.Place.Position - moi).Magnitude < Combat.Grenade.Rayon then
+			return true
+		end
+	end
+	return false
 end
 
 -- Patte que tient ce robot.
@@ -65,7 +121,7 @@ end
 function MembreController.proche(moi: Vector3, lacet: number): Instance?
 	local choix, record = nil, Combat.RayonRamasser
 	for fiche, vue in vues do
-		if vue.Place and fiche:GetAttribute("Etat") == "Sol" and math.abs(vue.Place.Position.Y - moi.Y) < 7 then
+		if vue.Place and vue.Genre ~= "Grenade" and fiche:GetAttribute("Etat") == "Sol" and math.abs(vue.Place.Position.Y - moi.Y) < 7 then
 			local ecart = Combat.ecartPince(moi, lacet, vue.Place.Position)
 			if ecart < record then
 				choix, record = fiche, ecart
@@ -87,7 +143,13 @@ local function placeDe(fiche: Instance, vue: Vue, etat: string, mains: { [string
 	if etat == "Main" then
 		return mains[(fiche:GetAttribute("Porteur") or "") :: string] or vue.Place
 	elseif etat == "Sol" then
-		return fiche:GetAttribute("Place") :: CFrame?
+		local place = fiche:GetAttribute("Place") :: CFrame?
+		if place and vue.Genre ~= "Patte" and vue.Genre ~= "Grenade" then
+			-- Une arme flotte debout et tourne : on la voit de loin.
+			local t = os.clock()
+			return CFrame.new(place.Position + Vector3.new(0, 6.2 + 0.35 * math.sin(t * 2), 0)) * CFrame.Angles(0, t * 1.2, 0) * CFrame.Angles(math.pi / 2 - 0.2, 0, 0)
+		end
+		return place
 	end
 	local depart, vitesse = fiche:GetAttribute("Depart") :: Vector3?, fiche:GetAttribute("Vitesse") :: Vector3?
 	if not (depart and vitesse) then
@@ -137,7 +199,11 @@ function MembreController.avancer(parts: { BasePart }, places: { CFrame }, mains
 					or (etat == "Main" and frappe[(fiche:GetAttribute("Porteur") or "") :: string] == true)
 			end
 			table.insert(parts, vue.Ruban)
-			table.insert(places, place * CFrame.new(0, 0, -Membre.Longueur / 2 + 0.6))
+			table.insert(places, place * CFrame.new(0, 0, Armes.Liste[vue.Genre].Bout))
+			if vue.Balise then
+				local sol = fiche:GetAttribute("Place") :: CFrame?
+				EffetsController.baliser(vue.Balise, place.Position, if etat == "Sol" and sol then sol.Position else nil)
+			end
 		end
 	end
 end

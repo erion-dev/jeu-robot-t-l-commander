@@ -9,13 +9,11 @@ local Membre = {
 	Lever = 0.04, -- radians ajoutés vers le haut, pour compenser la chute
 	Longueur = 7.2,
 	Poignee = 3, -- distance du milieu à l'endroit tenu
-	Coups = 6, -- coups avant de se briser ; un lancer qui touche en use deux
 	Duree = 45, -- secondes au sol avant de disparaître
 	Maximum = 10, -- pattes dans l'arène en même temps
-	-- Massue : multiplie les coups de pince.
-	Portee = 15,
-	Force = 1.5,
-	Recharge = 0.9,
+	LanceMax = 64, -- plus loin du centre, ou plus haut que HautMax : tombée sur le balcon, personne ne peut la prendre
+	HautMax = 6,
+	-- Lancer d'une patte ; une arme fait plus ou moins mal selon sa force (voir Armes).
 	Jet = { Tete = 14, Corps = 18, Patte = 20, Choc = 30, Poussee = 18 },
 }
 

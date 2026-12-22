@@ -18,7 +18,7 @@ local ORANGE = Color3.fromRGB(255, 140, 40)
 local CLAIR = Color3.fromRGB(255, 226, 170)
 local LASER = Color3.fromRGB(40, 190, 255)
 local COEUR = Color3.fromRGB(225, 250, 255)
-local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1 }
+local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4 }
 
 local HAUT = Vector3.new(0, 1, 0)
 local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins d'objets
@@ -662,6 +662,112 @@ function EffetsController.explosion(position: Vector3)
 	if touche then
 		cratere(touche.Position, touche.Normal, 8, touche.Instance :: BasePart)
 	end
+end
+
+-- Repère lumineux : colonne et cercle au sol sous une arme à ramasser (`colonne`), lueur qui clignote sur une grenade.
+export type Balise = { Pied: Part, Rayon: Beam?, Lampe: PointLight, Cercle: ParticleEmitter? }
+function EffetsController.balise(parent: Instance, couleur: Color3, debout: boolean): Balise
+	local pied = support(Vector3.new(0, -100, 0), math.huge)
+	pied.Parent = parent
+	local lampe = Instance.new("PointLight")
+	lampe.Color, lampe.Range, lampe.Brightness = couleur, 16, 2.5
+	lampe.Parent = pied
+	if not debout then
+		return { Pied = pied, Rayon = nil, Lampe = lampe, Cercle = nil }
+	end
+	local bas, haut = Instance.new("Attachment"), Instance.new("Attachment")
+	haut.Position = HAUT * 26
+	bas.Parent, haut.Parent = pied, pied
+	local b = Instance.new("Beam")
+	b.Attachment0, b.Attachment1 = bas, haut
+	b.Texture = `rbxassetid://{Textures.Faisceau}`
+	b.TextureMode = Enum.TextureMode.Stretch
+	b.Width0, b.Width1 = 3.2, 1.6
+	b.Color = ColorSequence.new(couleur)
+	b.Transparency = NumberSequence.new(0.45, 1)
+	b.LightEmission, b.LightInfluence = 1, 0
+	b.FaceCamera = true
+	b.Enabled = false
+	b.Parent = pied
+	local cercle = emetteur(pied, {
+		Texture = "Cercle",
+		Couleur = couleur,
+		Taille = { 3, 9 },
+		Transparence = { 0.2, 1 },
+		Vie = { 1.4, 1.4 },
+		Vitesse = { 0.02, 0.02 },
+		Angle = 0,
+		Sens = Enum.ParticleOrientation.VelocityPerpendicular,
+	})
+	cercle.Rate = 0.9
+	cercle.Enabled = false
+	return { Pied = pied, Rayon = b, Lampe = lampe, Cercle = cercle }
+end
+
+-- `sol` : posée ici ; nil : en vol ou dans une pince.
+function EffetsController.baliser(b: Balise, position: Vector3, sol: Vector3?)
+	b.Pied.CFrame = CFrame.new(sol or position)
+	if b.Rayon and b.Cercle then
+		b.Rayon.Enabled, b.Cercle.Enabled = sol ~= nil, sol ~= nil
+	else
+		b.Lampe.Brightness = if math.floor(os.clock() * 9) % 2 == 0 then 9 else 1
+	end
+end
+
+-- La grenade : une explosion de robot en bien plus grand, en vagues, avec un immense cratère.
+function EffetsController.grenade(position: Vector3)
+	local p = support(position + HAUT * 2, 6)
+	eclair(p, 60, 0.45)
+	eclat(p, 46, BLANC, 0.14)
+	eclat(p, 34, ORANGE, 0.45)
+	colonne(position, 110, 24, ORANGE, 1.1)
+	feu(p, if LEGER then 6 else 10, 27, 1.2, 26)
+	for i, taille in { 60, 84, 110 } do
+		task.delay((i - 1) * 0.09, anneau, position + HAUT * (0.5 + i), HAUT, taille, 0.65, if i == 2 then VIF else ORANGE, "Souffle")
+	end
+	etincelles(p, if LEGER then 40 else 110)
+	braises(p, if LEGER then 25 else 70, ORANGE)
+	crepiter(position + HAUT * 4, 16, 1.1, LASER)
+	secousse(position, 2.6)
+	EffetsController.son("Grenade", p)
+	-- Couronne de boules de feu qui s'écarte.
+	local nombre = if LEGER then 7 else 14
+	for i = 1, nombre do
+		local a = i * 2 * math.pi / nombre + hasard:NextNumber(-0.2, 0.2)
+		local loin = hasard:NextNumber(9, 20)
+		task.delay(0.05 + loin * 0.014, function()
+			local q = support(position + Vector3.new(math.cos(a) * loin, hasard:NextNumber(1, 5), math.sin(a) * loin), 2)
+			eclat(q, 7, ORANGE, 0.14)
+			feu(q, 1, hasard:NextNumber(9, 14), 0.8, 6)
+			etincelles(q, 8)
+		end)
+	end
+	task.delay(0.2, function()
+		local fumee = volutes(Color3.fromRGB(66, 64, 70), 16)
+		fumee.Vie = { 2.2, 3.6 }
+		fumee.Vitesse = { 8, 22 }
+		emetteur(p, fumee):Emit(if LEGER then 7 else 16)
+	end)
+	local param = RaycastParams.new()
+	param.FilterType = Enum.RaycastFilterType.Include
+	param.FilterDescendantsInstances = { workspace:FindFirstChild("Arene") :: Instance }
+	local touche = workspace:Raycast(position + HAUT, -HAUT * 16, param)
+	if touche then
+		cratere(touche.Position, touche.Normal, 15, touche.Instance :: BasePart)
+	end
+end
+
+-- Une série de destructions : lumière dorée autour du robot.
+function EffetsController.serie(position: Vector3, gagne: boolean)
+	local p = support(position, 2)
+	local couleur = if gagne then ORANGE else VIF
+	eclair(p, 26, 0.3, couleur)
+	anneau(position, HAUT, if gagne then 30 else 18, 0.7, couleur, "Cercle")
+	if gagne then
+		colonne(position, 50, 9, ORANGE, 0.9)
+		braises(p, 24, ORANGE)
+	end
+	EffetsController.son("Serie", p)
 end
 
 -- Un robot arrive : cercle au sol, colonne de lumière et arcs.

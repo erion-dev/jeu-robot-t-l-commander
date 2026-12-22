@@ -1,11 +1,12 @@
 --!strict
--- Pattes arrachées présentes dans l'arène : une petite fiche par patte dans workspace.Membres. Les écrans les
+-- Pattes arrachées, armes et grenades présentes dans l'arène : une petite fiche par objet dans workspace.Membres. Les écrans les
 -- dessinent (MembreController) d'après ses attributs :
---   Cote (D, G), Etat (Main, Vol, Sol), Porteur (nom du robot), Arme (prête à partir), Coups (avant de se briser),
+--   Genre (voir Armes), Cote (D, G : pattes), Etat (Main, Vol, Sol), Porteur (nom du robot), Arme (prête à partir), Coups (avant de se briser),
 --   Depart, Vitesse, Debut, Lance (en vol), Place (au sol), Casse (vient de se briser).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
 
@@ -13,6 +14,9 @@ local MembreService = {}
 
 export type Objet = {
 	Fiche: Configuration,
+	Genre: string,
+	Explose: ((Vector3) -> ())?, -- grenade : quand la mèche est finie
+	Fin: number, -- fin de la mèche
 	Etat: "Main" | "Vol" | "Sol",
 	Porteur: Model?,
 	Auteur: Model?, -- celui qui l'a lancée ; nil : elle ne blesse personne
@@ -63,26 +67,30 @@ local function poser(o: Objet, place: Vector3)
 	o.Fiche:SetAttribute("Etat", "Sol")
 end
 
--- Nouvelle patte arrachée, qui retombe.
-function MembreService.creer(cote: string, depart: Vector3, vitesse: Vector3): Objet
-	if #objets >= Membre.Maximum then
+-- Nouvel objet, qui retombe : une patte arrachée (`cote`) ou une arme.
+function MembreService.creer(genre: string, cote: string?, depart: Vector3, vitesse: Vector3): Objet
+	if genre == "Patte" and MembreService.nombre(true) >= Membre.Maximum then
 		for _, o in objets do
-			if o.Etat ~= "Main" then
+			if o.Genre == "Patte" and o.Etat ~= "Main" then
 				retirer(o, false)
 				break
 			end
 		end
 	end
 	local fiche = Instance.new("Configuration")
-	fiche.Name = "Patte"
+	fiche.Name = genre
+	fiche:SetAttribute("Genre", genre)
 	fiche:SetAttribute("Cote", cote)
-	fiche:SetAttribute("Coups", Membre.Coups)
+	fiche:SetAttribute("Coups", Armes.Liste[genre].Coups)
 	local o: Objet = {
 		Fiche = fiche,
+		Genre = genre,
+		Explose = nil,
+		Fin = math.huge,
 		Etat = "Vol",
 		Porteur = nil,
 		Auteur = nil,
-		Coups = Membre.Coups,
+		Coups = Armes.Liste[genre].Coups,
 		Position = depart,
 		Depart = depart,
 		Vitesse = vitesse,
@@ -93,6 +101,25 @@ function MembreService.creer(cote: string, depart: Vector3, vitesse: Vector3): O
 	table.insert(objets, o)
 	fiche.Parent = dossier
 	return o
+end
+
+-- Pattes, ou bien armes, dans l'arène.
+function MembreService.nombre(pattes: boolean): number
+	local n = 0
+	for _, o in objets do
+		if (o.Genre == "Patte") == pattes and o.Genre ~= "Grenade" then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Grenade lancée par `auteur` : `explose` est appelé là où elle saute.
+function MembreService.grenade(depart: Vector3, vitesse: Vector3, auteur: Model, explose: (Vector3) -> ())
+	local o = MembreService.creer("Grenade", nil, depart, vitesse)
+	o.Explose, o.Fin = explose, os.clock() + Combat.Grenade.Meche
+	o.Fiche:SetAttribute("Lanceur", auteur.Name)
+	voler(o, depart, vitesse, auteur)
 end
 
 function MembreService.donner(o: Objet, porteur: Model)
@@ -132,7 +159,7 @@ end
 function MembreService.proche(moi: Vector3, lacet: number): Objet?
 	local choix, record = nil, Combat.RayonRamasser
 	for _, o in objets do
-		if o.Etat == "Sol" and math.abs(o.Position.Y - moi.Y) < 7 then
+		if o.Etat == "Sol" and o.Genre ~= "Grenade" and math.abs(o.Position.Y - moi.Y) < 7 then
 			local ecart = Combat.ecartPince(moi, lacet, o.Position)
 			if ecart < record then
 				choix, record = o, ecart
@@ -158,6 +185,10 @@ local function avancer(o: Objet, obstacles: Obstacles, touche: Touche)
 	end
 	local place = o.Position + delta.Unit * math.max(resultat.Distance - 0.05, 0)
 	local modele = resultat.Instance:FindFirstAncestorOfClass("Model")
+	if modele and o.Auteur and o.Explose then
+		o.Position, o.Fin = place, 0
+		return
+	end
 	if modele and o.Auteur and touche(o, modele, resultat, vitesse) then
 		return -- brisée
 	end
@@ -174,12 +205,34 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche)
 	dossier = Instance.new("Folder")
 	dossier.Name = "Membres"
 	dossier.Parent = workspace
+	-- Des armes tombent du ciel tant qu'il en manque, chacune son tour.
+	task.spawn(function()
+		local tour = 0
+		task.wait(Armes.Premiere)
+		while true do
+			if MembreService.nombre(false) < Armes.Maximum then
+				tour = tour % #Armes.AuSol + 1
+				local angle, loin = math.random() * 2 * math.pi, 18 + math.random() * 26
+				local place = Vector3.new(math.cos(angle) * loin, 45, math.sin(angle) * loin)
+				MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
+			end
+			task.wait(if MembreService.nombre(false) < 3 then Armes.Delai / 3 else Armes.Delai)
+		end
+	end)
 	RunService.Heartbeat:Connect(function()
 		for _, o in table.clone(objets) do
 			if o.Etat == "Vol" then
 				avancer(o, obstacles, touche)
-			elseif o.Etat == "Sol" and os.clock() - o.Sol > Membre.Duree then
+			elseif o.Etat == "Sol" and o.Genre ~= "Grenade" then
+				local perdu = o.Position.Y > Membre.HautMax or (o.Position * Vector3.new(1, 0, 1)).Magnitude > Membre.LanceMax
+				local duree = if perdu then 3 elseif o.Genre == "Patte" then Membre.Duree else math.huge
+				if os.clock() - o.Sol > duree then
+					retirer(o, false)
+				end
+			end
+			if o.Explose and os.clock() >= o.Fin and table.find(objets, o) then
 				retirer(o, false)
+				o.Explose(o.Position)
 			end
 		end
 	end)
