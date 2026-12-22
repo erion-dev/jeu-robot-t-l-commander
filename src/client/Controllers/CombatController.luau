@@ -402,10 +402,11 @@ local function rafraichir(dt: number)
 	elseif not etat.Debout then
 		texteAide.Text = "Trop de pattes perdues : tu rampes"
 	else
-		local n = math.floor(maintenant / 5) % 3
+		local n = math.floor(maintenant / 5) % 4
 		texteAide.Text = if tactile then ""
 			elseif n == 0 then (if manette then "RT : coup, maintenir : saisir · LT : laser" else "Clic : coup, maintenir : saisir · droit : laser")
-			elseif n == 1 then (if manette then "A x2 : double saut, maintenir : voler · R1 : dash" else "Espace x2 : double saut, maintenir : voler · Maj : dash")
+			elseif n == 1 then (if manette then "A : sauter · A x2 : double saut" else "Espace : sauter · x2 : double saut")
+			elseif n == 2 then (if manette then "Maintenir A : voler · R1 : dash" else "Maintenir Espace : voler · Maj : dash")
 			else (if manette then "L1 : bloquer · croix droite : rafale ou rayon" else "F : bloquer · C : rafale ou rayon")
 	end
 	-- Partie que toucherait un coup.
@@ -483,7 +484,10 @@ local function interface()
 	texteAide = texte(12)
 	texteAide.Position = UDim2.fromOffset(6, 46)
 	texteAide.Size = UDim2.new(1, -12, 0, 16)
-	texteAide.TextScaled = false
+	texteAide.TextScaled = true -- un texte long rétrécit au lieu de dépasser
+	local taille = Instance.new("UITextSizeConstraint")
+	taille.MaxTextSize = 12
+	taille.Parent = texteAide
 	texteAide.Parent = panneau
 	texteVise = texte(14)
 	texteVise.AnchorPoint = Vector2.new(0.5, 0)
