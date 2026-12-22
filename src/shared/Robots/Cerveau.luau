@@ -2,7 +2,7 @@
 -- Décisions de déplacement du robot IA : il tourne autour de sa cible à bonne distance, contourne le
 -- plateau central, et charge souvent pour frapper et arracher des pattes. Calcul pur, testé hors de Roblox.
 
-export type Cerveau = { Sens: number, Change: number, Charge: number, FinCharge: number, Reste: Vector3, Quand: number }
+export type Cerveau = { Sens: number, Change: number, Charge: number, FinCharge: number, Reste: Vector3, Quand: number, Pause: number, Duree: number }
 
 local Cerveau = {}
 
@@ -14,8 +14,8 @@ local function plat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
 end
 
--- `alea` renvoie un nombre entre 0 et 1.
-function Cerveau.nouveau(temps: number, alea: () -> number): Cerveau
+-- `alea` renvoie un nombre entre 0 et 1. `pause` et `duree` : secondes entre deux charges, et d'une charge.
+function Cerveau.nouveau(temps: number, alea: () -> number, pause: number?, duree: number?): Cerveau
 	return {
 		Sens = if alea() < 0.5 then -1 else 1,
 		Change = temps + 2 + alea() * 3,
@@ -23,6 +23,8 @@ function Cerveau.nouveau(temps: number, alea: () -> number): Cerveau
 		FinCharge = 0,
 		Reste = Vector3.zero,
 		Quand = temps,
+		Pause = pause or 10,
+		Duree = duree or 7,
 	}
 end
 
@@ -41,8 +43,8 @@ function Cerveau.decider(c: Cerveau, moi: Vector3, ennemi: Vector3?, temps: numb
 		end
 	end
 	if temps >= c.Charge then
-		c.Charge = temps + 10 + alea() * 4
-		c.FinCharge = temps + 7
+		c.Charge = temps + c.Pause + alea() * 4
+		c.FinCharge = temps + c.Duree
 	end
 	-- Coincé depuis une seconde : repartir de l'autre côté.
 	if temps - c.Quand >= 1 then

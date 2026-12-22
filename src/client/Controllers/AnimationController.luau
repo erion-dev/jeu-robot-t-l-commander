@@ -37,6 +37,8 @@ type Visuel = {
 	CoteFrappe: Vector3,
 	Fumee: ParticleEmitter,
 	Etincelles: ParticleEmitter,
+	Soin: ParticleEmitter,
+	Repousser: (Visuel, number) -> (), -- remet une patte réparée
 	Bulle: BasePart,
 	Garde: number, -- 0 baissée, 1 levée
 	BrasGarde: { number },
@@ -129,10 +131,10 @@ local function monter(modele: Model)
 	local dossier = Instance.new("Folder")
 	dossier.Name = modele.Name
 	local pieces: { Piece } = {}
-	local function ajouter(piece: Instance, segment: string, patte: number?)
+	local function ajouter(liste: { Piece }, piece: Instance, segment: string, patte: number?)
 		local copie = piece:Clone() :: BasePart
 		copie.Parent = dossier
-		table.insert(pieces, {
+		table.insert(liste, {
 			Part = copie,
 			Place = piece:GetAttribute("Place") :: CFrame,
 			Segment = segment,
@@ -143,14 +145,26 @@ local function monter(modele: Model)
 	for _, piece in source:GetChildren() do
 		local segment = piece:GetAttribute("Segment") :: string
 		if not segment:match("[DG]$") then
-			ajouter(piece, segment, nil)
+			ajouter(pieces, piece, segment, nil)
 		else
 			for i, patte in genre.Reglages.Pattes do
 				if patte.Cote == segment:sub(-1) then
-					ajouter(piece, segment:sub(1, -2), i)
+					ajouter(pieces, piece, segment:sub(1, -2), i)
 				end
 			end
 		end
+	end
+	local function repousser(v: Visuel, i: number)
+		for _, piece in source:GetChildren() do
+			local segment = piece:GetAttribute("Segment") :: string
+			if segment:match("[DG]$") and genre.Reglages.Pattes[i].Cote == segment:sub(-1) then
+				ajouter(v.Pieces, piece, segment:sub(1, -2), i)
+			end
+		end
+		local marche: any = v.Marche
+		local place = marche:place(i, marche.position, marche.lacet)
+		marche.pieds[i] = { Position = place, Depart = place, Arrivee = place, Avance = nil }
+		EffetsController.reparee(place + Vector3.new(0, 2, 0))
 	end
 	local poussiere = emetteurs(dossier, 8)
 	local blessure = Instance.new("Attachment")
@@ -184,6 +198,8 @@ local function monter(modele: Model)
 		CoteFrappe = Vector3.zero,
 		Fumee = fumee,
 		Etincelles = etincelles,
+		Soin = EffetsController.soin(blessure),
+		Repousser = repousser,
 		Bulle = bulle(dossier),
 		Gestes = {},
 		Tendu = 0,
@@ -246,7 +262,9 @@ local function perdre(v: Visuel, absentes: { boolean })
 	end
 	v.Absentes = absentes
 	for i, absente in absentes do
-		if absente and not (avant and avant[i]) then
+		if avant and avant[i] and not absente then
+			v.Repousser(v, i)
+		elseif absente and not (avant and avant[i]) then
 			local function patte(piece: Piece): boolean
 				return piece.Patte == i
 			end
@@ -342,6 +360,9 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	local veut = veutTendre(v)
 	v.Tendu = math.clamp(v.Tendu + (if veut then dt else -dt) / 0.18, 0, 1)
 	local machoire = v.Marche.robot.Machoire
+	if v.Prise and not visuels[v.Prise.Cible] then
+		v.Prise = nil -- la cible a disparu
+	end
 	local prise = v.Prise
 	local tenu = if prise then os.clock() - prise.Debut else 0
 	local ferme = v.Tenue ~= nil or (prise ~= nil and tenu > 0.16)
@@ -527,6 +548,7 @@ local function afficher(dt: number)
 		local tete, coque = EtatRobot.vies(v.Modele)
 		local pire = math.min(tete, coque)
 		v.Fumee.Enabled = pire < 0.5 and not ViseeController.cockpit(v.Racine)
+		v.Soin.Enabled = v.Modele:GetAttribute("Repare") == true
 		v.Etincelles.Enabled = pire < 0.25 or etat.Restantes < 5
 		;(v.Fumee.Parent :: Attachment).WorldPosition = s.Corps * Vector3.new(0, 5, 0)
 		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") and not v.Cockpit then 0 else 1

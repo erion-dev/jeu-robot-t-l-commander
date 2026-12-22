@@ -95,6 +95,33 @@ do
 	local b = Equilibre.saisissable(CFrame.new(0, 4.2, -13), entier, moi, -0.25)
 	assert(a and b and a ~= b, "la visée ne choisit pas la patte")
 end
+-- Réparation : finit toujours par un robot neuf, en un temps raisonnable, et remet vite de quoi tenir debout.
+do
+	local vies = { Tete = 10, Corps = 0, Pattes = {}, Repousse = 0 }
+	for i in Arachnide.Pattes do vies.Pattes[i] = 0 end
+	local temps, debout, revenues = 0, nil, 0
+	while temps < 60 and Combat.texte(vies.Pattes) ~= "99999999" do
+		temps += 0.1
+		local avant = vies.Tete + vies.Corps
+		revenues += #Combat.reparer(vies, Combat.Reparation * 0.1)
+		assert(vies.Tete + vies.Corps >= avant and vies.Tete <= Combat.Tete and vies.Corps <= Combat.Corps, "vie hors limites")
+		if not debout and Equilibre.etat(Combat.texte(vies.Pattes)).Allure > 0 then debout = temps end
+	end
+	for _ = 1, 20 do Combat.reparer(vies, 5) end
+	for _, vie in vies.Pattes do assert(vie == Combat.ViePatte, "patte pas finie") end
+	assert(revenues == 8 and vies.Tete == Combat.Tete and vies.Corps == Combat.Corps, "robot pas neuf")
+	print(`réparation : première patte en {debout} s, robot neuf en {temps} s`)
+	assert(temps < 40 and debout < 3)
+end
+-- Niveaux de l'IA : chacun est plus dur que le précédent, et respecte les recharges communes.
+do
+	local niveaux = load(P .. "Difficultes.luau")
+	for i, n in niveaux do
+		assert(n.Tir * 0.8 > 0 and n.Coup > 0 and n.Allure <= 1 and n.Pause >= n.Charge, n.Nom)
+		local a = niveaux[i - 1]
+		assert(not a or (n.Tir < a.Tir and n.Coup < a.Coup and n.Prise < a.Prise and n.Garde > a.Garde and n.Erreur < a.Erreur and n.Force > a.Force), `{n.Nom} pas plus dur`)
+	end
+end
 -- Garde : de face oui, dans le dos non.
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)))
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))

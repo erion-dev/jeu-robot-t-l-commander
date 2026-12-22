@@ -43,5 +43,7 @@
   patte touchée ; la prise dure `DureePrise` et échoue si on lâche ou si la cible s'éloigne. Chaque pince a deux
   mâchoires (`_Int`, `_Ext`, `Cinematique.machoire`) ; `arachnide.py --couper-pinces` les coupe sans toucher aux textures,
   puis `envoyer_modele.py Arachnide --forme`. Le tir est volontairement rare.
+- Réparation (G, croix bas) : `Combat.reparer`, à l'arrêt et 3 s après le dernier dégât ; refait aussi les pattes perdues.
+- Robot IA : absent au départ. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

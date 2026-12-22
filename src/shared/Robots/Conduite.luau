@@ -53,6 +53,9 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if modele:GetAttribute("Bloque") then
 		allure *= Combat.AllureGarde
 	end
+	if modele:GetAttribute("Repare") then
+		allure = 0
+	end
 	if chute then
 		allure = math.min(allure, TOMBE)
 	end

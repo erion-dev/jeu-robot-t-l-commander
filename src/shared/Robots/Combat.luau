@@ -37,6 +37,10 @@ local Combat = {
 	DureePrise = 1.1,
 	RechargeArracher = 2.5,
 	EquilibreArracher = 15, -- effort demandé à celui qui arrache
+	-- Se réparer : à l'arrêt, sans agir, et pas juste après un coup reçu.
+	AttenteReparer = 3, -- secondes depuis le dernier dégât
+	Reparation = 20, -- points par seconde ; environ 25 s pour un robot en miettes
+	PatteNeuve = 24, -- points pour refaire une patte arrachée, qui revient avec autant de vie
 	Retour = 5, -- secondes avant de réapparaître
 	Protection = 3,
 	HauteurBouche = 4.4, -- au-dessus du centre de la racine
@@ -127,6 +131,51 @@ end
 -- La garde tient-elle ? `regard` et `attaque` : directions à plat ; l'attaque vient de face.
 function Combat.pare(regard: Vector3, attaque: Vector3): boolean
 	return regard:Dot(attaque) < -0.2
+end
+
+-- Répare `points` de vie, dans l'ordre : de quoi tenir debout, tête, corps, pattes abîmées, pattes perdues.
+-- Change `vies` et renvoie les pattes revenues.
+export type Vies = { Tete: number, Corps: number, Pattes: { number }, Repousse: number }
+function Combat.reparer(vies: Vies, points: number): { number }
+	local revenues = {}
+	local function repousser(minimum: number)
+		while points > 0 do
+			local perdue, restantes = nil, 0
+			for i, vie in vies.Pattes do
+				if vie > 0 then
+					restantes += 1
+				else
+					perdue = perdue or i
+				end
+			end
+			if not perdue or restantes >= minimum then
+				return
+			end
+			local pris = math.min(points, Combat.PatteNeuve - vies.Repousse)
+			vies.Repousse += pris
+			points -= pris
+			if vies.Repousse >= Combat.PatteNeuve - 1e-6 then
+				vies.Repousse = 0
+				vies.Pattes[perdue] = Combat.PatteNeuve
+				table.insert(revenues, perdue)
+			end
+		end
+	end
+	local function soigner(vie: number, maximum: number): number
+		local pris = math.min(points, maximum - vie)
+		points -= pris
+		return vie + pris
+	end
+	repousser(4)
+	vies.Tete = soigner(vies.Tete, Combat.Tete)
+	vies.Corps = soigner(vies.Corps, Combat.Corps)
+	for i, vie in vies.Pattes do
+		if vie > 0 then
+			vies.Pattes[i] = soigner(vie, Combat.ViePatte)
+		end
+	end
+	repousser(math.huge)
+	return revenues
 end
 
 -- État des pattes en texte, un chiffre par patte : 0 = arrachée, 9 = intacte.

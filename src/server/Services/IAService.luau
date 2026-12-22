@@ -1,27 +1,26 @@
 --!strict
--- Robots IA : mêmes robots, mêmes règles que les joueurs. Le serveur les conduit lui-même.
+-- Robot IA : même robot, mêmes règles que les joueurs. Le serveur le conduit lui-même. Il ne vient que si un
+-- joueur l'invoque (événement Invoquer, niveau 1 à 4, 0 pour le retirer) et ne revient pas tout seul.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Cerveau = require(Robots.Cerveau)
 local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
+local Difficultes = require(Robots.Difficultes)
 local CombatService = require(script.Parent.CombatService)
 local RobotService = require(script.Parent.RobotService)
 
 local IAService = {}
 
-local CADENCE = 8 -- secondes entre deux tirs
-local CADENCE_COUP = 1.4
-local CADENCE_PRISE = 9
-local GARDE = 0.3 -- chance de bloquer après un coup reçu
-local ERREUR = 0.14 -- radians, écart maximum de visée
-local ROTATION = 1.7 -- radians par seconde
+local DELAI = 1 -- secondes entre deux demandes d'un joueur
 local PORTEE = 80
 local ENVOI = 0.1
 
 type Pilote = {
+	Niveau: Difficultes.Niveau,
 	Modele: Model,
 	Racine: BasePart,
 	Conduite: Conduite.Conduite,
@@ -37,7 +36,8 @@ type Pilote = {
 	Envoi: number,
 }
 
-local pilotes: { [number]: Pilote } = {}
+local pilote: Pilote?
+local evenement: RemoteEvent
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
 local hasard = Random.new()
@@ -47,27 +47,40 @@ local function alea(): number
 	return hasard:NextNumber()
 end
 
-local function creer(i: number)
+local function retirer()
+	local p = pilote
+	pilote = nil
+	evenement:SetAttribute("Niveau", 0)
+	if p then
+		p.Modele:Destroy()
+	end
+end
+
+local function creer(numeroNiveau: number)
+	retirer()
+	local niveau = Difficultes[numeroNiveau]
 	local depart = RobotService.depart()
-	local modele, racine = RobotService.fabriquer(`IA_{i}`, `Robot IA {i}`, 0, depart)
+	local modele, racine = RobotService.fabriquer("IA_1", `Robot IA ({niveau.Nom})`, 0, depart)
 	CombatService.inscrire(modele, nil, function()
-		pilotes[i] = nil
-		modele:Destroy()
-		creer(i)
+		-- Détruit : la place est libre, au joueur d'en invoquer un autre.
+		if pilote and pilote.Modele == modele then
+			retirer()
+		end
 	end, function(poussee)
-		local p = pilotes[i]
-		if p then
+		local p = pilote
+		if p and p.Modele == modele then
 			Conduite.pousser(p.Conduite, poussee)
 		end
-	end)
+	end, niveau.Force)
 	RobotService.placer(modele)
 	racine:SetNetworkOwner(nil)
 	local conduite = Conduite.nouvelle(racine)
-	pilotes[i] = {
+	pilote = {
+		Niveau = niveau,
 		Modele = modele,
 		Racine = racine,
 		Conduite = conduite,
-		Cerveau = Cerveau.nouveau(os.clock(), alea),
+		Cerveau = Cerveau.nouveau(os.clock(), alea, niveau.Pause, niveau.Charge),
 		Lacet = conduite.Lacet,
 		Site = 0,
 		Tir = os.clock() + Combat.Protection + 2,
@@ -78,6 +91,7 @@ local function creer(i: number)
 		Choc = 0,
 		Envoi = 0,
 	}
+	evenement:SetAttribute("Niveau", numeroNiveau)
 end
 
 local function cible(p: Pilote): BasePart?
@@ -98,10 +112,11 @@ end
 
 local function penser(p: Pilote, dt: number)
 	local maintenant = os.clock()
+	local n = p.Niveau
 	local but = cible(p)
 	local moi = p.Racine.Position
 	local voulu = Cerveau.decider(p.Cerveau, moi, but and but.Position, maintenant, alea)
-	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, rayon)
+	Conduite.avancer(p.Conduite, p.Racine, voulu * n.Allure, dt, rayon)
 	if not but then
 		return
 	end
@@ -111,8 +126,8 @@ local function penser(p: Pilote, dt: number)
 	local vers = but.Position + Vector3.new(0, 1, 0) - bouche
 	local plat = math.max(Vector3.new(vers.X, 0, vers.Z).Magnitude, 0.1)
 	local reste = (math.atan2(-vers.X, -vers.Z) - p.Lacet + math.pi) % (2 * math.pi) - math.pi
-	p.Lacet += math.clamp(reste, -ROTATION * dt, ROTATION * dt)
-	p.Site += math.clamp(math.atan2(vers.Y, plat) - p.Site, -ROTATION * dt, ROTATION * dt)
+	p.Lacet += math.clamp(reste, -n.Rotation * dt, n.Rotation * dt)
+	p.Site += math.clamp(math.atan2(vers.Y, plat) - p.Site, -n.Rotation * dt, n.Rotation * dt)
 	if maintenant >= p.Envoi then
 		p.Envoi = maintenant + ENVOI
 		p.Modele:SetAttribute("ViseeLacet", p.Lacet % (2 * math.pi))
@@ -123,7 +138,7 @@ local function penser(p: Pilote, dt: number)
 	local choc = CombatService.dernierChoc(p.Modele)
 	if choc ~= p.Choc then
 		p.Choc = choc
-		if maintenant >= p.Garde and alea() < GARDE then
+		if maintenant >= p.Garde and alea() < n.Garde then
 			p.Garde = maintenant + 0.8 + alea() * 0.6
 			p.Coup = math.max(p.Coup, p.Garde)
 		end
@@ -142,19 +157,19 @@ local function penser(p: Pilote, dt: number)
 	if maintenant < p.Tend then
 		p.Coup = math.max(p.Coup, p.Tend + 0.3)
 	elseif distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
-		p.Prise = maintenant + CADENCE_PRISE * (0.8 + 0.5 * alea())
+		p.Prise = maintenant + n.Prise * (0.8 + 0.5 * alea())
 		p.Tend = maintenant + 1.4
 	elseif distance < Combat.PorteeCoup - 1 and maintenant >= p.Coup then
-		p.Coup = maintenant + CADENCE_COUP * (0.7 + 0.6 * alea())
+		p.Coup = maintenant + math.max(n.Coup * (0.7 + 0.6 * alea()), Combat.RechargeCoup)
 		local tirage = alea()
-		local zone = if tirage < 0.35 then "Tete" elseif tirage < 0.6 then "Corps" else "Patte"
+		local zone = if tirage < n.ViseTete then "Tete" elseif tirage < n.ViseTete + 0.25 then "Corps" else "Patte"
 		CombatService.frapper(p.Modele, math.atan2(-vers.X, -vers.Z), Combat.site(zone, distance))
 	end
 	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
-			p.Tir = maintenant + CADENCE * (0.8 + 0.4 * alea())
+			p.Tir = maintenant + math.max(n.Tir * (0.8 + 0.4 * alea()), Combat.Recharge)
 			numero += 1
-			local d = Combat.direction(p.Lacet + (alea() * 2 - 1) * ERREUR, p.Site + (alea() * 2 - 1) * ERREUR * 0.4)
+			local d = Combat.direction(p.Lacet + (alea() * 2 - 1) * n.Erreur, p.Site + (alea() * 2 - 1) * n.Erreur * 0.4)
 			CombatService.tirer(p.Modele, bouche + d * Combat.LongueurBouche, d, numero)
 		else
 			p.Tir = maintenant + 0.3
@@ -162,18 +177,37 @@ local function penser(p: Pilote, dt: number)
 	end
 end
 
-function IAService.demarrer(nombre: number)
+function IAService.demarrer()
 	rayon.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
-	for i = 1, nombre do
-		creer(i)
-	end
+	evenement = Instance.new("RemoteEvent")
+	evenement.Name = "Invoquer"
+	evenement:SetAttribute("Niveau", 0)
+	local derniers: { [Player]: number } = {}
+	evenement.OnServerEvent:Connect(function(joueur: Player, niveau: any)
+		local maintenant = os.clock()
+		if maintenant - (derniers[joueur] or 0) < DELAI then
+			return
+		end
+		derniers[joueur] = maintenant
+		if niveau == 0 then
+			retirer()
+		elseif typeof(niveau) == "number" and Difficultes[niveau] then
+			creer(niveau)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(joueur)
+		derniers[joueur] = nil
+	end)
+	evenement.Parent = ReplicatedStorage
 	RunService.Heartbeat:Connect(function(dt)
-		for i, p in pilotes do
-			if not p.Racine:IsDescendantOf(workspace) then
-				creer(i) -- tombé dans le vide
-			elseif CombatService.vivant(p.Modele) then
-				penser(p, dt)
-			end
+		local p = pilote
+		if not p then
+			return
+		end
+		if not p.Racine:IsDescendantOf(workspace) then
+			retirer() -- tombé dans le vide
+		elseif CombatService.vivant(p.Modele) then
+			penser(p, dt)
 		end
 	end)
 end

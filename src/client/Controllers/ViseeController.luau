@@ -26,6 +26,7 @@ local premiere = false
 local lacet, site = 0, 0
 local canon: CFrame?
 local suivi: Vector3? -- point suivi, lissé
+local libre = false -- un menu est ouvert : la souris n'est plus prise
 local lacetVue, regardeA = 0, 0
 local jaugeTir: Frame
 local oeil: Part
@@ -66,6 +67,14 @@ end
 -- Ce robot est-il celui qu'on pilote à la première personne ?
 function ViseeController.cockpit(r: BasePart): boolean
 	return premiere and r == racine
+end
+
+-- Rend la souris au joueur tant qu'un menu est ouvert.
+function ViseeController.liberer(oui: boolean)
+	libre = oui
+	if oui and not premiere then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
 end
 
 function ViseeController.pilote(r: BasePart): boolean
@@ -206,7 +215,7 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 	local distance = if touche then math.max(touche.Distance, 5) else zoom
 	camera.CFrame = rotation + point - regard * distance
 	camera.Focus = CFrame.new(point)
-	if UserInputService.MouseEnabled and UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then
+	if not libre and UserInputService.MouseEnabled and UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
 	end

@@ -2,7 +2,8 @@
 -- Commandes et affichage du combat. Frapper avec les pinces : clic gauche, gâchette droite ou bouton
 -- (maintenir pour enchaîner), sur la partie regardée. Tirer, plus rare : clic droit, gâchette gauche ou
 -- bouton. Bloquer (maintenir) : F, L1 ou bouton. Pince tendue, pour saisir
--- et arracher une patte (maintenir) : E, X (manette) ou bouton. Le serveur décide de tout le reste.
+-- et arracher une patte (maintenir) : E, X (manette) ou bouton. Se
+-- réparer (maintenir) : G, croix bas ou bouton. Le serveur décide de tout le reste.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -15,6 +16,7 @@ local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
 local AnimationController = require(script.Parent.AnimationController)
 local PilotageController = require(script.Parent.PilotageController)
+local MenuController = require(script.Parent.MenuController)
 local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
 local VisionController = require(script.Parent.VisionController)
@@ -49,6 +51,9 @@ local boutonCoup: TextButton
 local boutonArrache: TextButton
 local boutonBloque: TextButton
 local gardes: { [any]: boolean } = {} -- ce qui maintient la garde
+local soins: { [any]: boolean } = {} -- ce qui maintient la réparation
+local soinEnvoye: Model?
+local boutonRepare: TextButton
 local gardeEnvoyee: Model? -- robot pour lequel le serveur nous sait en garde
 
 local function arrondir(objet: GuiObject, rayon: UDim)
@@ -69,7 +74,7 @@ local texteVise: TextLabel
 local function tirer()
 	local modele, canon = ViseeController.tir()
 	local maintenant = os.clock()
-	if not (modele and canon) or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) then
+	if not (modele and canon) or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) or next(soins) or MenuController.ouvert() then
 		return
 	end
 	prochainTir = maintenant + Combat.Recharge
@@ -106,7 +111,7 @@ local function frapper()
 	local modele = ViseeController.tir()
 	local camera = workspace.CurrentCamera
 	local maintenant = os.clock()
-	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
+	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) or next(soins) then
 		return
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
@@ -162,6 +167,7 @@ end
 local function garder(modele: Model?)
 	gardeEnvoyee = maintenir("Bloquer", if next(gardes) then modele else nil, gardeEnvoyee)
 	tensionEnvoyee = maintenir("Arracher", if next(tensions) then modele else nil, tensionEnvoyee)
+	soinEnvoye = maintenir("Reparer", if next(soins) then modele else nil, soinEnvoye)
 	if not next(tensions) then
 		pleine = false
 	end
@@ -193,6 +199,10 @@ local function rafraichir(dt: number)
 	boutonCoup.Visible = modele ~= nil and tactile
 	boutonArrache.Visible = modele ~= nil and tactile
 	boutonBloque.Visible = modele ~= nil and tactile
+	boutonRepare.Visible = modele ~= nil and tactile
+	if MenuController.ouvert() then
+		table.clear(appuis)
+	end
 	if not modele then
 		AnimationController.designer(nil, nil)
 		table.clear(tensions)
@@ -200,6 +210,7 @@ local function rafraichir(dt: number)
 		priseDebut = nil
 		table.clear(appuis)
 		table.clear(gardes)
+		table.clear(soins)
 		garder(nil)
 		VisionController.avancer(nil, dt)
 		EtatRobot.montrer(schemaMoi, nil, "")
@@ -216,6 +227,15 @@ local function rafraichir(dt: number)
 
 	VisionController.avancer((EtatRobot.vies(modele)), dt)
 	EtatRobot.montrer(schemaMoi, modele, "Ton robot")
+	local vieTete, vieCorps, viesPattes = EtatRobot.vies(modele)
+	local abime = vieTete < 1 or vieCorps < 1
+	local total = (vieTete + vieCorps) * 100
+	for _, vie in viesPattes do
+		abime = abime or vie < 100
+		total += vie
+	end
+	local touteVie = math.floor(total / (200 + 100 * #Arachnide.Pattes) * 100)
+	boutonRepare.BackgroundTransparency = if abime then 0.1 else 0.65
 	local adversaire = if tactile then nil else plusProche(modele, PORTEE_ETAT)
 	EtatRobot.montrer(schemaEnnemi, adversaire, if adversaire then tostring(adversaire:GetAttribute("Titre") or "Adversaire") else "")
 	placer(tactile)
@@ -241,6 +261,12 @@ local function rafraichir(dt: number)
 		texteAide.Text = "Il te tient : éloigne-toi !"
 	elseif modele:GetAttribute("Chute") then
 		texteAide.Text = "Équilibre perdu !"
+	elseif modele:GetAttribute("Repare") then
+		texteAide.Text = `Réparation : {touteVie} %`
+	elseif next(soins) then
+		texteAide.Text = if abime then "Pas maintenant : tu viens d'être touché" else "Ton robot est comme neuf"
+	elseif etat.Restantes == 0 and abime and not adversaire then
+		texteAide.Text = if tactile then "Répare-toi pour refaire tes pattes" elseif manette then "Maintiens croix bas : refaire tes pattes" else "Maintiens G : refaire tes pattes"
 	elseif etat.Restantes == 0 then
 		texteAide.Text = "Plus de pattes : il te reste le canon"
 	elseif tend then
@@ -251,6 +277,8 @@ local function rafraichir(dt: number)
 		texteAide.Text = "En garde"
 	elseif pret and patteVisee then
 		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "Maintiens X : saisir la patte" else "Maintiens E : saisir la patte"
+	elseif abime and not adversaire then
+		texteAide.Text = if tactile then "Tu peux te réparer" elseif manette then "Maintiens croix bas : te réparer" else "Maintiens G : te réparer"
 	elseif not etat.Debout then
 		texteAide.Text = "Trop de pattes perdues : tu rampes"
 	else
@@ -334,13 +362,13 @@ local function interface()
 	texteAide.Parent = panneau
 	texteVise = texte(14)
 	texteVise.AnchorPoint = Vector2.new(0.5, 0)
-	texteVise.Position = UDim2.fromScale(0.5, 0.2)
+	texteVise.Position = UDim2.new(0.5, 0, 0.2, 24)
 	texteVise.Size = UDim2.fromOffset(200, 20)
 	texteVise.Visible = false
 	texteVise.Parent = gui
 	message = texte(24)
 	message.AnchorPoint = Vector2.new(0.5, 0)
-	message.Position = UDim2.new(0.5, 0, 0.2, 0)
+	message.Position = UDim2.new(0.5, 0, 0.2, 24)
 	message.Size = UDim2.new(0.9, 0, 0, 34)
 	message.Visible = false
 	message.Parent = gui
@@ -373,6 +401,14 @@ local function interface()
 			gardes[entree] = true
 		end
 	end)
+	boutonRepare = bouton("Reparer", "RÉPARER", 62, -160, -262)
+	boutonRepare.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
+	boutonRepare.TextSize = 11
+	boutonRepare.InputBegan:Connect(function(entree)
+		if entree.UserInputType == Enum.UserInputType.Touch then
+			soins[entree] = true
+		end
+	end)
 	boutonTir.Activated:Connect(tirer)
 	boutonCoup.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
@@ -383,6 +419,7 @@ local function interface()
 		appuis[entree] = nil
 		gardes[entree] = nil
 		tensions[entree] = nil
+		soins[entree] = nil
 	end)
 	boutonArrache.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
@@ -543,7 +580,7 @@ function CombatController.demarrer()
 	interface()
 	local function feu(nom: string)
 		return function(_: string, etat: Enum.UserInputState)
-			if not ViseeController.tir() then
+			if not ViseeController.tir() or MenuController.ouvert() then
 				appuis[nom] = nil
 				return Enum.ContextActionResult.Pass
 			end
@@ -568,6 +605,11 @@ function CombatController.demarrer()
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.F, Enum.KeyCode.ButtonL1)
 
+	ContextActionService:BindAction("Reparer", function(_, etat)
+		soins.touche = if etat == Enum.UserInputState.Begin and ViseeController.tir() then true else nil
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.G, Enum.KeyCode.DPadDown)
+
 	task.spawn(ecouter)
 	task.spawn(function()
 		local robots = workspace:WaitForChild("Robots")
@@ -577,7 +619,7 @@ function CombatController.demarrer()
 				if modele:GetAttribute("Pilote") == joueur.UserId then
 					dire("Robot détruit ! Un nouveau arrive...", Combat.Retour)
 				else
-					dire(`{modele:GetAttribute("Titre")} est détruit !`, 2.5)
+					dire(if modele:GetAttribute("Pilote") == 0 then "Gagné ! Tu peux invoquer un autre robot" else `{modele:GetAttribute("Titre")} est détruit !`, 3)
 				end
 			end)
 		end

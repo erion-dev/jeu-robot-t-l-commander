@@ -84,6 +84,16 @@ function EffetsController.etincelles(parent: Instance): ParticleEmitter
 	return e
 end
 
+-- Étincelles vertes d'un robot qui se répare.
+function EffetsController.soin(parent: Instance): ParticleEmitter
+	local vert = Color3.fromRGB(90, 255, 150)
+	local e = particules("sparkles_main", ColorSequence.new(Color3.new(1, 1, 1), vert), { 0.5, 0.1 }, NumberRange.new(0.6, 1.1), NumberRange.new(3, 7), 1)
+	e.Acceleration = Vector3.new(0, 6, 0)
+	e.Rate = 26
+	e.Parent = parent
+	return e
+end
+
 function EffetsController.fumee(parent: Instance, taille: number): ParticleEmitter
 	local e = particules("smoke_main", ColorSequence.new(Color3.fromRGB(70, 70, 74), Color3.fromRGB(30, 30, 32)), { taille * 0.4, taille }, NumberRange.new(0.8, 1.6), NumberRange.new(1, 4), 0)
 	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(1, 1) })
@@ -153,6 +163,15 @@ local function anneau(position: Vector3, normale: Vector3, taille: number, duree
 	local info = TweenInfo.new(duree, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 	TweenService:Create(rond, info, { Size = UDim2.fromScale(0.88, 0.88) }):Play()
 	TweenService:Create(trait, info, { Thickness = 1, Transparency = 1 }):Play()
+end
+
+-- Une patte vient d'être refaite.
+function EffetsController.reparee(position: Vector3)
+	local p = support(position, 1.5)
+	eclair(p, 14, 0.15, Color3.fromRGB(90, 255, 150))
+	local e = EffetsController.soin(p)
+	e.Rate = 0
+	e:Emit(30)
 end
 
 local function etincellesLaser(parent: BasePart, nombre: number)
