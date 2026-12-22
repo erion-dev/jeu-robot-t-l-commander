@@ -226,7 +226,7 @@ do
 		for n = 0, 8 do
 			local replie, leve = (n % 3) / 2, math.floor(n / 3) / 2
 			-- Mêmes valeurs que `gestes` dans AnimationController.
-			local devant, ecart, haut = 5.4 - 1.4 * replie, 1.6 + 0.6 * replie, 4.4 + 0.8 * replie
+			local devant, ecart, haut = 6 - 2 * replie, 2.4 - 0.2 * replie, 3 + 2.2 * replie
 			devant, ecart, haut = devant + (3.4 - devant) * leve, ecart + (2.2 - ecart) * leve, haut + (6 - haut) * leve
 			local c = Vector3.new(0, 4.2 + haut, 0) + av * devant
 			local s = marche(CFrame.new(0, 4.2, 0), 20, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Bras = { [a] = { Cible = c + dr * ecart, Part = 1 }, [b] = { Cible = c - dr * ecart, Part = 1 } } })
@@ -248,8 +248,9 @@ end
 -- Garde : de face oui, dans le dos non.
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)))
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))
--- Garde haute : ce qui tombe du ciel seulement ; garde de face : pas un écrasement.
-assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, -1, 0), true) and not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1), true))
+-- Garde haute : ce qui tombe du ciel en plus du devant ; garde de face : pas un écrasement.
+assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, -1, 0), true) and Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1), true))
+assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0.95, -0.1, 0.3)) and not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0.9, 0, -0.4), true), "garde de côté")
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, -1, 0)) and Combat.gardeHaute(0.8) and not Combat.gardeHaute(0.1))
 -- Le départ du tir affiché à la première personne est accepté par le serveur.
 do

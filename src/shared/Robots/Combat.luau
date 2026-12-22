@@ -22,7 +22,7 @@ local Combat = {
 	-- Garde : les pinces levées devant, ou au-dessus en regardant vers le haut, arrêtent presque tout, sauf une prise.
 	SiteHaut = 0.4, -- regard (radians) à partir duquel la garde passe au-dessus
 	Parade = 0.2, -- part des dégâts qui passe
-	ChocParade = 14, -- équilibre perdu à chaque coup bloqué
+	ChocParade = 9, -- équilibre perdu à chaque coup bloqué
 	AllureGarde = 0.5,
 	Recharge = 6, -- secondes entre deux salves : l'arme principale, ce sont les pinces
 	Vitesse = 450, -- studs par seconde
@@ -166,13 +166,11 @@ function Combat.gardeHaute(site: number): boolean
 	return site > Combat.SiteHaut
 end
 
--- La garde tient-elle ? `regard` : direction à plat ; `attaque` : sens du coup, longueur 1. Levée (`haute`), elle
--- arrête ce qui tombe du ciel mais découvre le devant ; sinon elle arrête ce qui vient de face.
+-- La garde tient-elle ? `regard` : direction à plat ; `attaque` : sens du coup, longueur 1. Elle arrête
+-- tout ce qui vient de la moitié avant ; levée (`haute`), elle arrête en plus ce qui tombe du ciel.
 function Combat.pare(regard: Vector3, attaque: Vector3, haute: boolean?): boolean
-	if haute then
-		return attaque.Y < -0.5
-	end
-	return regard:Dot(attaque) < -0.2
+	local plat = Vector3.new(attaque.X, 0, attaque.Z)
+	return (plat.Magnitude > 0.35 and regard:Dot(plat) < 0) or (haute == true and attaque.Y < -0.4)
 end
 
 -- Répare `points` de vie, dans l'ordre : de quoi tenir debout, tête, corps, pattes abîmées, pattes perdues.

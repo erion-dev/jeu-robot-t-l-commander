@@ -360,7 +360,7 @@ local function rafraichir(dt: number)
 			else "Pince ouverte : touche une patte"
 	elseif modele:GetAttribute("Bloque") then
 		local _, site = ViseeController.regard(modele.PrimaryPart :: BasePart)
-		texteAide.Text = if Combat.gardeHaute(site or 0) then "Garde haute : protégé du dessus" else "En garde · regarde en haut pour te protéger du dessus"
+		texteAide.Text = if Combat.gardeHaute(site or 0) then "En garde, devant et au-dessus" else "En garde · regarde en haut pour te protéger du dessus"
 	elseif saut > 1.5 and not aEcrase then
 		texteAide.Text = if ecrasePret then "Assez haut : retombe sur lui !" else "Vole plus haut pour écraser"
 	elseif pret and patteVisee then
@@ -655,8 +655,10 @@ local function ecouter()
 		end
 		local bas = Vector3.new(0, -Arachnide.Racine.Hauteur, 0)
 		if bloque then
-			EffetsController.parade(cible.PrimaryPart.Position + Vector3.new(0, 8, 0), Vector3.new(0, 1, 0))
-		else
+			local recu = if direct then Vector3.new(0, 1, 0) else -poussee.Unit
+			EffetsController.parade(cible.PrimaryPart.Position + Vector3.new(0, 1, 0) + recu * 6, recu)
+		end
+		if not (bloque and direct) then
 			EffetsController.onde((if direct then cible.PrimaryPart else modele.PrimaryPart).Position + bas)
 		end
 		if (direct or arrachee) and not bloque then

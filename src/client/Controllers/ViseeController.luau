@@ -173,7 +173,10 @@ function ViseeController.viser(r: BasePart): (number?, number?)
 		local touche = workspace:Raycast(depart, regard * PORTEE, rayon)
 		local distance = math.max(if touche then touche.Distance else PORTEE, recul + DISTANCE_MIN)
 		local point = depart + regard * distance - canon.Position
-		lacet = math.atan2(-point.X, -point.Z)
+		-- Presque droit dessous ou dessus : le côté n'a plus de sens, on garde celui de la caméra.
+		if Vector3.new(point.X, 0, point.Z).Magnitude > 2 then
+			lacet = math.atan2(-point.X, -point.Z)
+		end
 		site = math.atan2(point.Y, math.max(Vector3.new(point.X, 0, point.Z).Magnitude, 0.1))
 	end
 	envoyer()

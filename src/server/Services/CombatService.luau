@@ -394,7 +394,9 @@ function frapper(r: Robot, lacet: number, site: number)
 		else
 			place += Vector3.new(0, 2.5, 0)
 		end
-		bloque = pare(cible, vers)
+		-- D'où vient le robot, pas où il regarde : un coup de travers reste un coup de face.
+		local ligne = (cible.Racine.Position - r.Racine.Position) * Vector3.new(1, 0, 1)
+		bloque = pare(cible, if ligne.Magnitude > 0.5 then ligne.Unit else vers)
 		cible.Pousse = maintenant
 		if bloque then
 			poussee *= 0.4
@@ -491,7 +493,7 @@ local function ecraser(r: Robot, cible: Robot, direct: boolean, force: number)
 	vers = if vers.Magnitude > 0.5 then vers.Unit else r.Racine.CFrame.LookVector * Vector3.new(1, 0, 1)
 	local poussee = vers * (if direct then 6 else Combat.Onde.Poussee * force)
 	local arrachee = false
-	local bloque = direct and pare(cible, Vector3.new(0, -1, 0))
+	local bloque = pare(cible, if direct then Vector3.new(0, -1, 0) else vers)
 	cible.Pousse = os.clock()
 	if bloque then
 		poussee *= 0.4
@@ -505,7 +507,9 @@ local function ecraser(r: Robot, cible: Robot, direct: boolean, force: number)
 		blesser(cible, r, "Corps", Combat.Direct.Corps * force * r.Force)
 		blesser(cible, r, "Tete", Combat.Direct.Tete * force * r.Force)
 	else
-		desequilibrer(cible, Combat.Onde.Choc * force)
+		if not bloque then
+			desequilibrer(cible, Combat.Onde.Choc * force)
+		end
 		blesser(cible, r, "Corps", Combat.Onde.Corps * force * r.Force)
 		local patte = Equilibre.plusProche(cible.Racine.CFrame, cible.Etat.Absentes, r.Racine.Position)
 		if patte then

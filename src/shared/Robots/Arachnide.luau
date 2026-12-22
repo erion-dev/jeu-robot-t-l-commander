@@ -59,7 +59,8 @@ return {
 	Levee = { Min = 0.55, Max = 1.05 },
 	Racine = { Taille = Vector3.new(6, 3, 6), Hauteur = 4.2 }, -- boîte de collision, centre au-dessus du sol
 	-- Bas et Haut : débattement du canon par rapport à la tourelle, qui penche de 13 degrés vers l'avant.
-	Visee = { Vitesse = 4, Bas = -0.3, Haut = 0.95, OeilHauteur = 1.1, OeilAvance = 0.3 },
+	-- Bras : studs de sortie par radian visé vers le bas (mesuré pour contourner la tête).
+	Visee = { Vitesse = 4, Bas = -1.55, Haut = 1.55, Bras = 2.3, OeilHauteur = 1.1, OeilAvance = 0.3 },
 	LongueurCanon = 3.2,
 	Couleurs = {
 		Coque = Color3.fromRGB(222, 224, 228),

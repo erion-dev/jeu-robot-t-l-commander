@@ -894,6 +894,40 @@ local function eteindre(l: Laser, position: Vector3?)
 	Debris:AddItem(l.Depart, 0.2)
 end
 
+-- Lumière qui grossit à la bouche du canon : un éclat plat, sans boule solide.
+export type Lueur = { Gui: BillboardGui, Images: { ImageLabel } }
+function EffetsController.lueur(parent: BasePart): Lueur
+	local gui = Instance.new("BillboardGui")
+	gui.LightInfluence = 0
+	gui.Brightness = 3
+	gui.Enabled = false
+	gui.Adornee = parent
+	local images = {}
+	for n, x in { { "Halo", LASER }, { "Eclat", COEUR } } do
+		local i = Instance.new("ImageLabel")
+		i.BackgroundTransparency = 1
+		i.AnchorPoint = Vector2.new(0.5, 0.5)
+		i.Position = UDim2.fromScale(0.5, 0.5)
+		i.Size = UDim2.fromScale(1, 1)
+		i.ZIndex = n
+		i.Image = `rbxassetid://{(Textures :: any)[x[1] :: string]}`
+		i.ImageColor3 = x[2] :: Color3
+		i.Parent = gui
+		table.insert(images, i)
+	end
+	gui.Parent = parent
+	return { Gui = gui, Images = images }
+end
+
+-- `force` : 0 éteinte, 1 prête à tirer.
+function EffetsController.luire(l: Lueur, force: number)
+	l.Gui.Enabled = force > 0.02
+	if force > 0.02 then
+		l.Gui.Size = UDim2.fromScale(2.2 * force, 2.2 * force)
+		l.Images[2].Rotation = (os.clock() * 200) % 360
+	end
+end
+
 -- Énergie aspirée vers la bouche pendant la chauffe. `foyer` : boule invisible autour de la bouche.
 function EffetsController.aspirer(foyer: BasePart): ParticleEmitter
 	local e = emetteur(foyer, { Texture = "Trait", Couleur = ColorSequence.new(LASER, BLANC), Taille = { 0.4, 1.1, 0.2 }, Transparence = { 1, 0, 0 }, Vie = { 0.2, 0.28 }, Vitesse = { 8, 9 }, Sens = Enum.ParticleOrientation.VelocityParallel, Debit = 90 })

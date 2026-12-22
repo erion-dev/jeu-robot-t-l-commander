@@ -68,14 +68,20 @@ import bmesh
 for noms, seg, axe, places, taille in (
     [(n, "Corps", a, [(x, 4.6 + y, 0) for x in (-3.05, 3.05)], (d / 2, h)) for n, a, y, h, d in
         (("Noyau", 0, .6, 0, .95), ("Coque", 1, 0, 1.2, 1), ("Accent", 1, .3, .16, 1.06), ("Noyau", 1, -.7, .25, .7), ("Noyau", 1, -.92, .25, .95), ("Voyant", 1, -1.03, .06, .7))]
-    + [("Voyant", "Canon", 0, [(0, .17, -1.1 - n * .3) for n in range(1, 6)], (.045, 0))]):
-    if "Voyant" not in M: M["Voyant"] = mat("v", (.02, .5, 1), .5, 0, 4)
+    + [("Voyant", "Canon", 2, [(0, 0, -.957 - n * .119) for n in range(1, 6)], (.131, .066))]
+    + [("Coque", "Bras", 3, [(x * .27, 0, 0) for x in (-1, 1)], (.14, .14))]):
+    if "Voyant" not in M: M["Voyant"] = mat("v", (1, .19, .01), .5, 0, 3)
     for p in places:
         me = bpy.data.meshes.new(noms); bm = bmesh.new()
         if axe: bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=taille[0], radius2=taille[0], depth=taille[1])
         else: bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=taille[0])
         bm.to_mesh(me); bm.free(); me.materials.append(M[noms])
-        objs.append((lien(noms, me), seg, None, Matrix.Translation((p[0], -p[2], p[1]))))
+        objs.append((lien(noms, me), seg, None, Matrix.Translation((p[0], -p[2], p[1])) @ (Matrix() if axe < 2 else Matrix.Rotation(math.pi / 2, 4, "X" if axe == 2 else "Y"))))
+rails = []
+for x, l, h, n in ((.24, .1, .16, "Noyau"), (.3, .03, .05, "Accent")):
+    for c in (-1, 1):
+        me = bpy.data.meshes.new("rail"); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bm.to_mesh(me); bm.free(); me.materials.append(M[n])
+        rails.append((lien("rail", me), c * x, l, h))
 def cf(v): return B @ Matrix(((v[3], v[4], v[5], v[0]), (v[6], v[7], v[8], v[1]), (v[9], v[10], v[11], v[2]), (0, 0, 0, 1))) @ B.inverted()
 
 # sol : même relief que le test
@@ -100,12 +106,16 @@ for i in nums[k::n]:
     im = images[i]
     for o, seg, q, loc in objs:
         if a.vue == "cockpit" and q is None and seg != "Canon": o.hide_render = True; continue
+        if seg not in im and q is None: o.hide_render = True; continue
         if q is not None and im["Pattes"][q].get("Absente"): o.hide_render = True; continue
         o.hide_render = False
         rep = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]])
         m = q is not None and seg[:-1] == "Pince" and im["Pattes"][q].get("Machoires")
         if m: rep = rep @ cf(m[1 if "Ext" in o.name else 0])
         o.matrix_world = rep @ loc
+    for o, x, l, h in rails:
+        long = .3 + im.get("Sortie", 0); o.hide_render = a.vue == "cockpit" or "Bras" not in im
+        if "Bras" in im: o.matrix_world = cf(im["Bras"]) @ Matrix.Translation((x, .15 - long / 2, 0)) @ Matrix.Diagonal((l, long, h, 1))
     r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + 1.6)); v = Vector(VUES.get(a.vue, (1, 0, 0))).normalized()
     cam.location = cible + v * 80; cam.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
     if a.vue == "cockpit":  # œil du pilote, champ de vision de Roblox (70 degrés en hauteur)

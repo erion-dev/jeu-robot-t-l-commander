@@ -1,10 +1,11 @@
 --!strict
 -- Oriente la tourelle et le canon vers une direction du monde, sans dépendre de la tête : la tourelle
--- tourne sur son socle, le canon se lève sur ses tourillons. Calcul pur, testé hors de Roblox.
+-- tourne sur son socle, le canon se lève sur ses tourillons. Pour viser vers le bas, un bras le pousse au-delà du
+-- bord de la tête : il peut tirer droit sous le robot sans la traverser. Calcul pur, testé hors de Roblox.
 
 export type Mesures = { PivotTourelle: Vector3, InclinaisonTourelle: number, Tourillon: Vector3 }
-export type Reglages = { Vitesse: number, Bas: number, Haut: number, OeilHauteur: number, OeilAvance: number }
-export type Resultat = { Tourelle: CFrame, Canon: CFrame, Oeil: Vector3 }
+export type Reglages = { Vitesse: number, Bas: number, Haut: number, Bras: number, OeilHauteur: number, OeilAvance: number }
+export type Resultat = { Tourelle: CFrame, Canon: CFrame, Oeil: Vector3, Bras: CFrame, Sortie: number }
 
 local Visee = {}
 Visee.__index = Visee
@@ -33,9 +34,13 @@ function Visee.avancer(self: any, tete: CFrame, lacetVoulu: number, siteVoulu: n
 	local vise = socle:VectorToObjectSpace(direction(self.lacet, self.site))
 	local tourelle = socle * CFrame.Angles(0, math.atan2(-vise.X, -vise.Z), 0)
 	local levee = math.clamp(math.asin(math.clamp(vise.Y, -1, 1)), r.Bas, r.Haut)
+	local sortie = math.max(0, -levee - 0.3) * r.Bras
+	local pivot = tourelle * CFrame.new(m.Tourillon) * CFrame.new(0, math.min(0.25, sortie * 0.7), -sortie)
 	return {
 		Tourelle = tourelle,
-		Canon = tourelle * CFrame.new(m.Tourillon) * CFrame.Angles(levee, 0, 0),
+		Canon = pivot * CFrame.Angles(levee, 0, 0),
+		Bras = pivot, -- bout du bras ; `Sortie` : sa longueur hors de la tourelle
+		Sortie = sortie,
 		-- L'œil suit le regard et non la tourelle : on voit le canon rattraper la visée.
 		Oeil = socle.Position + Vector3.new(0, r.OeilHauteur, 0) + direction(lacetVoulu, 0) * r.OeilAvance,
 	}

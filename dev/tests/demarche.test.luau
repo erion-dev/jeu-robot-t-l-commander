@@ -32,6 +32,19 @@ for _, patte in Arachnide.Pattes do
 	assert((cheville - (pied + Vector3.new(0, Fiche.HauteurPince, 0))).Magnitude < 1e-3, `{patte.Nom} : pied raté`)
 end
 
+-- Canon : il atteint toutes les directions, du ciel jusque sous le robot.
+do
+	local v = Visee.new({ PivotTourelle = Arachnide.ReduireTete(Fiche.PivotTourelle), InclinaisonTourelle = Fiche.InclinaisonTourelle, Tourillon = Fiche.Tourillon }, Arachnide.Visee, 0)
+	for lacet = 0, 6 do
+		for _, site in { -1.5, -1, -0.5, 0, 0.7, 1.4 } do
+			local r
+			for _ = 1, 120 do r = v:avancer(CFrame.new(), lacet, site, 1 / 60) end
+			local vise = Vector3.new(-math.sin(lacet) * math.cos(site), math.sin(site), -math.cos(lacet) * math.cos(site))
+			assert(r.Canon.LookVector:Dot(vise) > 0.998, `canon bloqué : lacet {lacet}, site {site}`)
+		end
+	end
+end
+
 -- 2. Parcours : arrêt, ligne droite avec rampe, virage serré, marche en crabe, demi-tour sur place, arrêt.
 local H = Arachnide.Racine.Hauteur
 local position, lacet, vitesse = Vector3.new(0, H, 0), 0, Vector3.zero

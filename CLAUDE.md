@@ -36,7 +36,7 @@
 - `CombatService` est le seul à changer la vie, les pattes et l'équilibre ; l'état passe par les attributs du
   robot (Tete, Corps, Pattes, PattesPourcent, Equilibre, Chute, Bloque, Protege, Detruit). Les écrans ne font que demander et montrer.
 - Seule la tête cassée détruit le robot. Moins de pattes = plus lent ; il rampe tant qu'il lui en reste une.
-- Coup : la partie touchée dépend de la hauteur regardée (`Combat.zone`). Garde (F, L1) : `Combat.pare`, de face, ou du dessus seulement quand on regarde vers le haut (`Combat.gardeHaute`).
+- Coup : la partie touchée dépend de la hauteur regardée (`Combat.zone`). Garde (F, L1) : `Combat.pare`, toute la moitié avant, et aussi le dessus quand on regarde vers le haut (`Combat.gardeHaute`).
 - Écran : `EtatRobot` (pourcentages), `VisionController` (vue troublée), `EffetsController` (laser).
 - Pinces : `Combat.bras` choisit la patte qui agit ; `Demarche` reçoit les gestes (`Bras`) ; un coup est jugé tout
   de suite. Arracher (maintenir E, X) : l'attribut `Tend` garde la pince ouverte devant ; `Equilibre.saisissable` dit la
@@ -49,7 +49,7 @@
   la vitesse ; une barrière invisible au-dessus des murs garde les robots dans l'arène sans arrêter les tirs.
 - Écraser : `CombatService.retomber` mesure lui-même la hauteur du saut (`ChuteMin` : il faut voler, un seul écrasement par saut) ; dégâts `Combat.Direct` (dessus) et `Combat.Onde` (autour).
 - Laser : `Combat.salve` (chauffe, puis rafale ou rayon continu ; C, croix droite pour choisir). L'attribut `Canon` allume les
-  voyants du canon chez tout le monde.
+  résistances du canon chez tout le monde (orange : prêt). Le canon vise partout : un bras le pousse hors de la tête (`Visee`).
 - Clic gauche (R2, COUP) : bref = coup ; maintenu = la pince reste ouverte devant pour saisir (`CombatController.attaquer`). E et X aussi.
 - Pattes qui ne se croisent pas : garde côte à côte (`gestes`), pieds de chaque robot de son côté (`Voisins` dans
   `Demarche`), robots écartés de 9,5 studs (`Conduite.ecarter`). Mesuré dans `combat.test.luau`.

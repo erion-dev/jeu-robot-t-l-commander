@@ -67,6 +67,9 @@ type Visuel = {
 	Elan: boolean,
 	Prochain: { Fantome: number, Balai: number, Arc: number }, -- instants des effets répétés
 	Sillages: { [number]: BasePart }, -- rubans des pinces qui frappent
+	Rails: { Piece }, -- bras du canon, allongé quand il vise vers le bas
+	Sortie: number,
+	Lueur: EffetsController.Lueur,
 	Boule: BasePart, -- lumière qui grossit à la bouche pendant la chauffe
 	Lampe: PointLight,
 	CanonEtat: string?,
@@ -142,8 +145,8 @@ end
 local CYAN = Color3.fromRGB(40, 190, 255)
 local BLANC = Color3.fromRGB(225, 250, 255)
 local AMBRE = Color3.fromRGB(255, 140, 30)
-local ETEINT = Color3.fromRGB(70, 18, 14)
 local ORANGE_VIF = Color3.fromRGB(255, 120, 40)
+local BRAISE = Color3.fromRGB(150, 52, 8)
 local VOYANTS = 5
 
 -- Où est la sortie de chaque turbo, sous le tuyau, dans le repère du corps.
@@ -230,8 +233,19 @@ local function monter(modele: Model)
 	end
 	local voyants = {}
 	for n = 1, VOYANTS do
-		local part = forme(dossier, Enum.PartType.Ball, Vector3.one * 0.09, CYAN, Enum.Material.Neon)
-		voyants[n] = poser(part, "Canon", CFrame.new(0, 0.17, -1.1 - n * 0.3))
+		-- Résistances entre les ailettes de refroidissement du tube (tools/modeles/canon.py).
+		local part = forme(dossier, Enum.PartType.Cylinder, Vector3.new(0.066, 0.262, 0.262), couleurs.Accent, Enum.Material.Neon)
+		voyants[n] = poser(part, "Canon", CFrame.new(0, 0, -0.957 - n * 0.119) * CFrame.Angles(0, math.pi / 2, 0))
+	end
+	-- Bras télescopique : deux rails et un axe qui portent le canon quand il vise vers le bas.
+	local rails: { Piece } = {}
+	for _, cote in { -1, 1 } do
+		for _, x in { { 0.1, 0.16, couleurs.Noyau }, { 0.03, 0.05, couleurs.Accent } } do
+			local part = forme(dossier, Enum.PartType.Block, Vector3.new(x[1] :: number, x[2] :: number, 0.3), x[3] :: Color3, Enum.Material.Metal)
+			poser(part, "Bras", CFrame.new(cote * (if x[1] == 0.1 then 0.24 else 0.3), 0, 0))
+			table.insert(rails, pieces[#pieces])
+		end
+		poser(forme(dossier, Enum.PartType.Cylinder, Vector3.new(0.14, 0.28, 0.28), couleurs.Coque, Enum.Material.Metal), "Bras", CFrame.new(cote * 0.27, 0, 0))
 	end
 	local boule = poser(forme(dossier, Enum.PartType.Ball, Vector3.one * 0.1, BLANC, Enum.Material.Neon), "Canon", CFrame.new(0, 0, -genre.Reglages.LongueurCanon - 0.1))
 	boule.Transparency = 1
@@ -289,6 +303,9 @@ local function monter(modele: Model)
 		Sommet = 0,
 		SonTurbo = EffetsController.boucle("Turbo", buses[1]),
 		Voyants = voyants,
+		Rails = rails,
+		Sortie = 0,
+		Lueur = EffetsController.lueur(boule),
 		Foyer = foyer,
 		Aspire = EffetsController.aspirer(foyer),
 		Ecran = EffetsController.ecran(dossier),
@@ -436,7 +453,7 @@ function AnimationController.bouche(modele: Model): CFrame?
 	return if v then v.Bouche else nil
 end
 
--- Lumières du canon : bleu prêt, blanc qui monte pendant la chauffe, orange qui se remplit en recharge.
+-- Résistances du canon : orange vif prêt, blanches pendant la chauffe, éteintes puis rallumées une à une en recharge.
 local function eclairer(v: Visuel)
 	local etat = (v.Modele:GetAttribute("Canon") or "Pret") :: string
 	local maintenant = os.clock()
@@ -455,15 +472,16 @@ local function eclairer(v: Visuel)
 	local vu = etat .. allumes
 	if vu ~= v.CanonVu then
 		v.CanonVu = vu
-		local couleur = if etat == "Vide" then AMBRE elseif etat == "Pret" then CYAN else BLANC
+		local couleur = if etat == "Vide" then BRAISE elseif etat == "Pret" then v.Marche.robot.Couleurs.Accent else BLANC
 		for n, voyant in v.Voyants do
-			voyant.Color = if n <= allumes then couleur else ETEINT
+			local allume = n <= allumes
+			voyant.Color = if allume then couleur else v.Marche.robot.Couleurs.Noyau
+			voyant.Material = if allume then Enum.Material.Neon else Enum.Material.Metal
 		end
-		v.Lampe.Color = if etat == "Vide" then AMBRE else CYAN
+		v.Lampe.Color = if chauffe > 0 then CYAN else AMBRE
 	end
 	local vibre = 1 + 0.15 * math.sin(maintenant * 60)
-	v.Boule.Transparency = if chauffe > 0 then 0.1 else 1
-	v.Boule.Size = Vector3.one * (0.1 + 0.75 * chauffe * vibre)
+	EffetsController.luire(v.Lueur, chauffe * vibre)
 	v.Lampe.Brightness = if etat == "Vide" then 0.3 else 1 + 5 * chauffe
 	v.Lampe.Range = 7 + 9 * chauffe
 end
@@ -688,7 +706,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		local avant = Combat.direction(lacet, 0)
 		local droite = Vector3.new(-avant.Z, 0, avant.X)
 		-- Face à un robot tout proche, les bras se replient pour ne pas entrer dans les siens.
-		local devant = 5.4
+		local devant = 6
 		for _, place in v.Voisins do
 			local ecart = (place - centre) * Vector3.new(1, 0, 1)
 			if ecart.Magnitude > 1 and ecart.Unit:Dot(avant) > 0.5 then
@@ -696,8 +714,8 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 			end
 		end
 		-- Repliés, ils montent et s'écartent un peu pour garder la même distance entre eux.
-		local replie = (5.4 - devant) / 1.4
-		local ecartement, hauteur = 1.6 + 0.6 * replie, 4.4 + 0.8 * replie
+		local replie = (6 - devant) / 2
+		local ecartement, hauteur = 2.4 - 0.2 * replie, 3 + 2.2 * replie
 		-- En regardant vers le haut, ils passent au-dessus de la tête.
 		devant += (3.4 - devant) * leve
 		ecartement += (2.2 - ecartement) * leve
@@ -717,10 +735,10 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		table.clear(v.BrasGarde)
 	end
 	local regard = Combat.direction((v.Modele:GetAttribute("ViseeLacet") or 0) :: number, 0)
-	local pivote = leve * math.pi / 2
+	local pivote = leve * 1.05 -- levé, il penche en arrière : il couvre le devant et le dessus
 	local face = regard * math.cos(pivote) + HAUT * math.sin(pivote)
 	local dessus = HAUT * math.cos(pivote) - regard * math.sin(pivote)
-	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.7 + HAUT * 2, face, dessus), doux(v.Garde), v.Cockpit)
+	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus), doux(v.Garde), v.Cockpit)
 	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
 	local par = if saisie then visuels[saisie.Par] else nil
@@ -862,6 +880,14 @@ local function afficher(dt: number)
 		ViseeController.suivre(v.Racine, vise.Oeil, vise.Canon, s.Corps, dt)
 		v.Bouche = vise.Canon * CFrame.new(0, 0, -v.Marche.robot.LongueurCanon)
 		vise.Canon *= CFrame.new(0, 0, v.Recul * 0.6)
+		if math.abs(vise.Sortie - v.Sortie) > 0.01 then
+			v.Sortie = vise.Sortie
+			for _, rail in v.Rails do
+				local long = 0.3 + v.Sortie
+				rail.Part.Size = Vector3.new(rail.Part.Size.X, rail.Part.Size.Y, long)
+				rail.Place = CFrame.new(rail.Place.X, 0, long / 2 - 0.15)
+			end
+		end
 		for _, piece in v.Pieces do
 			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]
 			table.insert(parts, piece.Part)
