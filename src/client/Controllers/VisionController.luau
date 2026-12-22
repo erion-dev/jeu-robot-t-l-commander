@@ -15,6 +15,7 @@ local flou: BlurEffect
 local couleurs: ColorCorrectionEffect
 local bords: { Frame } = {}
 local secousse = 0
+local alerte = false -- une grenade va sauter tout près : les bords battent
 local poussee = 0 -- élargit la vue pendant un élan
 local champ: number? -- champ de vision normal, pendant un trouble
 
@@ -26,6 +27,11 @@ end
 -- Fait trembler la caméra un court instant.
 function VisionController.secouer(force: number)
 	secousse = math.clamp(math.max(secousse, force), 0, 1.6)
+end
+
+-- Danger immédiat : les bords de l'image battent en rouge.
+function VisionController.alerter(oui: boolean)
+	alerte = oui
 end
 
 -- Sensation de vitesse d'un élan.
@@ -70,7 +76,7 @@ function VisionController.avancer(tete: number?, dt: number)
 	end
 
 	local rouge = if tete and tete > 0 then math.clamp((FAIBLE - tete) / FAIBLE, 0, 1) * 0.5 else 0
-	rouge = math.max(rouge, force * 0.6)
+	rouge = math.max(rouge, force * 0.6, if alerte and tete then 0.35 + 0.3 * math.sin(os.clock() * 14) else 0)
 	for _, bord in bords do
 		bord.Visible = rouge > 0
 		bord.BackgroundTransparency = 1 - rouge

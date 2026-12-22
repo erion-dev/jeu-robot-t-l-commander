@@ -123,6 +123,25 @@ function Equilibre.etat(pattes: string?): Etat
 	return etat
 end
 
+-- Place vide où une patte remise aide le plus à tenir debout ; nil : il n'en manque aucune.
+function Equilibre.placeVide(absentes: { boolean }): number?
+	local choix: number?, record = nil, -1
+	for i in pieds do
+		if absentes[i] then
+			local texte = ""
+			for j in pieds do
+				texte ..= if absentes[j] and j ~= i then "0" else "9"
+			end
+			local e = Equilibre.etat(texte)
+			local score = e.Stabilite + e.Allure * 0.1 - e.Penche.Magnitude * 0.1
+			if score > record then
+				choix, record = i, score
+			end
+		end
+	end
+	return choix
+end
+
 -- Jauge d'équilibre (0 à 100) : l'effort (0 arrêté, 1 à fond) la vide d'autant plus que le robot est instable.
 function Equilibre.jauge(jauge: number, stabilite: number, effort: number, dt: number): number
 	return math.clamp(jauge + (20 - 55 * (1 - stabilite) * math.min(effort, 1.5)) * dt, 0, 100)

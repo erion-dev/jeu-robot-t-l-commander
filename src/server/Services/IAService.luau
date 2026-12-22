@@ -40,7 +40,8 @@ type Pilote = {
 	Envoi: number,
 	Dash: number,
 	Saut: number,
-	Jet: number, -- lance la patte qu'il porte à partir de ce moment
+	Jet: number, -- lance ce qu'il porte à partir de ce moment
+	Remet: number, -- ou se remet la patte qu'il porte
 	Porte: boolean,
 	Dessus: boolean, -- sa cible vole au-dessus de lui
 	Vise: Vector2, -- écart de visée du rayon continu
@@ -106,6 +107,7 @@ local function creer(numeroNiveau: number)
 		Dash = os.clock() + math.min(niveau.Dash, 1e6),
 		Saut = os.clock() + math.min(niveau.Saut * 0.6, 1e6),
 		Jet = 0,
+		Remet = math.huge,
 		Porte = false,
 		Dessus = false,
 		Vise = Vector2.zero,
@@ -200,8 +202,13 @@ local function penser(p: Pilote, dt: number)
 	local tient, porte = CombatService.occupe(p.Modele)
 	if porte and not p.Porte then
 		p.Jet = maintenant + 3 + 4 * alea()
+		p.Remet = if alea() < 0.3 + n.Garde * 0.7 then maintenant + 0.7 + alea() else math.huge
 	end
 	p.Porte = porte
+	if porte and maintenant >= p.Remet then
+		p.Remet = math.huge
+		CombatService.remettre(p.Modele) -- sans effet s'il a toutes ses pattes ou porte autre chose
+	end
 	if tient then
 		p.Tend = maintenant + 1
 		-- Il arrache parfois d'un coup, en s'élançant en arrière.

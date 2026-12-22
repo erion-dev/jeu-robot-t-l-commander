@@ -4,6 +4,7 @@
 -- AnimationController appelle `viser` avant de placer le robot piloté, puis `suivre` une fois placé.
 
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
@@ -31,6 +32,9 @@ local jaugeTir: Frame
 local viseur: Frame
 local traits: { UIStroke } = {}
 local ronds: { Frame } = {}
+local marque: Frame -- croix qui s'ouvre quand un de nos coups porte
+local barres: { Frame } = {}
+local grandeur: UIScale
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
 local murs = RaycastParams.new() -- la caméra ne se rapproche que pour l'arène, pas pour les robots
@@ -93,16 +97,25 @@ function ViseeController.siteVers(cible: BasePart): number
 	return Combat.siteRegarde(camera.CFrame.Position, camera.CFrame.LookVector, sol, cible.Position, distance)
 end
 
--- Couleur du viseur : orange prêt, gris en recharge, blanc épais quand on touche.
--- `charge` : 0 vide, 1 prêt.
-function ViseeController.etat(charge: number, touche: boolean)
+-- Un de nos coups porte : la croix claque autour du viseur. `fort` : plus grande.
+function ViseeController.marquer(couleur: Color3, fort: boolean)
+	grandeur.Scale = if fort then 1.7 else 1.25
+	TweenService:Create(grandeur, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = if fort then 1.15 else 0.9 }):Play()
+	for _, b in barres do
+		b.BackgroundColor3 = couleur
+		b.BackgroundTransparency = 0
+		TweenService:Create(b, TweenInfo.new(if fort then 0.45 else 0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
+	end
+end
+
+-- Couleur du viseur : orange prêt, gris en recharge. `charge` : 0 vide, 1 prêt.
+function ViseeController.etat(charge: number)
 	local pret = charge >= 1
 	jaugeTir.Size = UDim2.fromScale(math.clamp(charge, 0, 1), 1)
 	;(jaugeTir.Parent :: Frame).Visible = not pret
-	local couleur = if touche then Color3.new(1, 1, 1) elseif pret then Accent else Color3.fromRGB(130, 134, 142)
+	local couleur = if pret then Accent else Color3.fromRGB(130, 134, 142)
 	for _, t in traits do
 		t.Color = couleur
-		t.Thickness = if touche then 4 else 2
 	end
 	for _, r in ronds do
 		r.BackgroundColor3 = couleur
@@ -267,6 +280,26 @@ function ViseeController.demarrer()
 	end
 	rond(26, false)
 	rond(5, true)
+	marque = Instance.new("Frame")
+	marque.AnchorPoint = Vector2.new(0.5, 0.5)
+	marque.Position = UDim2.fromScale(0.5, 0.5)
+	marque.Size = UDim2.fromOffset(52, 52)
+	marque.BackgroundTransparency = 1
+	marque.Rotation = 45
+	marque.Parent = viseur
+	grandeur = Instance.new("UIScale")
+	grandeur.Parent = marque
+	for i = 0, 3 do
+		local couche = i % 2 == 0
+		local b = Instance.new("Frame")
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.Size = if couche then UDim2.fromOffset(14, 4) else UDim2.fromOffset(4, 14)
+		b.Position = if couche then UDim2.fromScale(if i == 0 then 0.13 else 0.87, 0.5) else UDim2.fromScale(0.5, if i == 1 then 0.13 else 0.87)
+		b.BackgroundTransparency = 1
+		b.BorderSizePixel = 0
+		b.Parent = marque
+		table.insert(barres, b)
+	end
 	local fond = Instance.new("Frame")
 	fond.AnchorPoint = Vector2.new(0.5, 0)
 	fond.Position = UDim2.new(0.5, 0, 1, 6)

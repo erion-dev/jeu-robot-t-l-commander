@@ -1,8 +1,9 @@
 --!strict
--- Pattes arrachées, armes et grenades présentes dans l'arène : une petite fiche par objet dans workspace.Membres. Les écrans les
--- dessinent (MembreController) d'après ses attributs :
+-- Pattes arrachées, robots détruits, armes et grenades présents dans l'arène : une petite fiche par objet dans workspace.Membres.
+-- Les écrans les dessinent (MembreController) d'après ses attributs :
 --   Genre (voir Armes), Cote (D, G : pattes), Etat (Main, Vol, Sol), Porteur (nom du robot), Arme (prête à partir), Coups (avant de se briser),
 --   Depart, Vitesse, Debut, Lance (en vol), Place (au sol ou collée), Casse (vient de se briser).
+--   Épave : Pattes (celles qui lui restent), Robot (nom du robot qu'elle était).
 --   Grenade : Lanceur, Etat Colle, Saute (heure du serveur où elle explose) ; collée à un robot, `Place` est dans le repère de la
 --   racine que donne sa valeur `Cible`.
 
@@ -10,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
+local Epave = require(ReplicatedStorage.Shared.Robots.Epave)
 local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
 
 local MembreService = {}
@@ -66,7 +68,12 @@ end
 local function poser(o: Objet, place: Vector3)
 	local cap = math.atan2(-o.Vitesse.X, -o.Vitesse.Z)
 	o.Etat, o.Auteur, o.Position, o.Sol = "Sol", nil, place, os.clock()
-	o.Fiche:SetAttribute("Place", CFrame.new(place + Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, cap, 0) * CFrame.Angles(0, 0, math.pi / 2))
+	local couche, hauteur = CFrame.Angles(0, 0, math.pi / 2), 0.35
+	if o.Genre == "Epave" then
+		couche = Epave.couche(math.random())
+		hauteur = Epave.hauteur(couche, o.Fiche:GetAttribute("Pattes") :: string)
+	end
+	o.Fiche:SetAttribute("Place", CFrame.new(place + Vector3.new(0, hauteur, 0)) * CFrame.Angles(0, cap, 0) * couche)
 	o.Fiche:SetAttribute("Etat", "Sol")
 end
 
@@ -101,11 +108,12 @@ local function suivre(o: Objet)
 	end
 end
 
--- Nouvel objet, qui retombe : une patte arrachée (`cote`) ou une arme.
-function MembreService.creer(genre: string, cote: string?, depart: Vector3, vitesse: Vector3): Objet
-	if genre == "Patte" and MembreService.nombre(true) >= Membre.Maximum then
+-- Nouvel objet, qui retombe : une patte arrachée (`cote`), une arme ou un robot détruit. `details` : autres attributs de sa fiche.
+function MembreService.creer(genre: string, cote: string?, depart: Vector3, vitesse: Vector3, details: { [string]: any }?): Objet
+	local maximum = if genre == "Patte" then Membre.Maximum elseif genre == "Epave" then Membre.Epave.Maximum else math.huge
+	if MembreService.nombre(genre) >= maximum then
 		for _, o in objets do
-			if o.Genre == "Patte" and o.Etat ~= "Main" then
+			if o.Genre == genre and o.Etat ~= "Main" then
 				retirer(o, false)
 				break
 			end
@@ -116,6 +124,9 @@ function MembreService.creer(genre: string, cote: string?, depart: Vector3, vite
 	fiche:SetAttribute("Genre", genre)
 	fiche:SetAttribute("Cote", cote)
 	fiche:SetAttribute("Coups", Armes.Liste[genre].Coups)
+	for nom, valeur in details or {} do
+		fiche:SetAttribute(nom, valeur)
+	end
 	local o: Objet = {
 		Fiche = fiche,
 		Genre = genre,
@@ -138,11 +149,11 @@ function MembreService.creer(genre: string, cote: string?, depart: Vector3, vite
 	return o
 end
 
--- Pattes, ou bien armes, dans l'arène.
-function MembreService.nombre(pattes: boolean): number
+-- Objets de ce genre dans l'arène ; nil : armes tombées du ciel.
+function MembreService.nombre(genre: string?): number
 	local n = 0
 	for _, o in objets do
-		if (o.Genre == "Patte") == pattes and o.Genre ~= "Grenade" then
+		if o.Genre == genre or (genre == nil and table.find(Armes.AuSol, o.Genre)) then
 			n += 1
 		end
 	end
@@ -193,12 +204,29 @@ function MembreService.user(o: Objet, coups: number)
 	end
 end
 
--- Patte au sol que touche la pince tendue de `moi` vers `lacet`.
+-- L'objet sert à autre chose : il disparaît sans se briser.
+function MembreService.prendre(o: Objet)
+	retirer(o, false)
+end
+
+-- Patte au sol la plus proche, de n'importe quel côté.
+function MembreService.autour(moi: Vector3, portee: number): Objet?
+	local choix, record = nil, portee
+	for _, o in objets do
+		local loin = (o.Position - moi).Magnitude
+		if o.Genre == "Patte" and o.Etat == "Sol" and loin < record then
+			choix, record = o, loin
+		end
+	end
+	return choix
+end
+
+-- Objet au sol que touche la pince tendue de `moi` vers `lacet`.
 function MembreService.proche(moi: Vector3, lacet: number): Objet?
 	local choix, record = nil, Combat.RayonRamasser
 	for _, o in objets do
 		if o.Etat == "Sol" and math.abs(o.Position.Y - moi.Y) < 7 then
-			local ecart = Combat.ecartPince(moi, lacet, o.Position)
+			local ecart = Combat.ecartPince(moi, lacet, o.Position) - (if o.Genre == "Epave" then Membre.Epave.Large else 0)
 			if ecart < record then
 				choix, record = o, ecart
 			end
@@ -213,7 +241,7 @@ local function avancer(o: Objet, obstacles: Obstacles, touche: Touche)
 	if delta.Magnitude < 1e-3 then
 		return
 	end
-	local resultat = workspace:Spherecast(o.Position, 0.8, delta, obstacles(o.Auteur))
+	local resultat = workspace:Spherecast(o.Position, if o.Genre == "Epave" then Membre.Epave.Rayon else Membre.Rayon, delta, obstacles(o.Auteur))
 	if not resultat then
 		o.Position = position
 		if position.Y < -30 then
@@ -230,7 +258,7 @@ local function avancer(o: Objet, obstacles: Obstacles, touche: Touche)
 	if modele and o.Auteur and touche(o, modele, resultat, vitesse) then
 		return -- brisée
 	end
-	local apres = Membre.rebond(vitesse, resultat.Normal)
+	local apres = Membre.rebond(vitesse, resultat.Normal, o.Genre == "Epave")
 	if apres then
 		voler(o, place, apres, nil)
 	else
@@ -248,7 +276,7 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche)
 		local tour = math.random(#Armes.AuSol)
 		task.wait(Armes.Premiere)
 		while true do
-			if MembreService.nombre(false) < Armes.Maximum then
+			if MembreService.nombre() < Armes.Maximum then
 				tour = (tour + math.random(#Armes.AuSol - 1) - 1) % #Armes.AuSol + 1
 				local angle, loin = math.random() * 2 * math.pi, 18 + math.random() * 26
 				local place = Vector3.new(math.cos(angle) * loin, 45, math.sin(angle) * loin)
@@ -265,7 +293,7 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche)
 				suivre(o)
 			elseif o.Etat == "Sol" then
 				local perdu = o.Position.Y > Membre.HautMax or (o.Position * Vector3.new(1, 0, 1)).Magnitude > Membre.LanceMax
-				local duree = if perdu then 3 elseif o.Genre == "Patte" then Membre.Duree else math.huge
+				local duree = if perdu then 3 elseif o.Genre == "Patte" then Membre.Duree elseif o.Genre == "Epave" then Membre.Epave.Duree else math.huge
 				if os.clock() - o.Sol > duree then
 					retirer(o, false)
 				end

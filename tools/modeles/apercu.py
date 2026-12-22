@@ -1,7 +1,8 @@
 """Aperçu du robot animé par le vrai code Luau, sans Roblox.
   lune run dev/tests/demarche.test.luau poses.json
   python3 tools/modeles/apercu.py poses.json dossier [--images 20,80] [--vue persp|cote|dessus|face] [--res 700]
-Écrit dossier/<vue>_<image>.png (toutes les images sans --images)."""
+Écrit dossier/<vue>_<image>.png (toutes les images sans --images). Une image peut porter une arme
+(Arme = {Nom, Place}) ou un second robot, comme une épave tenue (Autre = {Corps, Tete...})."""
 import argparse, json, math, os, re
 import bpy
 import numpy as np
@@ -63,7 +64,19 @@ for n, seg, q, c in montes:
         cou = Matrix.Translation((0, 0, 5.775)); loc = cou @ Matrix.Scale(k, 4) @ cou.inverted() @ loc
     if seg[:-1] == "Pince": loc = Matrix.Scale(float(re.search(r"EchellePince = ([\d.]+)", open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read())[1]), 4) @ loc
     objs.append((lien(n, src[n]), seg, q, loc))
-# turbos et voyants du canon : mêmes places que dans AnimationController
+# armes : couleurs simples
+armes = []
+if any("Arme" in im for im in images):
+    avant = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Armes.glb"))
+    neufs = [o for o in bpy.data.objects if o not in avant]
+    envoi = dict(re.findall(r'Nom = "(\w+)".*?Envoi = Vector3.new\(([^)]*)\)', open(os.path.join(ROOT, "src/shared/Robots/ArmesFiche.luau"), encoding="utf-8").read()))
+    centre = dict(re.findall(r'Nom = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', open(os.path.join(ROOT, "src/shared/Robots/ArmesFiche.luau"), encoding="utf-8").read()))
+    for n, e in envoi.items():
+        d = bpy.data.objects[n].data; d.materials.clear(); d.materials.append(M[couleur(n)])
+        c = Vector([float(x) for x in centre[n].split(",")])
+        armes.append((lien("arme", d), n.split("_")[0], B @ Matrix.Translation(c) @ B.inverted()))
+    for o in neufs: bpy.data.objects.remove(o)
+# turbos et voyants du canon : mêmes places que dans RobotPieces
 import bmesh
 for noms, seg, axe, places, taille in (
     [(n, "Corps", a, [(x, 4.6 + y, 0) for x in (-3.05, 3.05)], (d / 2, h)) for n, a, y, h, d in
@@ -82,6 +95,7 @@ for x, l, h, n in ((.24, .1, .16, "Noyau"), (.3, .03, .05, "Accent")):
     for c in (-1, 1):
         me = bpy.data.meshes.new("rail"); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bm.to_mesh(me); bm.free(); me.materials.append(M[n])
         rails.append((lien("rail", me), c * x, l, h))
+autres = [(lien(o.name, o.data), seg, q, loc) for o, seg, q, loc in objs] if any("Autre" in im for im in images) else []
 def cf(v): return B @ Matrix(((v[3], v[4], v[5], v[0]), (v[6], v[7], v[8], v[1]), (v[9], v[10], v[11], v[2]), (0, 0, 0, 1))) @ B.inverted()
 
 # sol : même relief que le test
@@ -104,14 +118,17 @@ nums = [int(x) for x in a.images.split(",")] if a.images else list(range(len(ima
 k, n = map(int, a.part.split("/"))
 for i in nums[k::n]:
     im = images[i]
-    for o, seg, q, loc in objs:
-        if seg not in im and q is None: o.hide_render = True; continue
-        if q is not None and im["Pattes"][q].get("Absente"): o.hide_render = True; continue
-        o.hide_render = False
-        rep = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]])
-        m = q is not None and seg[:-1] == "Pince" and im["Pattes"][q].get("Machoires")
-        if m: rep = rep @ cf(m[1 if "Ext" in o.name else 0])
-        o.matrix_world = rep @ loc
+    for pieces, r in ((objs, im), (autres, im.get("Autre", {}))):
+        for o, seg, q, loc in pieces:
+            if q is None and seg not in r or q is not None and ("Pattes" not in r or r["Pattes"][q].get("Absente")): o.hide_render = True; continue
+            o.hide_render = False
+            rep = cf(r[seg] if q is None else r["Pattes"][q][seg[:-1]])
+            m = q is not None and seg[:-1] == "Pince" and r["Pattes"][q].get("Machoires")
+            if m: rep = rep @ cf(m[1 if "Ext" in o.name else 0])
+            o.matrix_world = rep @ loc
+    for o, nom, loc in armes:
+        o.hide_render = im.get("Arme", {}).get("Nom") != nom
+        if not o.hide_render: o.matrix_world = cf(im["Arme"]["Place"]) @ loc
     for o, x, l, h in rails:
         long = .3 + im.get("Sortie", 0); o.hide_render = "Bras" not in im
         if "Bras" in im: o.matrix_world = cf(im["Bras"]) @ Matrix.Translation((x, .15 - long / 2, 0)) @ Matrix.Diagonal((l, long, h, 1))

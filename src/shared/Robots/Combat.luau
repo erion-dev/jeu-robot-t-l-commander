@@ -10,8 +10,8 @@ local Combat = {
 	TeteExposee = 1.5,
 	-- Laser : il chauffe (lumière sur le canon), puis tire une salve, au choix du pilote.
 	Chauffe = 0.45,
-	Rafale = { Coups = 6, Ecart = 0.1, Degats = { Tete = 6, Corps = 7, Patte = 7 } },
-	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2 } }, -- 1,8 seconde
+	Rafale = { Coups = 6, Ecart = 0.1, Degats = { Tete = 6, Corps = 7, Patte = 7 }, Poussee = 2.6 }, -- `Poussee` : le robot touché recule à chaque tir
+	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2 }, Poussee = 0.8 }, -- 1,8 seconde
 	PorteeContinu = 140,
 	-- Écraser un robot en retombant : `Direct` dessus, `Onde` autour du point de chute.
 	ChuteMin = 7.5, -- hauteur minimum : un saut simple (5 studs) ne suffit pas, il faut voler
@@ -32,11 +32,12 @@ local Combat = {
 	PorteeCoup = 12, -- distance entre les deux robots
 	RechargeCoup = 0.7,
 	DureeCoup = 0.45,
+	ContactCoup = 0.16, -- la pince met un instant à arriver ; pour les armes, voir Armes
 	ElanPrise = 11, -- le robot se jette sur la patte qu'il saisit (studs par seconde)
 	ChocCoup = 10,
 	Poussee = 13, -- studs par seconde
 	Lourd = 1.8,
-	SerieMax = 1.6, -- secondes entre deux coups d'une même série
+	SerieMax = 0.9, -- secondes, une fois la recharge finie, pour enchaîner le coup suivant d'une série
 	-- Arracher : tant qu'on appuie, la pince reste tendue et ouverte. Elle se referme sur une patte
 	-- qu'elle touche, tire, puis l'arrache si la cible ne s'est pas dégagée et si on n'a pas lâché.
 	PinceMin = 2.5, -- la pince attrape entre ces deux distances devant le robot...
@@ -67,10 +68,8 @@ local Combat = {
 	DureePrise = 1.1,
 	RechargeArracher = 2.5,
 	EquilibreArracher = 15, -- effort demandé à celui qui arrache
-	-- Se réparer : à l'arrêt, sans agir, et pas juste après un coup reçu.
-	AttenteReparer = 3, -- secondes depuis le dernier dégât
-	Reparation = 20, -- points par seconde ; environ 25 s pour un robot en miettes
-	PatteNeuve = 24, -- points pour refaire une patte arrachée, qui revient avec autant de vie
+	-- Se remettre une patte arrachée, la sienne ou celle d'un autre : tenue, ou au sol à moins de `Portee`.
+	Remise = { Vie = 30, Portee = 10, Pause = 0.45 }, -- `Pause` : secondes sans pouvoir frapper
 	Retour = 5, -- secondes avant de réapparaître
 	Protection = 3,
 	HauteurBouche = 4.4, -- au-dessus du centre de la racine
@@ -201,51 +200,6 @@ end
 function Combat.pare(regard: Vector3, attaque: Vector3, haute: boolean?): boolean
 	local plat = Vector3.new(attaque.X, 0, attaque.Z)
 	return (plat.Magnitude > 0.35 and regard:Dot(plat) < 0) or (haute == true and attaque.Y < -0.4)
-end
-
--- Répare `points` de vie, dans l'ordre : de quoi tenir debout, tête, corps, pattes abîmées, pattes perdues.
--- Change `vies` et renvoie les pattes revenues.
-export type Vies = { Tete: number, Corps: number, Pattes: { number }, Repousse: number }
-function Combat.reparer(vies: Vies, points: number): { number }
-	local revenues = {}
-	local function repousser(minimum: number)
-		while points > 0 do
-			local perdue, restantes = nil, 0
-			for i, vie in vies.Pattes do
-				if vie > 0 then
-					restantes += 1
-				else
-					perdue = perdue or i
-				end
-			end
-			if not perdue or restantes >= minimum then
-				return
-			end
-			local pris = math.min(points, Combat.PatteNeuve - vies.Repousse)
-			vies.Repousse += pris
-			points -= pris
-			if vies.Repousse >= Combat.PatteNeuve - 1e-6 then
-				vies.Repousse = 0
-				vies.Pattes[perdue] = Combat.PatteNeuve
-				table.insert(revenues, perdue)
-			end
-		end
-	end
-	local function soigner(vie: number, maximum: number): number
-		local pris = math.min(points, maximum - vie)
-		points -= pris
-		return vie + pris
-	end
-	repousser(4)
-	vies.Tete = soigner(vies.Tete, Combat.Tete)
-	vies.Corps = soigner(vies.Corps, Combat.Corps)
-	for i, vie in vies.Pattes do
-		if vie > 0 then
-			vies.Pattes[i] = soigner(vie, Combat.ViePatte)
-		end
-	end
-	repousser(math.huge)
-	return revenues
 end
 
 -- État des pattes en texte, un chiffre par patte : 0 = arrachée, 9 = intacte.

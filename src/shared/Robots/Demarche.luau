@@ -17,9 +17,10 @@ export type Segments = {
 }
 
 -- Patte qui quitte la marche pour frapper ou saisir : la pince va vers `Cible`, `Part` de 0 à 1.
+-- `Nerf` (Blessures) : rapidité avec laquelle le corps penche, plus vive pendant un coup.
 -- `Bascule` : angle de la pince (sinon tendue) ; `Roule` : mâchoires à l'horizontale.
 export type Geste = { Cible: Vector3, Part: number, Bascule: number?, Roule: boolean? }
-export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }?, Vol: boolean?, Voisins: { Vector3 }? }
+export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }?, Vol: boolean?, Voisins: { Vector3 }?, Nerf: number? }
 
 local Demarche = {}
 Demarche.__index = Demarche
@@ -252,7 +253,7 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 	end
 	local souffle = math.sin(self.temps * 1.7) * 0.05 * (1 - part)
 	self.baisse = vers(self.baisse, if blessures then blessures.Baisse else 0, 7, dt)
-	self.penche = self.penche:Lerp(if blessures then blessures.Penche else Vector3.zero, 1 - math.exp(-5 * dt))
+	self.penche = self.penche:Lerp(if blessures then blessures.Penche else Vector3.zero, 1 - math.exp(-(if blessures and blessures.Nerf then blessures.Nerf else 5) * dt))
 	-- Le robot boite : il retombe à chaque pas du côté où il manque une patte.
 	local boite = self.penche * (1 + 0.5 * part * math.sin(self.phase * TAU))
 	local but = somme / #self.pieds - self.baisse + robot.HauteurCorps + souffle + math.sin(self.phase * 2 * TAU) * 0.07 * part

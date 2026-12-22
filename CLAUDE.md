@@ -25,7 +25,7 @@
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
-- Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau` et `combat.test.luau`.
+- Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau` et `gestes.test.luau`.
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -36,9 +36,11 @@
   robot (Tete, Corps, Pattes, PattesPourcent, Equilibre, Chute, Bloque, Protege, Detruit). Les écrans ne font que demander et montrer.
 - Seule la tête cassée détruit le robot. Moins de pattes = plus lent ; il rampe tant qu'il lui en reste une.
 - Coup : la partie touchée dépend de la hauteur regardée (`Combat.zone`). Garde (F, L1) : `Combat.pare`, toute la moitié avant, et aussi le dessus quand on regarde vers le haut (`Combat.gardeHaute`).
-- Écran : `EtatRobot` (pourcentages), `VisionController` (vue troublée), `EffetsController` (laser).
-- Pinces : `Combat.bras` choisit la patte qui agit ; `Demarche` reçoit les gestes (`Bras`) ; un coup est jugé tout
-  de suite. Arracher (maintenir E, X) : l'attribut `Tend` garde la pince ouverte devant ; `Equilibre.saisissable` dit la
+- Écran : `EtatRobot` (pourcentages), `VisionController` (vue troublée, bords rouges près d'une grenade), `EffetsController` (effets), `AideController`
+  (touches : liste à droite, H pour la cacher, et ce qu'on peut faire tout de suite). Choix de l'utilisateur : aucun message sur ce qui
+  vient de se passer (patte perdue, coup bloqué...) ; seule la série en affiche.
+- Pinces : `Combat.bras` choisit la patte qui agit ; `Demarche` reçoit les gestes (`Bras`) ; un coup est jugé au
+  moment où il touche (`CombatService.porterCoup`, après `Contact`) ; `GesteVu` montre le geste, `CoupVu` la touche. Arracher (maintenir E, X) : l'attribut `Tend` garde la pince ouverte devant ; `Equilibre.saisissable` dit la
   patte touchée ; la prise dure `DureePrise` et échoue si on lâche ou si la cible s'éloigne. Chaque pince a deux
   mâchoires (`_Int`, `_Ext`, `Cinematique.machoire`) ; `arachnide.py --couper-pinces` les coupe sans toucher aux textures,
   puis `envoyer_modele.py Arachnide --forme`. Le tir est volontairement rare.
@@ -46,14 +48,21 @@
   `workspace.Membres` ; `MembreController` les dessine. Patte en main : appui bref = massue, maintenir puis lâcher = lancer.
   La pince ouverte ramasse celles du sol. Elle finit par se briser.
 - Armes au sol (épée, marteau, hache) : règles dans `Armes`, formes et textures par `tools/modeles/armes.py` (puis
-  `envoyer_modele.py Armes`) ; elles sont rares (`Delai`, annoncées à l'écran). `MembreService` les fait tomber
-  du ciel et les traite comme des pattes. Série : attribut `Eliminations`, remis à zéro avec le robot ; toutes les 3, une grenade
+  `envoyer_modele.py Armes`) ; elles sont rares (`Delai`). `MembreService` les fait tomber
+  du ciel et les traite comme des pattes. Mouvements des trois coups de chaque arme : `Gestes` (pur, testé). Le troisième coup est propre à
+  l'arme : croissant de plasma (`Plasma`), séisme qui renverse (`Seisme`), tourbillon qui coupe une patte (`Tourbillon`). Série : attribut `Eliminations`, remis à zéro avec le robot ; toutes les 3, une grenade
   (T, croix haut ; `Combat.Grenade`, `CombatService.sauter`). Elle se colle à ce qu'elle
   touche (`MembreService.coller`, état `Colle`), suit le robot touché, saute après `Colle` secondes et épargne son lanceur.
 - Élan (`CombatService.elancer`) : il percute le robot devant (`Combat.Charge`) ; en tenant une patte (attribut `Tient`), il
   part en arrière et l'arrache d'un coup (`Combat.Dechirure`).
 - Le canon du joueur suit la souris sans retard (`Visee.avancer`, `direct`) et garde toujours le lacet de la caméra.
-- Réparation (G, croix bas) : `Combat.reparer`, à l'arrêt et 3 s après le dernier dégât ; refait aussi les pattes perdues.
+- Pas de réparation. On se remet une patte arrachée, à soi ou à un autre (G, croix bas) : `CombatService.remettre`, celle qu'on tient ou une au sol
+  tout près (`Combat.Remise`), à la place vide la plus utile (`Equilibre.placeVide`).
+- Robot détruit : il reste entier. Une à trois pattes tombent, le reste devient un objet `Epave` (pose dans `Epave`, pur) qu'on ramasse, avec
+  lequel on frappe et qu'on lance ; il renverse celui qu'il touche. L'image du robot vivant passe à l'épave par `MembreController.quitter`.
+- Pièces d'un robot à l'écran, vivant ou détruit : `RobotPieces`.
+- Laser sur un robot : `AnimationController.encaisser` (éclat, secousse, point brûlant), `EffetsController.impactRobot`, croix du viseur
+  (`ViseeController.marquer`) et recul (`Poussee`).
 - Robot IA : absent au départ. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
 - Turbos (`Turbo`, pur) : saut (Espace, A), double saut (une fois par vol), vol en maintenant, élan (Maj, R1). `RobotService` vérifie la durée en l'air et
   la vitesse ; une barrière invisible au-dessus des murs garde les robots dans l'arène sans arrêter les tirs.

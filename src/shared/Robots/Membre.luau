@@ -1,6 +1,6 @@
 --!strict
--- Patte arrachée devenue un objet : tenue comme une massue, lancée, ou posée au sol. Même calcul pour le serveur
--- (qui juge) et les écrans (qui montrent). Calcul pur, testé hors de Roblox.
+-- Patte arrachée ou robot détruit devenu un objet : tenu comme une massue, lancé, ou posé au sol. Même calcul pour le
+-- serveur (qui juge) et les écrans (qui montrent). Calcul pur, testé hors de Roblox.
 -- Repère de la patte : origine au milieu, -Z vers la pince, la hanche (la poignée) derrière.
 
 local Membre = {
@@ -11,6 +11,9 @@ local Membre = {
 	Poignee = 3, -- distance du milieu à l'endroit tenu
 	Duree = 45, -- secondes au sol avant de disparaître
 	Maximum = 10, -- pattes dans l'arène en même temps
+	-- Robot détruit : plus gros, moins nombreux, tenu par le bord du corps (`Poignee` : de la pince à son centre).
+	Epave = { Poignee = 5.4, Rayon = 2, Large = 3, Duree = 40, Maximum = 3, Poussee = 1.7 },
+	Rayon = 0.8, -- taille d'un objet en vol, pour ce qu'il touche
 	LanceMax = 64, -- plus loin du centre, ou plus haut que HautMax : tombée sur le balcon, personne ne peut la prendre
 	HautMax = 6,
 	-- Lancer d'une patte ; une arme fait plus ou moins mal selon sa force (voir Armes).
@@ -45,10 +48,10 @@ function Membre.viser(depart: Vector3, but: Vector3): Vector3
 	return (but - depart) / t + Vector3.new(0, Membre.Pesanteur * t / 2, 0)
 end
 
--- Rebond sur une surface ; nil : la patte s'arrête là.
-function Membre.rebond(vitesse: Vector3, normale: Vector3): Vector3?
-	local apres = (vitesse - normale * (2 * vitesse:Dot(normale))) * 0.38
-	return if normale.Y > 0.6 and vitesse.Magnitude < 30 then nil else apres
+-- Rebond sur une surface ; nil : la patte s'arrête là. `lourd` : un robot entier rebondit à peine.
+function Membre.rebond(vitesse: Vector3, normale: Vector3, lourd: boolean?): Vector3?
+	local apres = (vitesse - normale * (2 * vitesse:Dot(normale))) * (if lourd then 0.24 else 0.38)
+	return if normale.Y > 0.6 and vitesse.Magnitude < (if lourd then 60 else 30) then nil else apres
 end
 
 return Membre

@@ -1,19 +1,24 @@
 --!strict
--- Dessine les pattes arrachées, les armes et les grenades d'après les fiches de workspace.Membres (voir MembreService) : dans une pince, en vol
--- ou au sol. AnimationController donne la place de celles qui sont tenues et déplace tout en une fois.
+-- Dessine les pattes arrachées, les robots détruits, les armes et les grenades d'après les fiches de workspace.Membres (voir
+-- MembreService) : dans une pince, en vol ou au sol. AnimationController donne la place de celles qui sont tenues et déplace tout en une fois.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Robots = ReplicatedStorage.Shared.Robots
 local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
+local Epave = require(Robots.Epave)
 local Fiche = require(Robots.ArachnideFiche)
 local Membre = require(Robots.Membre)
 local EffetsController = require(script.Parent.EffetsController)
+local RobotPieces = require(script.Parent.RobotPieces)
 
 local MembreController = {}
 
+-- `Cle` et `Locale` : segment du robot dont vient cette pièce d'épave, et sa place dedans.
+type Piece = { Part: BasePart, Place: CFrame, Cle: string?, Locale: CFrame? }
+type Adieu = { Reperes: { [string]: CFrame }, Quand: number }
 type Vue = {
-	Pieces: { { Part: BasePart, Place: CFrame } },
+	Pieces: { Piece },
 	Lumiere: BasePart?, -- partie lumineuse d'une arme ou d'une grenade
 	Dossier: Model,
 	Ruban: BasePart,
@@ -25,12 +30,47 @@ type Vue = {
 	Ancienne: CFrame?, -- place au dernier changement, pour enchaîner sans saut
 	Depuis: number,
 	Place: CFrame?,
+	Nee: number,
+	Adieu: Adieu?, -- dernière pose du robot dont c'est l'épave
 }
 
 local PASSAGE = 0.14 -- secondes pour passer d'un état à l'autre
 local segments = Membre.segments(Fiche)
 local vues: { [Instance]: Vue } = {}
 local contour: Highlight
+
+-- Dernière pose des robots qui viennent d'être détruits, par nom : leur épave part de là.
+local adieux: { [string]: Adieu } = {}
+function MembreController.quitter(nom: string, reperes: { [string]: CFrame })
+	adieux[nom] = { Reperes = reperes, Quand = os.clock() }
+end
+
+-- Robot détruit : ses pièces dans la pose de l'épave, lumières éteintes.
+local function monterEpave(fiche: Instance, dossier: Instance): { Piece }?
+	local source = RobotPieces.source("Arachnide")
+	if not (source and fiche.Parent) then
+		return nil
+	end
+	local pattes = (fiche:GetAttribute("Pattes") or "99999999") :: string
+	local assemblage = RobotPieces.assembler(dossier, source, "Arachnide", pattes)
+	local pose: any = Epave.pose(pattes)
+	RobotPieces.sortir(assemblage.Rails, pose.Sortie)
+	local pieces = {}
+	for _, piece in assemblage.Pieces do
+		local part = piece.Part
+		if part.Material == Enum.Material.Neon then
+			part.Material = Enum.Material.Metal
+			part.Color = Color3.fromRGB(46, 30, 24)
+		end
+		part.CFrame = CFrame.new(0, -100, 0)
+		local segment = if piece.Patte then pose.Pattes[piece.Patte][piece.Segment] else pose[piece.Segment]
+		table.insert(pieces, { Part = part, Place = segment * piece.Place, Cle = piece.Segment .. (piece.Patte or ""), Locale = piece.Place })
+		if part.Name == "Corps_Coque" then
+			EffetsController.agoniser(part)
+		end
+	end
+	return pieces
+end
 
 local function dessiner(fiche: Instance)
 	local genre = (fiche:GetAttribute("Genre") or "Patte") :: string
@@ -40,38 +80,66 @@ local function dessiner(fiche: Instance)
 	end
 	local dossier = Instance.new("Model") -- un Highlight entoure un Model, pas un Folder
 	dossier.Name = "Membre"
-	local pieces = {}
-	local cote = fiche:GetAttribute("Cote") :: string?
-	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild(if cote then "Arachnide" else "Armes", 120)
-	if not (source and fiche.Parent) then
-		return
-	end
+	local pieces: { Piece } = {}
 	local lumiere: BasePart?
-	for _, piece in source:GetChildren() do
-		local segment = piece:GetAttribute("Segment") :: string
-		local repere: CFrame? = if segment == genre then CFrame.identity
-			elseif cote and segment:sub(-1) == cote then segments[segment:sub(1, -2)]
-			else nil
-		if repere then
-			local copie = piece:Clone() :: BasePart
-			copie.CFrame = CFrame.new(0, -100, 0)
-			copie.Parent = dossier
-			if segment == genre and copie.Material == Enum.Material.Neon then
-				lumiere = copie
-				EffetsController.animer(copie, genre, arme.Couleur)
+	if genre == "Epave" then
+		local montees = monterEpave(fiche, dossier)
+		if not montees then
+			return
+		end
+		pieces = montees
+	else
+		local cote = fiche:GetAttribute("Cote") :: string?
+		local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild(if cote then "Arachnide" else "Armes", 120)
+		if not (source and fiche.Parent) then
+			return
+		end
+		for _, piece in source:GetChildren() do
+			local segment = piece:GetAttribute("Segment") :: string
+			local repere: CFrame? = if segment == genre then CFrame.identity
+				elseif cote and segment:sub(-1) == cote then segments[segment:sub(1, -2)]
+				else nil
+			if repere then
+				local copie = piece:Clone() :: BasePart
+				copie.CFrame = CFrame.new(0, -100, 0)
+				copie.Parent = dossier
+				if segment == genre and copie.Material == Enum.Material.Neon then
+					lumiere = copie
+					EffetsController.animer(copie, genre, arme.Couleur)
+				end
+				table.insert(pieces, { Part = copie, Place = repere * (piece:GetAttribute("Place") :: CFrame) })
 			end
-			table.insert(pieces, { Part = copie, Place = repere * (piece:GetAttribute("Place") :: CFrame) })
 		end
 	end
-	local ruban = EffetsController.ruban(dossier, CFrame.new(0, -100, 0), math.huge, if cote then nil else arme.Couleur)
+	local tombee = table.find(Armes.AuSol, genre) ~= nil
+	local ruban = EffetsController.ruban(dossier, CFrame.new(0, -100, 0), math.huge, if tombee then arme.Couleur else nil, arme.Lame)
 	;(ruban:FindFirstChildOfClass("Trail") :: Trail).Enabled = false
 	dossier.Parent = workspace:WaitForChild("Visuels")
-	vues[fiche] = { Pieces = pieces, Lumiere = lumiere, Dossier = dossier, Ruban = ruban, Genre = genre, Neuve = table.find(Armes.AuSol, genre) ~= nil, Balise = if genre == "Patte" then nil else EffetsController.balise(dossier, arme.Couleur, genre ~= "Grenade"), Etat = "", Debut = 0, Ancienne = nil, Depuis = 0, Place = nil }
+	vues[fiche] = {
+		Pieces = pieces,
+		Lumiere = lumiere,
+		Dossier = dossier,
+		Ruban = ruban,
+		Genre = genre,
+		Neuve = tombee,
+		Balise = if tombee or genre == "Grenade" then EffetsController.balise(dossier, arme.Couleur, tombee) else nil,
+		Etat = "",
+		Debut = 0,
+		Ancienne = nil,
+		Depuis = 0,
+		Place = nil,
+		Nee = os.clock(),
+		Adieu = nil,
+	}
+end
+
+function MembreController.genre(fiche: Instance): string
+	return (fiche:GetAttribute("Genre") or "Patte") :: string
 end
 
 -- Ce que porte cette fiche : patte ou arme.
 function MembreController.arme(fiche: Instance): Armes.Arme
-	return Armes.Liste[(fiche:GetAttribute("Genre") or "Patte") :: string]
+	return Armes.Liste[MembreController.genre(fiche)]
 end
 
 -- Une grenade va sauter trop près de ce point.
@@ -110,13 +178,23 @@ function MembreController.proche(moi: Vector3, lacet: number): Instance?
 	local choix, record = nil, Combat.RayonRamasser
 	for fiche, vue in vues do
 		if vue.Place and fiche:GetAttribute("Etat") == "Sol" and math.abs(vue.Place.Position.Y - moi.Y) < 7 then
-			local ecart = Combat.ecartPince(moi, lacet, vue.Place.Position)
+			local ecart = Combat.ecartPince(moi, lacet, vue.Place.Position) - (if vue.Genre == "Epave" then Membre.Epave.Large else 0)
 			if ecart < record then
 				choix, record = fiche, ecart
 			end
 		end
 	end
 	return choix
+end
+
+-- Une patte au sol qu'on pourrait se remettre d'ici.
+function MembreController.patteAutour(moi: Vector3): boolean
+	for fiche, vue in vues do
+		if vue.Genre == "Patte" and vue.Place and fiche:GetAttribute("Etat") == "Sol" and (vue.Place.Position - moi).Magnitude < Combat.Remise.Portee then
+			return true
+		end
+	end
+	return false
 end
 
 -- Entoure la patte qu'on peut ramasser ; nil : aucune.
@@ -132,7 +210,7 @@ local function placeDe(fiche: Instance, vue: Vue, etat: string, mains: { [string
 		return mains[(fiche:GetAttribute("Porteur") or "") :: string] or vue.Place
 	elseif etat == "Sol" then
 		local place = fiche:GetAttribute("Place") :: CFrame?
-		if place and vue.Genre ~= "Patte" then
+		if place and table.find(Armes.AuSol, vue.Genre) then
 			-- Une arme flotte debout et tourne : on la voit de loin.
 			local t = os.clock()
 			return CFrame.new(place.Position + Vector3.new(0, 6.2 + 0.35 * math.sin(t * 2), 0)) * CFrame.Angles(0, t * 1.2, 0) * CFrame.Angles(math.pi / 2 - 0.2, 0, 0)
@@ -150,6 +228,11 @@ local function placeDe(fiche: Instance, vue: Vue, etat: string, mains: { [string
 	end
 	local t = math.max(workspace:GetServerTimeNow() - vue.Debut, 0)
 	local position, v = Membre.vol(depart, vitesse, t)
+	if vue.Genre == "Epave" then
+		-- Trop lourde pour vriller : elle culbute.
+		local cap2 = math.atan2(-vitesse.X, -vitesse.Z)
+		return CFrame.new(position) * CFrame.Angles(0, cap2, 0) * CFrame.Angles(if fiche:GetAttribute("Lance") then -t * 5 else -t * 1.8, 0, t * 0.7)
+	end
 	if fiche:GetAttribute("Lance") then
 		return CFrame.lookAlong(position, v) * CFrame.Angles(0, 0, t * 14) -- comme un javelot qui vrille
 	end
@@ -171,25 +254,44 @@ function MembreController.avancer(parts: { BasePart }, places: { CFrame }, mains
 			elseif vue.Place and vue.Neuve and etat ~= "Main" then
 				vue.Neuve = false
 				EffetsController.arrivee(vue.Place.Position, Armes.Liste[vue.Genre].Couleur)
+			elseif vue.Place and vue.Genre == "Epave" and vue.Etat == "Vol" and etat ~= "Main" then
+				EffetsController.ecroulement(vue.Place.Position)
 			elseif vue.Place and (etat == "Sol" or vue.Etat == "Vol") then
 				EffetsController.choc(vue.Place.Position)
 			end
 			vue.Etat, vue.Debut, vue.Ancienne, vue.Depuis = etat, debut, vue.Place, maintenant
 		end
 		local place = placeDe(fiche, vue, etat, mains)
-		if place then
+		-- L'épave prend la suite du robot, là où il s'est arrêté. Tant qu'il est encore debout à l'écran, rien à montrer.
+		local attend = false
+		if vue.Genre == "Epave" and not vue.Adieu and maintenant - vue.Nee < 0.4 then
+			local nom = (fiche:GetAttribute("Robot") or "") :: string
+			local adieu = adieux[nom]
+			if adieu and maintenant - adieu.Quand < 1 then
+				vue.Adieu, adieux[nom] = adieu, nil
+			else
+				attend = true
+			end
+		end
+		if place and not attend then
 			local ancienne = vue.Ancienne
 			if ancienne then
-				local x = math.clamp((maintenant - vue.Depuis) / PASSAGE, 0, 1)
+				local x = math.clamp((maintenant - vue.Depuis) / (if vue.Genre == "Epave" then 0.28 else PASSAGE), 0, 1)
 				place = ancienne:Lerp(place, x * x * (3 - 2 * x))
 				if x >= 1 then
 					vue.Ancienne = nil
 				end
 			end
 			vue.Place = place
+			-- Robot qui vient d'être détruit : chaque pièce glisse de sa dernière pose à celle de l'épave.
+			local adieu = vue.Adieu
+			local passe = if adieu then math.clamp((maintenant - adieu.Quand) / 0.5, 0, 1) else 1
+			passe = passe * passe * (3 - 2 * passe)
 			for _, piece in vue.Pieces do
 				table.insert(parts, piece.Part)
-				table.insert(places, place * piece.Place)
+				local but = place * piece.Place
+				local avant = if adieu and passe < 1 and piece.Cle then adieu.Reperes[piece.Cle] else nil
+				table.insert(places, if avant and piece.Locale then (avant * piece.Locale):Lerp(but, passe) else but)
 			end
 			local trace = vue.Ruban:FindFirstChildOfClass("Trail")
 			if trace then
@@ -230,7 +332,9 @@ function MembreController.demarrer()
 					MembreController.designer(nil)
 				end
 				if vue.Place and fiche:GetAttribute("Casse") then
-					EffetsController.impact(vue.Place.Position, true)
+					EffetsController.briser(vue.Place.Position, vue.Genre)
+				elseif vue.Place and vue.Genre == "Epave" then
+					EffetsController.dissiper(vue.Place.Position)
 				end
 				vue.Dossier:Destroy()
 			end

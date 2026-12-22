@@ -76,3 +76,17 @@ enregistrer("Serie", sum((np.sin(2 * np.pi * f * (t - d)) + 0.35 * np.sin(4 * np
                          for f, d in ((523, 0), (659, 0.09), (1046, 0.18))) * 0.6)
 t = temps(3.4)  # grenade : claquement, très grave, long roulement
 enregistrer("Grenade", 1.4 * glisse(t, 95, 21, 0.22, 1.0) + 0.9 * souffle(t, 700, 9000, 0.06) + 1.1 * souffle(t, 25, 600, 1.0) + 0.35 * souffle(t, 200, 3000, 0.45))
+t = temps(0.6)  # laser sur du métal : claquement sec, tôle qui sonne, grésillement qui retombe
+gresille = souffle(t, 2500, 11000, 0.16) * (rng.random(len(t) // 180 + 1).repeat(180)[: len(t)] ** 1.5)
+enregistrer("LaserTouche", 1.1 * glisse(t, 900, 70, 0.025, 0.1) + 0.55 * metal(t, 540, 0.12) + 0.8 * souffle(t, 600, 9000, 0.03) + 0.8 * gresille)
+t = temps(0.12)  # notre coup porte : petit clic
+enregistrer("Marque", glisse(t, 2300, 1500, 0.012, 0.022) + 0.35 * souffle(t, 3000, 12000, 0.008))
+t = temps(0.55)  # épée : souffle vibrant
+enregistrer("Lame", souffle(t, 700, 5200, 0.12, 0.06) + 0.7 * glisse(t, 620, 210, 0.12, 0.16) * (1 + 0.5 * np.sin(2 * np.pi * 38 * t)) * np.minimum(t / 0.05, 1))
+t = temps(0.6)  # masse, hache : grand souffle grave
+enregistrer("Fauche", souffle(t, 120, 1700, 0.15, 0.09) + 0.4 * glisse(t, 170, 60, 0.15, 0.18) * np.minimum(t / 0.08, 1))
+t = temps(1.0)  # lame de plasma qui part
+enregistrer("Plasma", glisse(t, 1500, 130, 0.09, 0.3) + 0.6 * glisse(t, 420, 55, 0.12, 0.35) + 0.6 * souffle(t, 500, 8000, 0.14, 0.01))
+t = temps(0.9)  # patte remise : verrou, puis soudure
+soude = souffle(t, 1800, 9000, 0.3, 0.05) * (rng.random(len(t) // 260 + 1).repeat(260)[: len(t)] ** 1.2)
+enregistrer("Soudure", 0.8 * metal(t, 240, 0.12) + 0.9 * glisse(t, 180, 60, 0.03, 0.09) + 1.0 * soude)

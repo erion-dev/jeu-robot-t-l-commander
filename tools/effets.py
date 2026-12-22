@@ -50,11 +50,6 @@ for i in range(9):
     nuage = np.maximum(nuage, b)
 g = np.clip(lumiere / np.maximum(nuage, .05), .72, 1)
 ecrire("Volute", nuage * .95, np.dstack([g] * 3))
-# Soin : petite croix aux bords ronds.
-def croix(l, e):
-    d = lambda u, v: np.hypot(np.clip(np.abs(u) - l, 0, None), np.clip(np.abs(v) - .04, 0, None)) - e
-    return np.minimum(d(x, y), d(y, x))
-ecrire("Soin", pas(.02, -.02, croix(.42, .16)) + .35 * np.exp(-np.clip(croix(.42, .16), 0, None) / .1) * bord)
 # Faisceau : profil d'un rayon, identique sur toute la longueur (en travers : de haut en bas).
 ecrire("Faisceau", np.repeat((np.exp(-(y[:, :1] / .3) ** 2) * pas(1, .75, np.abs(y[:, :1]))), 64, 1))
 

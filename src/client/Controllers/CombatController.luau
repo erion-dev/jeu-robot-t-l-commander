@@ -2,9 +2,9 @@
 -- Commandes et affichage du combat. Frapper avec une pince : clic gauche, gâchette droite ou bouton,
 -- sur la partie regardée ; en restant appuyé, la pince reste devant, ouverte, pour saisir et arracher une patte. Laser, plus rare : clic droit, gâchette gauche ou
 -- bouton ; il chauffe puis part en rafale ou en rayon continu (C, croix droite ou bouton pour choisir). Bloquer (maintenir) : F, L1 ou bouton. Pince tendue, pour saisir
--- et arracher une patte (maintenir) : E, X (manette) ou bouton. Avec une patte en main : appui bref pour frapper
--- avec, maintenir puis lâcher pour la lancer. Se
--- réparer (maintenir) : G, croix bas ou bouton. Le serveur décide de tout le reste.
+-- et arracher une patte (maintenir) : E, X (manette) ou bouton. Avec un objet en main : appui bref pour frapper
+-- avec, maintenir puis lâcher pour le lancer. Se remettre une patte arrachée : G, croix bas ou bouton. Le serveur décide de tout
+-- le reste. À l'écran : les touches (AideController) et la série ; jamais de message sur ce qui vient de se passer.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -13,9 +13,9 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
-local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
+local AideController = require(script.Parent.AideController)
 local AnimationController = require(script.Parent.AnimationController)
 local PilotageController = require(script.Parent.PilotageController)
 local MembreController = require(script.Parent.MembreController)
@@ -40,10 +40,10 @@ local coupVoulu = 0 -- un coup demandé pendant la recharge part dès que possib
 local prochainCoup, serie, dernierCoup = 0, 0, 0
 local tensions: { [any]: boolean } = {} -- ce qui maintient la pince tendue
 local tensionEnvoyee: Model?
-local arme = false -- cet appui lancera la patte qu'on porte
+local armeVisee = false -- cet appui lancera ce qu'on porte
 local priseDebut: number? = nil
 local prochainTir, prochainArrache, numero = 0, 0, 0
-local toucheJusqua, messageJusqua = 0, 0
+local messageJusqua = 0
 local mode: Combat.Mode = "Rafale"
 local salve: Combat.Salve?
 local barreTurbo: Frame
@@ -56,7 +56,6 @@ local schemaMoi: EtatRobot.Schema
 local schemaEnnemi: EtatRobot.Schema
 local echelles: { UIScale } = {}
 local barreEquilibre: Frame
-local texteAide: TextLabel
 local message: TextLabel
 local boutonTir: TextButton
 local boutonCoup: TextButton
@@ -69,9 +68,7 @@ local boutonGrenade: TextButton
 local cadreSerie: Frame
 local texteSerie: TextLabel
 local gardes: { [any]: boolean } = {} -- ce qui maintient la garde
-local soins: { [any]: boolean } = {} -- ce qui maintient la réparation
-local soinEnvoye: Model?
-local boutonRepare: TextButton
+local boutonRemettre: TextButton
 local gardeEnvoyee: Model? -- robot pour lequel le serveur nous sait en garde
 
 local function arrondir(objet: GuiObject, rayon: UDim)
@@ -87,7 +84,6 @@ local function dire(texte: string, duree: number)
 end
 
 local PORTEE_ETAT = 60 -- distance à laquelle on voit l'état de l'adversaire
-local texteVise: TextLabel
 
 local function envoyer(nom: string, ...: any)
 	local evenement = ReplicatedStorage:FindFirstChild(nom) :: RemoteEvent?
@@ -100,7 +96,7 @@ end
 local function tirer()
 	local modele = ViseeController.tir()
 	local maintenant = os.clock()
-	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) or next(soins) or MenuController.ouvert() then
+	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) or MenuController.ouvert() then
 		return
 	end
 	local s = Combat.salve(mode, maintenant)
@@ -115,12 +111,17 @@ local function grenader()
 		return
 	end
 	if (modele:GetAttribute("Grenades") or 0) == 0 then
-		local n = Combat.Grenade.Serie
-		dire(`Grenade : détruis encore {n - ((modele:GetAttribute("Eliminations") or 0) :: number) % n} sans mourir`, 1.5)
 		return
 	end
 	local lacet, site = ViseeController.regard(modele.PrimaryPart)
 	envoyer("Grenade", lacet, site)
+end
+
+-- Remet une patte : celle qu'on tient, sinon une au sol tout près.
+local function remettre()
+	if ViseeController.tir() and not MenuController.ouvert() then
+		envoyer("Remettre")
+	end
 end
 
 -- Compteur de série, en haut de l'écran.
@@ -133,16 +134,13 @@ local function compter(modele: Model?)
 		return
 	end
 	local pret = grenades > 0
-	local manette = UserInputService:GetLastInputType().Name:match("^Gamepad") ~= nil
-	local touche = if boutonGrenade.Visible then "" elseif manette then " · croix haut" else " · T"
-	texteSerie.Text = if pret then `SÉRIE {serie} · GRENADE{if grenades > 1 then ` x{grenades}` else ""}{touche}`
+	texteSerie.Text = if pret then `SÉRIE {serie} · GRENADE{if grenades > 1 then ` x{grenades}` else ""}`
 		else `SÉRIE {serie} · grenade dans {Combat.Grenade.Serie - serie % Combat.Grenade.Serie}`
 	cadreSerie.BackgroundColor3 = if pret then ORANGE:Lerp(ROUGE, 0.5 + 0.5 * math.sin(os.clock() * 6)) else FOND
 end
 
 local function changerMode()
 	mode = if mode == "Rafale" then "Continu" else "Rafale"
-	dire(if mode == "Rafale" then "Laser : rafale" else "Laser : rayon continu", 1.2)
 end
 
 -- Coups de la salve en cours, au rythme prévu.
@@ -152,7 +150,7 @@ local function mitrailler()
 	if not s then
 		return
 	end
-	if not (modele and canon) or next(gardes) or next(soins) or s.Coups <= 0 then
+	if not (modele and canon) or next(gardes) or s.Coups <= 0 then
 		salve = nil
 		return
 	end
@@ -194,7 +192,7 @@ local function frapper(): boolean
 	local modele = ViseeController.tir()
 	local camera = workspace.CurrentCamera
 	local maintenant = os.clock()
-	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) or next(soins) then
+	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
 		return false
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
@@ -202,13 +200,14 @@ local function frapper(): boolean
 		return false
 	end
 	local massue = MembreController.porte(modele)
-	prochainCoup = maintenant + (if massue then MembreController.arme(massue).Recharge else Combat.RechargeCoup)
-	serie = if maintenant - dernierCoup <= Combat.SerieMax then serie % 3 + 1 else 1
+	local recharge = if massue then MembreController.arme(massue).Recharge else Combat.RechargeCoup
+	prochainCoup = maintenant + recharge
+	serie = if maintenant - dernierCoup <= recharge + Combat.SerieMax then serie % 3 + 1 else 1
 	dernierCoup = maintenant
 	local regard = camera.CFrame.LookVector
 	local lacet = math.atan2(-regard.X, -regard.Z)
 	local _, cap = (modele.PrimaryPart :: BasePart).CFrame:ToOrientation()
-	AnimationController.coup(modele, Combat.bras(Equilibre.Pieds, etat.Absentes, lacet - cap, serie % 2 == 0), lacet)
+	AnimationController.coup(modele, Combat.bras(Equilibre.Pieds, etat.Absentes, lacet - cap, serie % 2 == 0), lacet, serie)
 	local evenement = ReplicatedStorage:FindFirstChild("Frapper") :: RemoteEvent?
 	if evenement then
 		local cible = plusProche(modele, if massue then MembreController.arme(massue).Portee else Combat.PorteeCoup)
@@ -225,7 +224,7 @@ local function attaquer()
 	end
 	if next(appuis) then
 		appuiDebut = appuiDebut or maintenant
-		if maintenant - (appuiDebut :: number) > MAINTIEN and not next(gardes) and not next(soins) then
+		if maintenant - (appuiDebut :: number) > MAINTIEN and not next(gardes) then
 			tensions.attaque = true
 		end
 	else
@@ -289,12 +288,9 @@ local function garder(modele: Model?)
 	end
 	tensionEnvoyee = maintenir("Arracher", if next(tensions) then modele else nil, tensionEnvoyee, lacet, site)
 	if tensionEnvoyee ~= avant then
-		arme = tensionEnvoyee ~= nil and MembreController.porte(tensionEnvoyee) ~= nil
+		armeVisee = tensionEnvoyee ~= nil and MembreController.porte(tensionEnvoyee) ~= nil
 	end
-	soinEnvoye = maintenir("Reparer", if next(soins) then modele else nil, soinEnvoye)
 end
-
-local NOMS = { Tete = "tête", Corps = "corps", Patte = "patte" }
 
 -- PC et manette : en bas à gauche. Téléphone : en haut à gauche, plus petit, hors des pouces.
 local function placer(tactile: boolean)
@@ -306,6 +302,45 @@ local function placer(tactile: boolean)
 	end
 end
 
+type Moment = { Membre: Instance?, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean }
+
+-- Touches utiles à cet instant : ce qu'on peut faire, jamais ce qui vient de se passer.
+local function conseiller(modele: Model, x: Moment)
+	local conseils: { AideController.Conseil } = {}
+	local function dis(touche: string, texte: string, vif: boolean?)
+		table.insert(conseils, { Touche = touche, Texte = texte, Vif = vif })
+	end
+	local grenades = (modele:GetAttribute("Grenades") or 0) :: number
+	local arme = if x.Membre then MembreController.arme(x.Membre) else nil
+	if grenades > 0 then
+		dis("Grenade", "LANCER LA GRENADE", true)
+	end
+	if priseDebut then
+		dis("Dash", "arracher d'un coup", true)
+	elseif modele:GetAttribute("Prise") then
+		dis("Bouger", "t'éloigner pour te dégager", true)
+	elseif x.Membre and x.Tend then
+		dis("Lancer", if armeVisee then "lâche pour lancer !" else "lâche, puis recommence pour lancer")
+	elseif arme then
+		dis("Frapper", if arme.Special then `frapper · 3e coup : {arme.Special}` else "frapper")
+		dis("Lancer", "lancer")
+	elseif x.Ecraser then
+		dis("Sauter", "lâche : retombe sur lui !", true)
+	elseif x.AuSol then
+		dis("Saisir", `ramasser : {MembreController.arme(x.AuSol).Nom:lower()}`)
+	elseif x.Patte then
+		dis("Saisir", "lui arracher la patte")
+	end
+	if x.Remettre then
+		dis("Remettre", "te remettre la patte", true)
+	end
+	AideController.montrer(true, {
+		Laser = if mode == "Rafale" then "Laser : rafale" else "Laser : rayon continu",
+		Saisir = if x.Membre then "Lancer" else "Saisir, arracher, ramasser",
+		Grenade = if grenades > 0 then `Lancer la grenade{if grenades > 1 then ` (x{grenades})` else ""}` else `Grenade (après {Combat.Grenade.Serie} destructions)`,
+	}, { Grenade = grenades > 0, Remettre = x.Remettre }, conseils)
+end
+
 local function rafraichir(dt: number)
 	mitrailler()
 	EffetsController.avancer(dt, AnimationController.bouche)
@@ -315,13 +350,12 @@ local function rafraichir(dt: number)
 		message.Visible = false
 	end
 	panneau.Visible = modele ~= nil
-	texteVise.Visible = false
 	local tactile = UserInputService.TouchEnabled and UserInputService:GetLastInputType() == Enum.UserInputType.Touch
 	boutonTir.Visible = modele ~= nil and tactile
 	boutonCoup.Visible = modele ~= nil and tactile
 	boutonArrache.Visible = modele ~= nil and tactile
 	boutonBloque.Visible = modele ~= nil and tactile
-	boutonRepare.Visible = modele ~= nil and tactile
+	boutonRemettre.Visible = modele ~= nil and tactile
 	for _, b in { boutonSaut, boutonDash, boutonMode, boutonGrenade } do
 		b.Visible = modele ~= nil and tactile
 	end
@@ -337,9 +371,10 @@ local function rafraichir(dt: number)
 		priseDebut = nil
 		table.clear(appuis)
 		table.clear(gardes)
-		table.clear(soins)
 		garder(nil)
+		VisionController.alerter(false)
 		VisionController.avancer(nil, dt)
+		AideController.montrer(false, {}, {}, {})
 		EtatRobot.montrer(schemaMoi, nil, "")
 		EtatRobot.montrer(schemaEnnemi, nil, "")
 		return
@@ -348,22 +383,14 @@ local function rafraichir(dt: number)
 	garder(modele)
 	local charge = 1 - (prochainTir - maintenant) / Combat.Recharge
 	boutonTir.BackgroundTransparency = if charge >= 1 then 0.1 else 0.65
-	ViseeController.etat(charge, maintenant < toucheJusqua)
+	ViseeController.etat(charge)
 
+	local ici = (modele.PrimaryPart :: BasePart).Position
+	VisionController.alerter(MembreController.colleeSur(modele.PrimaryPart :: BasePart) or MembreController.danger(ici, modele.Name))
 	VisionController.avancer((EtatRobot.vies(modele)), dt)
 	EtatRobot.montrer(schemaMoi, modele, "Ton robot")
-	local vieTete, vieCorps, viesPattes = EtatRobot.vies(modele)
-	local abime = vieTete < 1 or vieCorps < 1
-	local total = (vieTete + vieCorps) * 100
-	for _, vie in viesPattes do
-		abime = abime or vie < 100
-		total += vie
-	end
-	local touteVie = math.floor(total / (200 + 100 * #Arachnide.Pattes) * 100)
-	boutonRepare.BackgroundTransparency = if abime then 0.1 else 0.65
 	-- Saut en cours : est-il monté assez haut pour écraser ?
-	local place = (modele.PrimaryPart :: BasePart).Position
-	local dessous = workspace:Raycast(place, Vector3.new(0, -40, 0), rayonSol)
+	local dessous = workspace:Raycast(ici, Vector3.new(0, -40, 0), rayonSol)
 	local saut = if dessous then dessous.Distance - Arachnide.Racine.Hauteur else 0
 	if saut < 1 then
 		ecrasePret, aEcrase = false, false
@@ -393,70 +420,25 @@ local function rafraichir(dt: number)
 	local pret = cible ~= nil and maintenant >= prochainArrache and peut and not membre
 	AnimationController.designer(if pret then cible else nil, if pret then patteVisee else nil)
 	local lacetVu = ViseeController.regard(modele.PrimaryPart :: BasePart)
-	local auSol = if peut and not membre and not pret and lacetVu then MembreController.proche((modele.PrimaryPart :: BasePart).Position, lacetVu) else nil
+	local auSol = if peut and not membre and not pret and lacetVu then MembreController.proche(ici, lacetVu) else nil
+	-- Une place vide et une patte à y mettre, tenue ou au sol tout près.
+	local remise = Equilibre.placeVide(etat.Absentes) ~= nil
+		and not next(gardes)
+		and not modele:GetAttribute("Chute")
+		and not modele:GetAttribute("Prise")
+		and (if membre then MembreController.genre(membre) == "Patte" else MembreController.patteAutour(ici))
+	boutonRemettre.BackgroundTransparency = if remise then 0.1 else 0.65
 	MembreController.designer(auSol)
 	boutonArrache.Text = if membre then "LANCER" elseif auSol then "RAMASSER" else "ARRACHER"
 	boutonArrache.BackgroundTransparency = if pret or membre or auSol then 0.1 else 0.65
-	local manette = UserInputService:GetLastInputType().Name:match("^Gamepad") ~= nil
-	local nom = if membre then MembreController.arme(membre).Nom elseif auSol then MembreController.arme(auSol).Nom else ""
-	if MembreController.colleeSur(modele.PrimaryPart :: BasePart) then
-		texteAide.Text = "GRENADE COLLÉE SUR TOI !"
-	elseif MembreController.danger((modele.PrimaryPart :: BasePart).Position, modele.Name) then
-		texteAide.Text = "GRENADE ! Éloigne-toi vite !"
-	elseif priseDebut then
-		local part = math.clamp((maintenant - priseDebut) / Combat.DureePrise, 0, 1)
-		texteAide.Text = `Ne lâche pas ! {math.floor(part * 100)} % · dash : arrache d'un coup`
-	elseif modele:GetAttribute("Prise") then
-		texteAide.Text = "Il te tient : éloigne-toi !"
-	elseif modele:GetAttribute("Chute") then
-		texteAide.Text = "Équilibre perdu !"
-	elseif modele:GetAttribute("Repare") then
-		texteAide.Text = `Réparation : {touteVie} %`
-	elseif next(soins) then
-		texteAide.Text = if abime then "Pas maintenant : tu viens d'être touché" else "Ton robot est comme neuf"
-	elseif etat.Restantes == 0 and abime and not adversaire then
-		texteAide.Text = if tactile then "Répare-toi pour refaire tes pattes" elseif manette then "Maintiens croix bas : refaire tes pattes" else "Maintiens G : refaire tes pattes"
-	elseif etat.Restantes == 0 then
-		texteAide.Text = "Plus de pattes : il te reste le canon"
-	elseif tend then
-		texteAide.Text = if membre and arme then "Vise, puis lâche pour lancer !"
-			elseif membre then `{nom} en main : tu peux relâcher`
-			elseif maintenant < prochainArrache then "La pince se prépare..."
-			else "Pince ouverte : touche une patte"
-	elseif modele:GetAttribute("Bloque") then
-		local _, site = ViseeController.regard(modele.PrimaryPart :: BasePart)
-		texteAide.Text = if Combat.gardeHaute(site or 0) then "En garde, devant et au-dessus" else "En garde · regarde en haut pour te protéger du dessus"
-	elseif saut > 1.5 and not aEcrase then
-		texteAide.Text = if ecrasePret then "Assez haut : retombe sur lui !" else "Double saut ou vol pour écraser"
-	elseif membre then
-		local coups = `{membre:GetAttribute("Coups") or 0} coups`
-		texteAide.Text = if tactile then `{nom} · COUP : frapper ({coups}) · LANCER`
-			elseif manette then `{nom} · RT : frapper ({coups}) · maintenir : lancer`
-			else `{nom} · clic : frapper ({coups}) · maintenir : lancer`
-	elseif auSol then
-		texteAide.Text = if tactile then `À ramasser : {nom}` elseif manette then `Maintiens RT : ramasser ({nom})` else `Maintiens le clic : ramasser ({nom})`
-	elseif pret and patteVisee then
-		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "Maintiens RT : saisir la patte" else "Maintiens le clic : saisir la patte"
-	elseif abime and not adversaire then
-		texteAide.Text = if tactile then "Tu peux te réparer" elseif manette then "Maintiens croix bas : te réparer" else "Maintiens G : te réparer"
-	elseif not etat.Debout then
-		texteAide.Text = "Trop de pattes perdues : tu rampes"
-	else
-		local n = math.floor(maintenant / 5) % 4
-		texteAide.Text = if tactile then ""
-			elseif n == 0 then (if manette then "RT : coup, maintenir : saisir · LT : laser" else "Clic : coup, maintenir : saisir · droit : laser")
-			elseif n == 1 then (if manette then "A : sauter · A x2 : double saut" else "Espace : sauter · x2 : double saut")
-			elseif n == 2 then (if manette then "Maintenir A : voler · R1 : dash" else "Maintenir Espace : voler · Maj : dash")
-			else (if manette then "L1 : bloquer · croix droite : rafale ou rayon" else "F : bloquer · C : rafale ou rayon")
-	end
-	-- Partie que toucherait un coup.
-	local proche = plusProche(modele, if membre then MembreController.arme(membre).Portee else Combat.PorteeCoup)
-	texteVise.Visible = proche ~= nil and message.Visible == false
-	if proche then
-		local r = proche.PrimaryPart :: BasePart
-		local zone = Combat.zone(ViseeController.siteVers(r), (r.Position - (modele.PrimaryPart :: BasePart).Position).Magnitude)
-		texteVise.Text = `Coup : {NOMS[zone]}`
-	end
+	conseiller(modele, {
+		Membre = membre,
+		AuSol = auSol,
+		Patte = pret,
+		Tend = tend,
+		Remettre = remise,
+		Ecraser = ecrasePret and adversaire ~= nil,
+	})
 end
 
 local function interface()
@@ -468,7 +450,7 @@ local function interface()
 	panneau.Name = "Etat"
 	panneau.AnchorPoint = Vector2.new(0.5, 1)
 	panneau.Position = UDim2.new(0.5, 0, 1, -10)
-	panneau.Size = UDim2.fromOffset(290, 68)
+	panneau.Size = UDim2.fromOffset(290, 48)
 	panneau.BackgroundColor3 = FOND
 	panneau.BackgroundTransparency = 0.25
 	panneau.Visible = false
@@ -521,23 +503,9 @@ local function interface()
 		t.TextStrokeTransparency = 0.6
 		return t
 	end
-	texteAide = texte(12)
-	texteAide.Position = UDim2.fromOffset(6, 46)
-	texteAide.Size = UDim2.new(1, -12, 0, 16)
-	texteAide.TextScaled = true -- un texte long rétrécit au lieu de dépasser
-	local taille = Instance.new("UITextSizeConstraint")
-	taille.MaxTextSize = 12
-	taille.Parent = texteAide
-	texteAide.Parent = panneau
-	texteVise = texte(14)
-	texteVise.AnchorPoint = Vector2.new(0.5, 0)
-	texteVise.Position = UDim2.new(0.5, 0, 0.2, 24)
-	texteVise.Size = UDim2.fromOffset(200, 20)
-	texteVise.Visible = false
-	texteVise.Parent = gui
 	cadreSerie = Instance.new("Frame")
 	cadreSerie.AnchorPoint = Vector2.new(0.5, 0)
-	cadreSerie.Position = UDim2.new(0.5, 0, 0, 58)
+	cadreSerie.Position = UDim2.new(0.5, 0, 0, 98) -- sous le bouton du menu
 	cadreSerie.Size = UDim2.fromOffset(250, 26)
 	cadreSerie.BackgroundColor3 = FOND
 	cadreSerie.BackgroundTransparency = 0.15
@@ -582,14 +550,10 @@ local function interface()
 			gardes[entree] = true
 		end
 	end)
-	boutonRepare = bouton("Reparer", "RÉPARER", 62, -160, -262)
-	boutonRepare.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
-	boutonRepare.TextSize = 11
-	boutonRepare.InputBegan:Connect(function(entree)
-		if entree.UserInputType == Enum.UserInputType.Touch then
-			soins[entree] = true
-		end
-	end)
+	boutonRemettre = bouton("Remettre", "REMETTRE", 66, -160, -262)
+	boutonRemettre.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
+	boutonRemettre.TextSize = 11
+	boutonRemettre.Activated:Connect(remettre)
 	local bleu = Color3.fromRGB(20, 130, 185)
 	boutonSaut = bouton("Saut", "SAUT", 76, -258, -68)
 	boutonSaut.BackgroundColor3 = bleu
@@ -619,7 +583,6 @@ local function interface()
 		appuis[entree] = nil
 		gardes[entree] = nil
 		tensions[entree] = nil
-		soins[entree] = nil
 		PilotageController.sauter(entree, false)
 	end)
 	boutonArrache.InputBegan:Connect(function(entree)
@@ -685,7 +648,7 @@ local function etiquette(modele: Model)
 	panneauVie.Parent = racine
 end
 
-type Touche = { Zone: string, Arrachee: boolean, Bloque: boolean, Lourd: boolean? }
+type Touche = { Zone: string, Arrachee: boolean, Bloque: boolean, Lourd: boolean?, Arme: string?, Poussee: Vector3? }
 
 local function ecouter()
 	local function evenement(nom: string): RemoteEvent
@@ -697,37 +660,54 @@ local function ecouter()
 			AnimationController.reculer(modele)
 		end
 	end)
+	local function mien(modele: Model?): boolean
+		return modele ~= nil and modele:GetAttribute("Pilote") == joueur.UserId
+	end
+	-- Un de nos coups porte : le viseur le montre tout de suite.
+	local function porter(info: Touche)
+		local tete = info.Zone == "Tete"
+		ViseeController.marquer(if info.Bloque then BLEU elseif tete or info.Arrachee then ROUGE else Color3.new(1, 1, 1), info.Arrachee or tete or info.Lourd == true)
+		EffetsController.tic(tete or info.Arrachee)
+	end
 	-- Suites d'une touche sur nous ou par nous. `force` : trouble de la vue si la tête est touchée.
 	local function touche(auteur: Model?, cible: Model, info: Touche, force: number)
-		local nous = cible:GetAttribute("Pilote") == joueur.UserId
-		if auteur and auteur:GetAttribute("Pilote") == joueur.UserId then
-			toucheJusqua = os.clock() + 0.25
-			if info.Arrachee then
-				dire("Patte arrachée !", 1.5)
-			elseif info.Bloque then
-				dire("Bloqué !", 0.7)
-			elseif info.Lourd then
-				dire("Coup lourd !", 0.8)
-			end
-		elseif nous and info.Bloque then
-			dire("Bien bloqué !", 0.7)
+		if mien(auteur) and auteur ~= cible then
+			porter(info)
 		end
-		if nous and info.Zone == "Tete" then
+		if mien(cible) and info.Zone == "Tete" then
 			VisionController.troubler(if info.Bloque then force * 0.25 else force)
+		end
+	end
+	-- Un laser atteint un robot : la carrosserie s'illumine, fond et recule.
+	local function bruler(auteur: Model?, cible: Model, position: Vector3, info: Touche, force: number)
+		local r, a = cible.PrimaryPart, if auteur then auteur.PrimaryPart else nil
+		local vers = if r and a then r.Position - a.Position else Vector3.new(0, -1, 0)
+		vers = if vers.Magnitude > 0.1 then vers.Unit else Vector3.new(0, -1, 0)
+		if info.Bloque then
+			EffetsController.parade(position, -vers)
+		else
+			local place = AnimationController.encaisser(cible, position, vers, force, force > 0.5 or math.random() < 0.35)
+			if force > 0.5 then
+				EffetsController.impactRobot(place, -vers, info.Arrachee)
+			else
+				EffetsController.ronger(place, -vers)
+			end
+			if info.Arrachee then
+				EffetsController.arrachage(place)
+			end
+		end
+		if mien(cible) then
+			PilotageController.pousser(info.Poussee or Vector3.zero)
+			VisionController.secouer(if info.Bloque then 0.2 else 0.25 + 0.35 * force)
 		end
 	end
 	evenement("ImpactVu").OnClientEvent:Connect(function(modele: Model?, n: number, position: Vector3, normale: Vector3, cible: Model?, info: Touche)
 		local aMontrer = if modele then EffetsController.finir(`{modele.Name}/{n}`, position) else true
-		if aMontrer then
-			EffetsController.impactLaser(position, normale)
-		end
-		if info.Bloque then
-			EffetsController.parade(position, normale)
-		elseif info.Arrachee then
-			EffetsController.impact(position, true)
-		end
 		if cible then
+			bruler(modele, cible, position, info, 0.9)
 			touche(modele, cible, info, 0.35)
+		elseif aMontrer then
+			EffetsController.impactLaser(position, normale)
 		end
 	end)
 	evenement("RayonVu").OnClientEvent:Connect(function(modele: Model?, point: Vector3, cible: Model?, info: Touche?)
@@ -736,15 +716,28 @@ local function ecouter()
 		end
 		-- Le nôtre est déjà dessiné, plus précisément.
 		local bouche = AnimationController.bouche(modele)
-		if bouche and modele:GetAttribute("Pilote") ~= joueur.UserId then
+		if bouche and not mien(modele) then
 			EffetsController.rayon(modele, bouche.Position, point)
 		end
 		if cible and info then
-			if info.Arrachee then
-				EffetsController.impact(point, true)
-			end
+			bruler(modele, cible, point, info, 0.45)
 			touche(modele, cible, info, 0.15)
 		end
+	end)
+	evenement("GesteVu").OnClientEvent:Connect(function(modele: Model?, bras: number?, lacet: number, rang: number)
+		if not modele then
+			return
+		elseif mien(modele) then
+			serie = rang -- le nôtre est déjà parti : on se cale seulement sur la série du serveur
+		else
+			AnimationController.coup(modele, bras, lacet, rang)
+		end
+	end)
+	evenement("PlasmaVu").OnClientEvent:Connect(function(_: Model?, place: Vector3, vers: Vector3)
+		EffetsController.plasma(place, vers)
+	end)
+	evenement("SeismeVu").OnClientEvent:Connect(function(_: Model?, place: Vector3, lourd: boolean)
+		EffetsController.seisme(place, lourd)
 	end)
 	evenement("EcraseVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, direct: boolean, poussee: Vector3, arrachee: boolean, bloque: boolean)
 		if not (modele and cible and modele.PrimaryPart and cible.PrimaryPart) then
@@ -762,68 +755,47 @@ local function ecouter()
 			EffetsController.impact(cible.PrimaryPart.Position + Vector3.new(0, 2, 0), true)
 		end
 		if modele:GetAttribute("Pilote") == joueur.UserId then
-			toucheJusqua = os.clock() + 0.3
-			dire(if bloque then "Il a bloqué !" elseif arrachee then "Patte arrachée !" elseif direct then "Écrasé !" else "Onde de choc !", 1.2)
+			porter({ Zone = "Corps", Arrachee = arrachee, Bloque = bloque, Lourd = direct })
 			if direct then
 				ecrasePret, aEcrase = false, true -- il faut retoucher le sol avant de recommencer
 				PilotageController.pousser(-poussee.Unit * 10, 15)
 			end
 		elseif cible:GetAttribute("Pilote") == joueur.UserId then
-			dire(if bloque then "Bloqué !" elseif direct then "Il t'a écrasé !" else "Onde de choc !", 1.2)
 			VisionController.troubler(if bloque then 0.15 elseif direct then 0.9 else 0.4)
 			PilotageController.pousser(poussee)
 		end
 	end)
-	evenement("CoupVu").OnClientEvent:Connect(function(modele: Model?, bras: number?, lacet: number, cible: Model?, position: Vector3, poussee: Vector3, info: Touche)
-		local mien = modele ~= nil and modele:GetAttribute("Pilote") == joueur.UserId
-		if modele and not mien then
-			AnimationController.coup(modele, bras, lacet)
-		end
+	evenement("CoupVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3, poussee: Vector3, info: Touche)
 		if not cible then
 			return
 		end
-		-- La pince met un instant à arriver.
-		task.delay(if mien then 0 else Combat.DureeCoup * 0.35, function()
-			if info.Bloque then
-				EffetsController.parade(position, -poussee)
-			else
-				EffetsController.impact(position, info.Arrachee or info.Lourd == true)
+		if info.Bloque then
+			EffetsController.parade(position, -poussee)
+		else
+			EffetsController.impact(position, info.Arrachee or info.Lourd == true)
+			if info.Arme then
+				EffetsController.coupArme(info.Arme, position, info.Lourd == true)
 			end
-			touche(modele, cible, info, if info.Lourd then 0.85 else 0.5)
-		end)
-		if cible:GetAttribute("Pilote") == joueur.UserId then
+		end
+		touche(modele, cible, info, if info.Lourd then 0.85 else 0.5)
+		if mien(cible) then
 			PilotageController.pousser(poussee)
 		end
 	end)
 	evenement("DetruitVu").OnClientEvent:Connect(function(auteur: Model?, cible: Model?, serie: number, gagne: boolean)
-		if not cible or cible:GetAttribute("Pilote") == joueur.UserId then
+		if not (auteur and cible) or mien(cible) then
 			return
-		end
-		local titre = cible:GetAttribute("Titre") or cible.Name
-		if auteur and auteur:GetAttribute("Pilote") == joueur.UserId then
+		elseif mien(auteur) then
 			local r = auteur.PrimaryPart
 			if r and (serie > 1 or gagne) then
 				EffetsController.serie(r.Position - Vector3.new(0, 3, 0), gagne)
+				dire(if gagne then `SÉRIE DE {serie} ! Grenade gagnée !`
+					elseif serie == 2 then "DOUBLE ! Encore un pour la grenade"
+					else `SÉRIE DE {serie} ! Inarrêtable !`, 3)
 			end
-			dire(if gagne then `SÉRIE DE {serie} ! Grenade gagnée !`
-				elseif serie == 2 then "DOUBLE ! Encore un pour la grenade"
-				elseif serie > 2 then `SÉRIE DE {serie} ! Inarrêtable !`
-				elseif cible:GetAttribute("Pilote") == 0 then "Gagné ! Tu peux invoquer un autre robot"
-				else `{titre} est détruit !`, 3)
-		elseif auteur and serie > 1 then
+		elseif serie > 1 then
 			dire(`{auteur:GetAttribute("Titre") or auteur.Name} : série de {serie} !`, 2.5)
-		else
-			dire(`{titre} est détruit !`, 3)
 		end
-	end)
-	task.spawn(function()
-		-- Une arme rare arrive : tout le monde est prévenu.
-		workspace:WaitForChild("Membres").ChildAdded:Connect(function(fiche)
-			local genre = fiche:GetAttribute("Genre") :: string?
-			if genre and table.find(Armes.AuSol, genre) then
-				dire(`{Armes.Liste[genre].Nom} : elle tombe dans l'arène !`, 3.5)
-			end
-		end)
 	end)
 	evenement("GrenadeVue").OnClientEvent:Connect(function(place: Vector3, touches: { { Cible: Model?, Bloque: boolean, Poussee: Vector3 } })
 		EffetsController.grenade(place)
@@ -846,8 +818,6 @@ local function ecouter()
 		touche(modele, cible, info, 0.85)
 		if cible:GetAttribute("Pilote") == joueur.UserId then
 			PilotageController.pousser(poussee)
-		elseif modele and modele:GetAttribute("Pilote") == joueur.UserId and not (info.Bloque or info.Arrachee) then
-			dire("En plein dedans !", 1)
 		end
 	end)
 	evenement("ChargeVue").OnClientEvent:Connect(function(modele: Model?, cible: Model?, poussee: Vector3, info: Touche)
@@ -863,9 +833,6 @@ local function ecouter()
 		touche(modele, cible, info, 0.4)
 		if modele:GetAttribute("Pilote") == joueur.UserId then
 			PilotageController.arreter(-poussee.Unit * 7)
-			if not (info.Bloque or info.Arrachee) then
-				dire("Percuté !", 1)
-			end
 		elseif cible:GetAttribute("Pilote") == joueur.UserId then
 			PilotageController.pousser(poussee)
 			VisionController.secouer(0.9)
@@ -881,11 +848,9 @@ local function ecouter()
 			prochainArrache = os.clock() + Combat.RechargeArracher
 			priseDebut = os.clock()
 			PilotageController.pousser(elan)
-		elseif cible:GetAttribute("Pilote") == joueur.UserId then
-			dire("Il te tient une patte : éloigne-toi !", Combat.DureePrise)
 		end
 	end)
-	evenement("ArracheVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3, reussi: boolean, violent: boolean)
+	evenement("ArracheVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3, reussi: boolean)
 		if modele and cible then
 			AnimationController.relacher(modele, cible, reussi)
 		end
@@ -894,9 +859,9 @@ local function ecouter()
 		end
 		if modele and modele:GetAttribute("Pilote") == joueur.UserId then
 			priseDebut = nil
-			dire(if violent then "Arrachée d'un coup !" elseif reussi then "Patte arrachée !" else "Prise perdue", 1.5)
-		elseif cible and cible:GetAttribute("Pilote") == joueur.UserId then
-			dire(if reussi then "On t'a arraché une patte !" else "Tu t'es dégagé !", 1.5)
+			if reussi then
+				porter({ Zone = "Patte", Arrachee = true, Bloque = false })
+			end
 		end
 	end)
 end
@@ -947,8 +912,10 @@ function CombatController.demarrer()
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.F, Enum.KeyCode.ButtonL1)
 
-	ContextActionService:BindAction("Reparer", function(_, etat)
-		soins.touche = if etat == Enum.UserInputState.Begin and ViseeController.tir() then true else nil
+	ContextActionService:BindAction("Remettre", function(_, etat)
+		if etat == Enum.UserInputState.Begin then
+			remettre()
+		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.G, Enum.KeyCode.DPadDown)
 
@@ -957,11 +924,6 @@ function CombatController.demarrer()
 		local robots = workspace:WaitForChild("Robots")
 		local function suivre(modele: Instance)
 			task.spawn(etiquette, modele :: Model)
-			modele:GetAttributeChangedSignal("Detruit"):Connect(function()
-				if modele:GetAttribute("Pilote") == joueur.UserId then
-					dire("Robot détruit ! Un nouveau arrive...", Combat.Retour)
-				end
-			end)
 		end
 		robots.ChildAdded:Connect(suivre)
 		for _, modele in robots:GetChildren() do
