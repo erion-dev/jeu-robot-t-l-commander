@@ -1,0 +1,52 @@
+--!strict
+-- Réglages du robot arachnide : pattes, allure, vitesse, couleurs.
+-- Repère du robot : X à droite, Y en haut, -Z devant, origine au sol sous le corps.
+
+export type Patte = {
+	Nom: string,
+	Cote: "D" | "G", -- maillage à utiliser (les deux sont des miroirs)
+	Hanche: Vector3,
+	Azimut: number, -- direction du pied au repos : 0 = devant, positif vers la droite (radians)
+	Decalage: number, -- décalage dans le cycle de marche (0 à 1)
+}
+
+local HAUTEUR_HANCHE = 3.956
+local pattes: { Patte } = {}
+
+-- Une patte avant droite et ses trois reflets. Deux pattes voisines ne se lèvent jamais ensemble.
+local function quatuor(nom: string, x: number, z: number, degres: number, groupe: number, retard: number)
+	for _, avant in { true, false } do
+		for _, droite in { true, false } do
+			local azimut = math.rad(if avant then degres else 180 - degres)
+			local memeGroupe = avant == droite
+			table.insert(pattes, {
+				Nom = `{nom}{if avant then "Avant" else "Arriere"}{if droite then "Droite" else "Gauche"}`,
+				Cote = if memeGroupe then "D" else "G",
+				Hanche = Vector3.new(if droite then x else -x, HAUTEUR_HANCHE, if avant then -z else z),
+				Azimut = if droite then azimut else -azimut,
+				Decalage = (groupe + (if memeGroupe then 0 else 0.5) + (if avant then 0 else retard)) % 1,
+			} :: Patte)
+		end
+	end
+end
+quatuor("Longue", 1.275, 2.54, 20, 0, 0.06)
+quatuor("Laterale", 1.94, 1.58, 56, 0.5, 0.06)
+
+return {
+	Pattes = pattes,
+	HauteurCorps = 0.05, -- de l'origine du modèle au-dessus du sol
+	PivotTete = Vector3.new(0, 5.775, 0),
+	RayonPied = 3.75, -- distance hanche-pied au repos, vue de dessus
+	Vitesse = 11, -- studs par seconde
+	Acceleration = 26,
+	Rotation = 2, -- radians par seconde
+	Foulee = { Min = 1.1, Max = 2.1 }, -- chemin parcouru pied posé, lent puis rapide
+	PartPosee = 0.56, -- part du cycle où le pied est au sol
+	Levee = { Min = 0.55, Max = 1.05 },
+	Racine = { Taille = Vector3.new(6, 3, 6), Hauteur = 4.2 }, -- boîte de collision, centre au-dessus du sol
+	Couleurs = {
+		Coque = Color3.fromRGB(222, 224, 228),
+		Noyau = Color3.fromRGB(52, 55, 62),
+		Accent = Color3.fromRGB(255, 122, 24),
+	},
+}

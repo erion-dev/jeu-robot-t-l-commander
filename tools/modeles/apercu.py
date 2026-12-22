@@ -1,0 +1,75 @@
+"""Aperçu du robot animé par le vrai code Luau, sans Roblox.
+  lune run dev/tests/demarche.test.luau poses.json
+  python3 tools/modeles/apercu.py poses.json dossier [--images 20,80] [--vue persp|cote|dessus|face] [--res 700]
+Écrit dossier/<vue>_<image>.png (toutes les images sans --images)."""
+import argparse, json, math, os, re
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # Roblox -> Blender
+VUES = {"persp": (0.9, 1.1, 0.55), "cote": (1, 0, 0.08), "dessus": (0, -0.01, 1), "face": (0, 1, 0.1), "arriere": (-0.8, -1.2, 0.6)}
+
+a = argparse.ArgumentParser()
+for x in ("poses", "dossier"): a.add_argument(x)
+a.add_argument("--images"); a.add_argument("--vue", default="persp"); a.add_argument("--res", type=int, default=700)
+a.add_argument("--qualite", type=int, default=16); a.add_argument("--cadre", type=float, default=17); a.add_argument("--part", default="0/1")
+a = a.parse_args()
+
+def mat(nom, c, rough=.45, metal=0., emit=0.):
+    m = bpy.data.materials.new(nom); m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*c, 1); b.inputs["Roughness"].default_value = rough; b.inputs["Metallic"].default_value = metal
+    b.inputs["Emission Color"].default_value = (*c, 1); b.inputs["Emission Strength"].default_value = emit
+    return m
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Arachnide.glb"))
+M = {"Coque": mat("c", (.72, .74, .77)), "Noyau": mat("n", (.035, .038, .05), .4, .6), "Accent": mat("a", (1, .19, .01), .5, 0, 1.6)}
+def couleur(n): return "Accent" if n.endswith("Lumiere") else "Coque" if n.endswith("Coque") else "Noyau"
+fiche = {}
+for l in open(os.path.join(ROOT, "src/shared/Robots/ArachnideFiche.luau"), encoding="utf-8"):
+    m = re.search(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', l)
+    if m: fiche[m[1]] = (m[2], Vector([float(x) for x in m[3].split(",")]))
+src = {n: bpy.data.objects[n].data for n in fiche}
+for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+s = bpy.context.scene
+def lien(n, data):
+    o = bpy.data.objects.new(n, data); s.collection.objects.link(o); return o
+montes = []  # (objet, chemin, décalage)
+for n, (seg, c) in fiche.items():
+    src[n].materials.clear(); src[n].materials.append(M[couleur(n)])
+    for q in ([None] if seg in ("Corps", "Tete") else [i for i in range(8)]):
+        montes.append((n, seg, q, c))
+images = json.load(open(a.poses))
+objs = []
+for n, seg, q, c in montes:
+    if q is not None and images[0]["Pattes"][q]["Cote"] != seg[-1]: continue
+    objs.append((lien(n, src[n]), seg, q, B @ Matrix.Translation(c) @ B.inverted()))
+def cf(v): return B @ Matrix(((v[3], v[4], v[5], v[0]), (v[6], v[7], v[8], v[1]), (v[9], v[10], v[11], v[2]), (0, 0, 0, 1))) @ B.inverted()
+
+# sol : même relief que le test
+g = bpy.data.meshes.new("sol"); f = lambda y: max(0, min(2.2, (y - 22) * .28))
+ys = [-60, 0, 22, 22 + 2.2 / .28, 90]
+g.from_pydata([(x, y, f(y)) for y in ys for x in (-60, 60)], [], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(4)])
+gm = mat("sol", (.2, .23, .28), .9); nt = gm.node_tree; ch = nt.nodes.new("ShaderNodeTexChecker"); ch.inputs["Scale"].default_value = .25
+ch.inputs["Color1"].default_value = (.17, .19, .23, 1); ch.inputs["Color2"].default_value = (.23, .26, .31, 1)
+tc = nt.nodes.new("ShaderNodeTexCoord"); nt.links.new(tc.outputs["Object"], ch.inputs["Vector"]); nt.links.new(ch.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+g.materials.append(gm); lien("sol", g)
+
+s.render.engine = "CYCLES"; s.cycles.samples = a.qualite; s.cycles.use_denoising = True; s.cycles.max_bounces = 3
+s.render.threads_mode = "AUTO"; s.render.use_persistent_data = True
+s.render.resolution_x = a.res; s.render.resolution_y = int(a.res * .8); s.view_settings.view_transform = "Standard"
+w = bpy.data.worlds.new("w"); s.world = w; w.use_nodes = True; w.node_tree.nodes["Background"].inputs[0].default_value = (.5, .6, .75, 1); w.node_tree.nodes["Background"].inputs[1].default_value = .8
+l = lien("l", bpy.data.lights.new("l", "SUN")); l.data.energy = 3; l.data.angle = .1; l.rotation_euler = (.6, .35, .4)
+cam = lien("cam", bpy.data.cameras.new("cam")); s.camera = cam; cam.data.type = "ORTHO"; cam.data.ortho_scale = a.cadre; cam.data.clip_end = 400
+os.makedirs(a.dossier, exist_ok=True)
+nums = [int(x) for x in a.images.split(",")] if a.images else list(range(len(images)))
+k, n = map(int, a.part.split("/"))
+for i in nums[k::n]:
+    im = images[i]
+    for o, seg, q, loc in objs:
+        o.matrix_world = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]]) @ loc
+    r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + .6)); v = Vector(VUES[a.vue]).normalized()
+    cam.location = cible + v * 80; cam.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
+    s.render.filepath = os.path.abspath(os.path.join(a.dossier, f"{a.vue}_{i:04}.png")); bpy.ops.render.render(write_still=True)

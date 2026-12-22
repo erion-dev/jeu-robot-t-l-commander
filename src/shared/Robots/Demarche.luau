@@ -1,0 +1,228 @@
+--!strict
+-- Marche du robot arachnide, calculée à chaque image à partir du seul déplacement de sa racine :
+-- chaque écran l'anime lui-même, rien ne passe par le réseau. Calcul pur, testé hors de Roblox.
+--
+-- Un pied posé ne bouge plus. Quand son tour vient dans le cycle, il se lève et vise l'endroit où
+-- sera sa place au milieu de son prochain appui. À l'arrêt, les pieds mal placés se rangent.
+
+local Cinematique = require(script.Parent.Cinematique)
+
+export type Sol = (position: Vector3) -> number? -- hauteur du sol sous un point
+type Pied = { Position: Vector3, Depart: Vector3, Arrivee: Vector3, Avance: number? }
+export type Segments = {
+	Corps: CFrame,
+	Tete: CFrame,
+	Pattes: { Cinematique.Pose },
+	Poses: { Vector3 }, -- pieds qui viennent de toucher le sol
+}
+
+local Demarche = {}
+Demarche.__index = Demarche
+
+local TAU = 2 * math.pi
+local ARRET = 0.35 -- vitesse des pieds sous laquelle le robot est considéré arrêté
+local TOLERANCE = 0.35 -- écart accepté à l'arrêt
+
+local function vers(actuel: number, but: number, rapidite: number, dt: number): number
+	return but + (actuel - but) * math.exp(-rapidite * dt)
+end
+
+local function plat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function lacetDe(cf: CFrame): number
+	local avant = cf.LookVector
+	return math.atan2(-avant.X, -avant.Z)
+end
+
+local function ecart(a: number, b: number): number
+	return (a - b + math.pi) % TAU - math.pi
+end
+
+-- robot : module de réglages (Arachnide). mesures : fiche du modèle.
+function Demarche.new(robot: any, mesures: any, racine: CFrame, sol: Sol)
+	local self = setmetatable({
+		robot = robot,
+		mesures = mesures,
+		sol = sol,
+		phase = 0,
+		temps = 0,
+		position = racine.Position,
+		lacet = lacetDe(racine),
+		vitesse = Vector3.zero,
+		rotation = 0,
+		elan = Vector3.zero, -- vitesse lissée lentement : l'écart avec la vraie donne l'inclinaison
+		hauteur = 0,
+		chute = 0,
+		tangage = 0,
+		roulis = 0,
+		tete = 0,
+		pieds = {} :: any,
+	}, Demarche)
+	self:replacer(racine)
+	return self
+end
+
+function Demarche.place(self: any, i: number, position: Vector3, lacet: number): Vector3
+	local patte = self.robot.Pattes[i]
+	local r = self.robot.RayonPied
+	local locale = plat(patte.Hanche) + Vector3.new(math.sin(patte.Azimut) * r, 0, -math.cos(patte.Azimut) * r)
+	local p = position + CFrame.Angles(0, lacet, 0) * locale
+	local base = position.Y - self.robot.Racine.Hauteur
+	local y = self.sol(Vector3.new(p.X, position.Y, p.Z))
+	-- Un trou ou un mur : le pied reste près de la hauteur normale.
+	return Vector3.new(p.X, math.clamp(y or base, base - 2.4, base + 2.6), p.Z)
+end
+
+-- Remet tous les pieds à leur place (apparition, téléportation).
+function Demarche.replacer(self: any, racine: CFrame)
+	self.position = racine.Position
+	self.lacet = lacetDe(racine)
+	self.vitesse, self.elan, self.rotation = Vector3.zero, Vector3.zero, 0
+	local somme = 0
+	for i in self.robot.Pattes do
+		local p = self:place(i, self.position, self.lacet)
+		self.pieds[i] = { Position = p, Depart = p, Arrivee = p, Avance = nil }
+		somme += p.Y
+	end
+	self.hauteur = somme / #self.robot.Pattes + self.robot.HauteurCorps
+	self.chute = 0
+end
+
+function Demarche.avancer(self: any, racine: CFrame, dt: number): Segments
+	local robot = self.robot
+	dt = math.clamp(dt, 1e-4, 0.1)
+	if (racine.Position - self.position).Magnitude > 8 then
+		self:replacer(racine)
+	end
+
+	-- Vitesse mesurée sur la racine (marche aussi pour les robots des autres joueurs).
+	local lacet = lacetDe(racine)
+	local lisse = 1 - math.exp(-18 * dt)
+	self.vitesse = self.vitesse:Lerp(plat(racine.Position - self.position) / dt, lisse)
+	self.rotation += (ecart(lacet, self.lacet) / dt - self.rotation) * lisse
+	self.elan = self.elan:Lerp(self.vitesse, 1 - math.exp(-5 * dt))
+	self.position, self.lacet = racine.Position, lacet
+	self.temps += dt
+
+	local allure = self.vitesse.Magnitude + math.abs(self.rotation) * 6.3
+	local part = math.clamp(allure / robot.Vitesse, 0, 1)
+	local bouge = allure > ARRET
+	local foulee = robot.Foulee.Min + (robot.Foulee.Max - robot.Foulee.Min) * part
+	local cadence = math.clamp(allure * robot.PartPosee / foulee, 0.8, 3.8)
+	local dureePas = (1 - robot.PartPosee) / cadence
+	local dureeAppui = robot.PartPosee / cadence
+	local levee = robot.Levee.Min + (robot.Levee.Max - robot.Levee.Min) * part
+	local avantPhase = self.phase
+	if bouge then
+		self.phase = (self.phase + cadence * dt) % 1
+	end
+
+	-- Pieds en l'air dans chacun des deux groupes : à l'arrêt, un seul groupe se range à la fois.
+	local enLair = { [0] = 0, [1] = 0 }
+	for i, pied in self.pieds do
+		if pied.Avance then
+			enLair[if robot.Pattes[i].Decalage >= 0.45 then 1 else 0] += 1
+		end
+	end
+
+	local poses: { Vector3 } = {}
+	for i, pied in self.pieds do
+		local patte = robot.Pattes[i]
+		if pied.Avance == nil then
+			local leve = false
+			if bouge then
+				local avant = (avantPhase + patte.Decalage) % 1
+				local apres = (self.phase + patte.Decalage) % 1
+				leve = avant < robot.PartPosee and apres >= robot.PartPosee
+				if not leve then
+					-- Secours : pied trop loin (changement brusque de direction).
+					local ici = self:place(i, self.position, self.lacet)
+					leve = enLair[0] + enLair[1] < 5
+						and plat(pied.Position - ici).Magnitude > robot.Foulee.Max * 0.85
+				end
+			else
+				local groupe = if patte.Decalage >= 0.45 then 1 else 0
+				local ici = self:place(i, self.position, self.lacet)
+				leve = (pied.Position - ici).Magnitude > TOLERANCE and enLair[1 - groupe] == 0
+			end
+			if leve then
+				enLair[if patte.Decalage >= 0.45 then 1 else 0] += 1
+				pied.Depart = pied.Position
+				pied.Avance = 0
+			end
+		end
+
+		local avance = pied.Avance
+		if avance then
+			avance = math.min(avance + dt / (if bouge then dureePas else 0.22), 1)
+			local futur = if bouge then (1 - avance) * dureePas + dureeAppui / 2 else 0
+			pied.Arrivee =
+				self:place(i, self.position + self.vitesse * futur, self.lacet + self.rotation * futur)
+			local doux = avance * avance * (3 - 2 * avance)
+			local arc = math.sin(math.pi * avance ^ 0.85)
+			local marche = math.max(0, pied.Arrivee.Y - pied.Depart.Y) * 0.5
+			pied.Position = pied.Depart:Lerp(pied.Arrivee, doux)
+				+ Vector3.new(0, arc * ((if bouge then levee else 0.45) + marche), 0)
+			if avance >= 1 then
+				pied.Position = pied.Arrivee
+				pied.Avance = nil
+				table.insert(poses, pied.Position)
+				self.chute -= 0.35 * part -- le corps encaisse le pas
+			else
+				pied.Avance = avance
+			end
+		end
+	end
+
+	-- Corps : hauteur sur ressort et pente d'après les pieds, inclinaison d'après l'élan.
+	local repere = CFrame.new(self.position) * CFrame.Angles(0, self.lacet, 0)
+	local somme, avantY, droiteY, poidsZ, poidsX = 0, 0, 0, 0, 0
+	for i, pied in self.pieds do
+		local y = if pied.Avance then pied.Depart.Y + (pied.Arrivee.Y - pied.Depart.Y) * pied.Avance else pied.Position.Y
+		local repos = plat(robot.Pattes[i].Hanche)
+			+ Vector3.new(math.sin(robot.Pattes[i].Azimut), 0, -math.cos(robot.Pattes[i].Azimut)) * robot.RayonPied
+		somme += y
+		avantY += y * -repos.Z
+		poidsZ += repos.Z * repos.Z
+		droiteY += y * repos.X
+		poidsX += repos.X * repos.X
+	end
+	local souffle = math.sin(self.temps * 1.7) * 0.05 * (1 - part)
+	local but = somme / #self.pieds + robot.HauteurCorps + souffle + math.sin(self.phase * 2 * TAU) * 0.07 * part
+	local pas = dt / 2
+	for _ = 1, 2 do
+		self.chute += ((but - self.hauteur) * 190 - self.chute * 21) * pas
+		self.hauteur += self.chute * pas
+	end
+	local acceleration = repere:VectorToObjectSpace(self.vitesse - self.elan)
+	self.tangage = vers(self.tangage, math.atan(avantY / poidsZ) + math.clamp(acceleration.Z * 0.022, -0.12, 0.12), 9, dt)
+	self.roulis = vers(
+		self.roulis,
+		math.atan(droiteY / poidsX) - math.clamp(acceleration.X * 0.018, -0.1, 0.1) + math.sin(self.phase * TAU) * 0.022 * part,
+		9,
+		dt
+	)
+	local corps = CFrame.new(self.position.X, self.hauteur, self.position.Z)
+		* CFrame.Angles(0, self.lacet, 0)
+		* CFrame.Angles(self.tangage, 0, self.roulis)
+
+	-- Tête : regarde dans le virage, balaie doucement à l'arrêt et compense une partie de la pente.
+	local regard = math.clamp(self.rotation * 0.22, -0.5, 0.5) + math.sin(self.temps * 0.6) * 0.16 * (1 - part)
+	self.tete = vers(self.tete, regard, 6, dt)
+	local tete = corps
+		* CFrame.new(robot.PivotTete)
+		* CFrame.Angles(-self.tangage * 0.6, self.tete, -self.roulis * 0.6)
+		* CFrame.new(-robot.PivotTete)
+
+	local pattes = {}
+	for i, pied in self.pieds do
+		local a = pied.Avance
+		local bascule = if a then math.sin(math.pi * a) * -0.45 else 0
+		pattes[i] = Cinematique.patte(corps, robot.Pattes[i].Hanche, self.mesures, pied.Position, bascule)
+	end
+	return { Corps = corps, Tete = tete, Pattes = pattes, Poses = poses }
+end
+
+return Demarche

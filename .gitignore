@@ -30,3 +30,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Modèles 3D : dépôt public et licence du modèle à confirmer, donc non versionnés.
+assets/source/
+assets/models/
