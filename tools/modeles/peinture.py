@@ -121,8 +121,7 @@ def joints(u, epaisseur):
 
 def peindre(r, noms, disque):
     """disque : (centre, repère) de la tête, pour des panneaux en couronne."""
-    p, ao, numero = r["pos"], r["ao"][..., 0], np.round(r["id"][..., 0]).astype(int)
-    arete = np.clip(r["arete"][..., 0] * 5, 0, 1)
+    p, numero = r["pos"], np.round(r["id"][..., 0]).astype(int)
     forme = p.shape[:2]
     couleur = np.zeros(forme + (3,), np.float32) + GRIS.astype(np.float32)
     metal, rugo = np.full(forme, 0.75, np.float32), np.full(forme, 0.5, np.float32)
@@ -182,6 +181,19 @@ def peindre(r, noms, disque):
     metal[coque] = 0.0
     rugo[coque] = 0.42
 
+    brule = np.zeros(forme, np.float32)
+    # Bouche du canon noircie par les tirs.
+    tache = nuage(p, 3.1, 23)
+    for i, nom in enumerate(noms):
+        if nom.startswith("Canon"):
+            brule = np.where(numero == i + 1, pas(4.25, 4.85, p[..., 1] / canon.ECHELLE_CANON[1] + (tache - 0.5) * 0.5) * 0.85, brule)
+    return finir(r, couleur, metal, rugo, haut, joint, coque, brule)
+
+
+def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0):
+    """Saleté, usure, rayures et relief, communs au robot et aux armes. `coque` : surfaces peintes."""
+    p, ao, numero = r["pos"], r["ao"][..., 0], np.round(r["id"][..., 0]).astype(int)
+    arete = np.clip(r["arete"][..., 0] * 5, 0, 1)
     gros, fin, tache = nuage(p, 1.6, 5), nuage(p, 7.0, 11), nuage(p, 3.1, 23)
     rayure = bruit(p * np.array([1.0, 1.0, 9.0], np.float32), 5.0, 31) * bruit(p * np.array([9.0, 1.0, 1.0], np.float32), 4.0, 37)
     # Saleté : creux, joints et grandes traces.
@@ -191,19 +203,16 @@ def peindre(r, noms, disque):
     rugo = rugo + 0.3 * sale[..., 0] + (fin - 0.5) * 0.16
     # Usure : peinture partie sur les arêtes, éclats et rayures, le métal apparaît.
     use = np.clip(pas(0.16, 0.5, arete * (0.35 + 1.1 * tache)) + pas(0.71, 0.77, tache) * 0.9 + pas(0.6, 0.68, rayure) * 0.7, 0, 1)
-    use *= np.where(coque, 1.0, 0.55)
+    use *= np.where(coque, 1.0, 0.55) * usure
     couleur = couleur * (1 - use[..., None]) + (ACIER * (0.7 + 0.5 * fin)[..., None]) * use[..., None]
     metal = metal * (1 - use) + 0.95 * use
     rugo = rugo * (1 - use) + 0.36 * use
     haut -= joint * 0.02 + use * np.where(coque, 0.004, 0.001)
     haut += (fin - 0.5) * 0.003
 
-    # Bouche du canon noircie par les tirs.
-    for i, nom in enumerate(noms):
-        if nom.startswith("Canon"):
-            brule = np.where(numero == i + 1, pas(4.25, 4.85, p[..., 1] / canon.ECHELLE_CANON[1] + (tache - 0.5) * 0.5) * 0.85, 0)[..., None]
-            couleur = couleur * (1 - brule) + NOIR * brule
-            rugo = rugo + 0.25 * brule[..., 0]
+    if brule is not None:
+        couleur = couleur * (1 - brule[..., None]) + NOIR * brule[..., None]
+        rugo = rugo + 0.25 * brule
 
     # Relief : pentes de la hauteur, en studs, dans le sens des axes de la texture.
     valide = numero > 0

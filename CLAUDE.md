@@ -45,9 +45,11 @@
 - Pattes arrachées : des objets jugés par le serveur (`MembreService`, règles dans `Membre`), une fiche par patte dans
   `workspace.Membres` ; `MembreController` les dessine. Patte en main : appui bref = massue, maintenir puis lâcher = lancer.
   La pince ouverte ramasse celles du sol. Elle finit par se briser.
-- Armes au sol (épée, marteau, hache) : règles et formes dans `Armes` (une ligne = une arme) ; `MembreService` les fait tomber
+- Armes au sol (épée, marteau, hache) : règles dans `Armes`, formes et textures par `tools/modeles/armes.py` (puis
+  `envoyer_modele.py Armes`) ; elles sont rares (`Delai`, annoncées à l'écran). `MembreService` les fait tomber
   du ciel et les traite comme des pattes. Série : attribut `Eliminations`, remis à zéro avec le robot ; toutes les 3, une grenade
-  (T, croix haut ; `Combat.Grenade`, `CombatService.sauter`). Elle épargne son lanceur.
+  (T, croix haut ; `Combat.Grenade`, `CombatService.sauter`). Elle se colle à ce qu'elle
+  touche (`MembreService.coller`, état `Colle`), suit le robot touché, saute après `Colle` secondes et épargne son lanceur.
 - Élan (`CombatService.elancer`) : il percute le robot devant (`Combat.Charge`) ; en tenant une patte (attribut `Tient`), il
   part en arrière et l'arrache d'un coup (`Combat.Dechirure`).
 - Le canon du joueur suit la souris sans retard (`Visee.avancer`, `direct`) et garde toujours le lacet de la caméra.

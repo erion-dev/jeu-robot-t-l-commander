@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
+local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
 local AnimationController = require(script.Parent.AnimationController)
@@ -398,7 +399,9 @@ local function rafraichir(dt: number)
 	boutonArrache.BackgroundTransparency = if pret or membre or auSol then 0.1 else 0.65
 	local manette = UserInputService:GetLastInputType().Name:match("^Gamepad") ~= nil
 	local nom = if membre then MembreController.arme(membre).Nom elseif auSol then MembreController.arme(auSol).Nom else ""
-	if MembreController.danger((modele.PrimaryPart :: BasePart).Position, modele.Name) then
+	if MembreController.colleeSur(modele.PrimaryPart :: BasePart) then
+		texteAide.Text = "GRENADE COLLÉE SUR TOI !"
+	elseif MembreController.danger((modele.PrimaryPart :: BasePart).Position, modele.Name) then
 		texteAide.Text = "GRENADE ! Éloigne-toi vite !"
 	elseif priseDebut then
 		local part = math.clamp((maintenant - priseDebut) / Combat.DureePrise, 0, 1)
@@ -812,6 +815,15 @@ local function ecouter()
 		else
 			dire(`{titre} est détruit !`, 3)
 		end
+	end)
+	task.spawn(function()
+		-- Une arme rare arrive : tout le monde est prévenu.
+		workspace:WaitForChild("Membres").ChildAdded:Connect(function(fiche)
+			local genre = fiche:GetAttribute("Genre") :: string?
+			if genre and table.find(Armes.AuSol, genre) then
+				dire(`{Armes.Liste[genre].Nom} : elle tombe dans l'arène !`, 3.5)
+			end
+		end)
 	end)
 	evenement("GrenadeVue").OnClientEvent:Connect(function(place: Vector3, touches: { { Cible: Model?, Bloque: boolean, Poussee: Vector3 } })
 		EffetsController.grenade(place)

@@ -16,6 +16,7 @@ local EffetsController = {}
 
 local ORANGE = Color3.fromRGB(255, 140, 40)
 local CLAIR = Color3.fromRGB(255, 226, 170)
+local ROUGE = Color3.fromRGB(255, 60, 40)
 local LASER = Color3.fromRGB(40, 190, 255)
 local COEUR = Color3.fromRGB(225, 250, 255)
 local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4 }
@@ -435,7 +436,7 @@ function EffetsController.griffe(position: Vector3)
 end
 
 -- Support mobile et son ruban ; l'animation le déplace avec la pince.
-function EffetsController.ruban(parent: Instance, cf: CFrame, duree: number?): BasePart
+function EffetsController.ruban(parent: Instance, cf: CFrame, duree: number?, couleur: Color3?): BasePart
 	local p = support(cf.Position, duree or 3)
 	p.CFrame = cf
 	p.Parent = parent
@@ -446,7 +447,7 @@ function EffetsController.ruban(parent: Instance, cf: CFrame, duree: number?): B
 	ruban.Attachment0, ruban.Attachment1 = a, b
 	ruban.Texture = `rbxassetid://{Textures.Faisceau}`
 	ruban.TextureMode = Enum.TextureMode.Stretch
-	ruban.Color = ColorSequence.new(BLANC, LASER)
+	ruban.Color = ColorSequence.new(BLANC, couleur or LASER)
 	ruban.Transparency = NumberSequence.new(0, 1)
 	ruban.WidthScale = NumberSequence.new(1, 0)
 	ruban.Lifetime = 0.2
@@ -709,9 +710,56 @@ function EffetsController.baliser(b: Balise, position: Vector3, sol: Vector3?)
 	b.Pied.CFrame = CFrame.new(sol or position)
 	if b.Rayon and b.Cercle then
 		b.Rayon.Enabled, b.Cercle.Enabled = sol ~= nil, sol ~= nil
-	else
-		b.Lampe.Brightness = if math.floor(os.clock() * 9) % 2 == 0 then 9 else 1
 	end
+end
+
+-- Lumière d'une grenade : `presse` va de 0 (en vol) à 1 (elle saute). Renvoie vrai quand elle est allumée.
+function EffetsController.clignoter(b: Balise, presse: number): boolean
+	local allumee = math.floor(os.clock() * (7 + 9 * presse)) % 2 == 0
+	b.Lampe.Brightness = if allumee then 6 + 8 * presse else 1
+	b.Lampe.Range = 14 + 12 * presse
+	return allumee
+end
+
+-- Ce que dégage la partie lumineuse d'une arme : éclats de plasma pour l'épée, braises pour les autres.
+function EffetsController.animer(lumiere: BasePart, genre: string, couleur: Color3)
+	local plasma = genre == "Epee"
+	local e = emetteur(lumiere, {
+		Texture = if plasma then "Eclat" else "Halo",
+		Couleur = ColorSequence.new(BLANC, couleur),
+		Taille = if plasma then { 0, 0.55, 0 } else { 0.35, 0.22, 0 },
+		Transparence = { 0.1, 0.3, 1 },
+		Vie = { 0.35, 0.8 },
+		Vitesse = { 0.3, 1.4 },
+		Pesanteur = if plasma then 0 else 3,
+		Tourne = 90,
+		Debit = if LEGER then 5 else 14,
+	})
+	e.Shape = Enum.ParticleEmitterShape.Box
+	e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	e.Enabled = true
+end
+
+-- Une arme rare se plante dans l'arène.
+function EffetsController.arrivee(position: Vector3, couleur: Color3)
+	local p = support(position + HAUT, 2)
+	eclair(p, 40, 0.3, couleur)
+	eclat(p, 9, couleur, 0.25)
+	colonne(position, 80, 10, couleur, 1)
+	anneau(position + HAUT * 0.4, HAUT, 32, 0.7, couleur, "Souffle")
+	etincelles(p, 30, couleur)
+	crepiter(position + HAUT * 2, 6, 0.7, couleur)
+	secousse(position, 0.7)
+	EffetsController.son("Ecrase", p)
+end
+
+-- Les griffes de la grenade s'accrochent.
+function EffetsController.coller(position: Vector3)
+	local p = support(position, 1)
+	eclat(p, 3, ROUGE, 0.16)
+	etincelles(p, 14, ROUGE)
+	crepiter(position, 2.2, 0.45, ROUGE)
+	EffetsController.son("Impact", p)
 end
 
 -- La grenade : une explosion de robot en bien plus grand, en vagues, avec un immense cratère.

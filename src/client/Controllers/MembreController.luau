@@ -4,7 +4,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Robots = ReplicatedStorage.Shared.Robots
-local Arachnide = require(Robots.Arachnide)
 local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Fiche = require(Robots.ArachnideFiche)
@@ -15,9 +14,11 @@ local MembreController = {}
 
 type Vue = {
 	Pieces: { { Part: BasePart, Place: CFrame } },
+	Lumiere: BasePart?, -- partie lumineuse d'une arme ou d'une grenade
 	Dossier: Model,
 	Ruban: BasePart,
 	Genre: string,
+	Neuve: boolean, -- arme tombée du ciel qui n'a pas encore touché le sol
 	Balise: EffetsController.Balise?, -- lumière d'une arme à ramasser ou d'une grenade
 	Etat: string,
 	Debut: number, -- début de vol connu : un rebond en commence un autre
@@ -31,38 +32,6 @@ local segments = Membre.segments(Fiche)
 local vues: { [Instance]: Vue } = {}
 local contour: Highlight
 
-local TEINTES = {
-	Coque = { Arachnide.Couleurs.Coque, Enum.Material.Metal },
-	Accent = { Arachnide.Couleurs.Accent, Enum.Material.Metal },
-	Sombre = { Color3.fromRGB(38, 41, 48), Enum.Material.Metal },
-}
-
--- Pièces d'une arme, d'après ses formes (voir Armes).
-local function forger(arme: Armes.Arme, dossier: Model): { { Part: BasePart, Place: CFrame } }
-	local pieces = {}
-	for _, p in arme.Pieces do
-		local part: BasePart
-		if p.Forme == "Coin" then
-			part = Instance.new("WedgePart")
-		else
-			local simple = Instance.new("Part")
-			simple.Shape = if p.Forme == "Cylindre" then Enum.PartType.Cylinder elseif p.Forme == "Boule" then Enum.PartType.Ball else Enum.PartType.Block
-			simple.TopSurface, simple.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
-			part = simple
-		end
-		local teinte = (TEINTES :: any)[p.Teinte]
-		part.Size = p.Taille
-		part.Color = if teinte then teinte[1] else arme.Couleur
-		part.Material = if teinte then teinte[2] else Enum.Material.Neon
-		part.Anchored = true
-		part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
-		part.CFrame = CFrame.new(0, -100, 0)
-		part.Parent = dossier
-		table.insert(pieces, { Part = part, Place = p.Place })
-	end
-	return pieces
-end
-
 local function dessiner(fiche: Instance)
 	local genre = (fiche:GetAttribute("Genre") or "Patte") :: string
 	local arme = Armes.Liste[genre]
@@ -71,25 +40,33 @@ local function dessiner(fiche: Instance)
 	end
 	local dossier = Instance.new("Model") -- un Highlight entoure un Model, pas un Folder
 	dossier.Name = "Membre"
-	local pieces = forger(arme, dossier)
-	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild("Arachnide", 120)
+	local pieces = {}
 	local cote = fiche:GetAttribute("Cote") :: string?
+	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild(if cote then "Arachnide" else "Armes", 120)
 	if not (source and fiche.Parent) then
 		return
 	end
-	for _, piece in if cote then source:GetChildren() else {} do
+	local lumiere: BasePart?
+	for _, piece in source:GetChildren() do
 		local segment = piece:GetAttribute("Segment") :: string
-		local repere = segments[segment:sub(1, -2)]
-		if repere and segment:sub(-1) == cote then
+		local repere: CFrame? = if segment == genre then CFrame.identity
+			elseif cote and segment:sub(-1) == cote then segments[segment:sub(1, -2)]
+			else nil
+		if repere then
 			local copie = piece:Clone() :: BasePart
+			copie.CFrame = CFrame.new(0, -100, 0)
 			copie.Parent = dossier
+			if segment == genre and copie.Material == Enum.Material.Neon then
+				lumiere = copie
+				EffetsController.animer(copie, genre, arme.Couleur)
+			end
 			table.insert(pieces, { Part = copie, Place = repere * (piece:GetAttribute("Place") :: CFrame) })
 		end
 	end
-	local ruban = EffetsController.ruban(dossier, CFrame.new(0, -100, 0), math.huge)
+	local ruban = EffetsController.ruban(dossier, CFrame.new(0, -100, 0), math.huge, if cote then nil else arme.Couleur)
 	;(ruban:FindFirstChildOfClass("Trail") :: Trail).Enabled = false
 	dossier.Parent = workspace:WaitForChild("Visuels")
-	vues[fiche] = { Pieces = pieces, Dossier = dossier, Ruban = ruban, Genre = genre, Balise = if genre == "Patte" then nil else EffetsController.balise(dossier, arme.Couleur, genre ~= "Grenade"), Etat = "", Debut = 0, Ancienne = nil, Depuis = 0, Place = nil }
+	vues[fiche] = { Pieces = pieces, Lumiere = lumiere, Dossier = dossier, Ruban = ruban, Genre = genre, Neuve = table.find(Armes.AuSol, genre) ~= nil, Balise = if genre == "Patte" then nil else EffetsController.balise(dossier, arme.Couleur, genre ~= "Grenade"), Etat = "", Debut = 0, Ancienne = nil, Depuis = 0, Place = nil }
 end
 
 -- Ce que porte cette fiche : patte ou arme.
@@ -101,6 +78,17 @@ end
 function MembreController.danger(moi: Vector3, sauf: string): boolean
 	for fiche, vue in vues do
 		if vue.Genre == "Grenade" and vue.Place and fiche:GetAttribute("Lanceur") ~= sauf and (vue.Place.Position - moi).Magnitude < Combat.Grenade.Rayon then
+			return true
+		end
+	end
+	return false
+end
+
+-- Une grenade est collée sur ce robot.
+function MembreController.colleeSur(racine: BasePart): boolean
+	for fiche, vue in vues do
+		local cible = if vue.Etat == "Colle" then fiche:FindFirstChild("Cible") :: ObjectValue? else nil
+		if cible and cible.Value == racine then
 			return true
 		end
 	end
@@ -121,7 +109,7 @@ end
 function MembreController.proche(moi: Vector3, lacet: number): Instance?
 	local choix, record = nil, Combat.RayonRamasser
 	for fiche, vue in vues do
-		if vue.Place and vue.Genre ~= "Grenade" and fiche:GetAttribute("Etat") == "Sol" and math.abs(vue.Place.Position.Y - moi.Y) < 7 then
+		if vue.Place and fiche:GetAttribute("Etat") == "Sol" and math.abs(vue.Place.Position.Y - moi.Y) < 7 then
 			local ecart = Combat.ecartPince(moi, lacet, vue.Place.Position)
 			if ecart < record then
 				choix, record = fiche, ecart
@@ -144,12 +132,17 @@ local function placeDe(fiche: Instance, vue: Vue, etat: string, mains: { [string
 		return mains[(fiche:GetAttribute("Porteur") or "") :: string] or vue.Place
 	elseif etat == "Sol" then
 		local place = fiche:GetAttribute("Place") :: CFrame?
-		if place and vue.Genre ~= "Patte" and vue.Genre ~= "Grenade" then
+		if place and vue.Genre ~= "Patte" then
 			-- Une arme flotte debout et tourne : on la voit de loin.
 			local t = os.clock()
 			return CFrame.new(place.Position + Vector3.new(0, 6.2 + 0.35 * math.sin(t * 2), 0)) * CFrame.Angles(0, t * 1.2, 0) * CFrame.Angles(math.pi / 2 - 0.2, 0, 0)
 		end
 		return place
+	elseif etat == "Colle" then
+		local place = fiche:GetAttribute("Place") :: CFrame?
+		local cible = fiche:FindFirstChild("Cible") :: ObjectValue?
+		local racine = if cible then cible.Value :: BasePart? else nil
+		return if racine and place then racine.CFrame * place else place
 	end
 	local depart, vitesse = fiche:GetAttribute("Depart") :: Vector3?, fiche:GetAttribute("Vitesse") :: Vector3?
 	if not (depart and vitesse) then
@@ -173,6 +166,11 @@ function MembreController.avancer(parts: { BasePart }, places: { CFrame }, mains
 		if etat ~= vue.Etat or (etat == "Vol" and debut ~= vue.Debut) then
 			if vue.Place and etat == "Vol" and fiche:GetAttribute("Lance") then
 				EffetsController.son("Dash", vue.Ruban)
+			elseif vue.Place and etat == "Colle" then
+				EffetsController.coller(vue.Place.Position)
+			elseif vue.Place and vue.Neuve and etat ~= "Main" then
+				vue.Neuve = false
+				EffetsController.arrivee(vue.Place.Position, Armes.Liste[vue.Genre].Couleur)
 			elseif vue.Place and (etat == "Sol" or vue.Etat == "Vol") then
 				EffetsController.choc(vue.Place.Position)
 			end
@@ -203,6 +201,12 @@ function MembreController.avancer(parts: { BasePart }, places: { CFrame }, mains
 			if vue.Balise then
 				local sol = fiche:GetAttribute("Place") :: CFrame?
 				EffetsController.baliser(vue.Balise, place.Position, if etat == "Sol" and sol then sol.Position else nil)
+				if vue.Genre == "Grenade" and vue.Lumiere then
+					-- Elle clignote de plus en plus vite.
+					local reste = ((fiche:GetAttribute("Saute") or math.huge) :: number) - workspace:GetServerTimeNow()
+					local allumee = EffetsController.clignoter(vue.Balise, math.clamp(1 - reste / Combat.Grenade.Colle, 0, 1))
+					vue.Lumiere.Color = if allumee then Color3.fromRGB(255, 240, 225) else Armes.Liste.Grenade.Couleur
+				end
 			end
 		end
 	end

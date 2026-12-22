@@ -3,6 +3,7 @@
 return {
 	Modeles = {
 		Arachnide = 124994051687331,
+		Armes = 127436849541162,
 	},
 	Effets = {
 		Halo = 72677364374085,

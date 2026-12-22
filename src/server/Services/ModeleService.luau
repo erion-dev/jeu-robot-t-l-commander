@@ -1,5 +1,5 @@
 --!strict
--- Charge les robots 3D envoyés sur Roblox (ids dans Shared/Assets), remet chaque pièce dans le repère
+-- Charge les robots et les armes 3D envoyés sur Roblox (ids dans Shared/Assets), remet chaque pièce dans le repère
 -- de son segment et range le résultat dans ReplicatedStorage.ModelesRobots pour tous les écrans.
 
 local InsertService = game:GetService("InsertService")
@@ -10,6 +10,8 @@ local Assets = require(Shared.Assets)
 local Assemblage = require(Shared.Robots.Assemblage)
 local Arachnide = require(Shared.Robots.Arachnide)
 local ArachnideFiche = require(Shared.Robots.ArachnideFiche)
+local Armes = require(Shared.Robots.Armes)
+local ArmesFiche = require(Shared.Robots.ArmesFiche)
 
 local ModeleService = {}
 
@@ -79,8 +81,12 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		piece:SetAttribute("Place", place)
 		piece:SetAttribute("Segment", fichePiece.Segment)
 		habiller(piece, fichePiece.Nom, couleurs)
-		-- Peinture et relief : un jeu de textures pour les pattes, un pour le reste.
-		local jeu = if fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		-- Peinture et relief : un jeu pour les pattes, un pour le reste du robot, un pour toutes les armes.
+		local arme = Armes.Liste[fichePiece.Segment]
+		if arme and piece.Material == Enum.Material.Neon then
+			piece.Color = arme.Couleur
+		end
+		local jeu = if arme then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
 		if surface and piece.Material ~= Enum.Material.Neon then
 			piece.Reflectance = 0
@@ -98,18 +104,20 @@ function ModeleService.charger()
 	local dossier = Instance.new("Folder")
 	dossier.Name = "ModelesRobots"
 	dossier.Parent = ReplicatedStorage
-	task.spawn(function()
-		local contenu = telecharger("Arachnide", Assets.Modeles.Arachnide)
-		if not contenu then
-			warn("[ModeleService] le robot restera invisible : modèle introuvable")
-			return
-		end
-		local modele = preparer("Arachnide", contenu, ArachnideFiche, Arachnide.Couleurs)
-		if modele then
-			modele.Parent = dossier
-		end
-		contenu:Destroy()
-	end)
+	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche } :: { [string]: any } do
+		task.spawn(function()
+			local contenu = telecharger(nom, (Assets.Modeles :: any)[nom])
+			if not contenu then
+				warn(`[ModeleService] {nom} restera invisible : modèle introuvable`)
+				return
+			end
+			local modele = preparer(nom, contenu, fiche, Arachnide.Couleurs)
+			if modele then
+				modele.Parent = dossier
+			end
+			contenu:Destroy()
+		end)
+	end
 end
 
 return ModeleService

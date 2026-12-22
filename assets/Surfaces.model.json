@@ -20,6 +20,16 @@
         "NormalMap": "rbxassetid://90737831494456",
         "RoughnessMap": "rbxassetid://88283250365808"
       }
+    },
+    {
+      "Name": "Armes_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://136460785267395",
+        "MetalnessMap": "rbxassetid://80921520276066",
+        "NormalMap": "rbxassetid://138435592420753",
+        "RoughnessMap": "rbxassetid://78072608256868"
+      }
     }
   ]
 }

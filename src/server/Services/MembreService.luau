@@ -2,7 +2,9 @@
 -- Pattes arrachées, armes et grenades présentes dans l'arène : une petite fiche par objet dans workspace.Membres. Les écrans les
 -- dessinent (MembreController) d'après ses attributs :
 --   Genre (voir Armes), Cote (D, G : pattes), Etat (Main, Vol, Sol), Porteur (nom du robot), Arme (prête à partir), Coups (avant de se briser),
---   Depart, Vitesse, Debut, Lance (en vol), Place (au sol), Casse (vient de se briser).
+--   Depart, Vitesse, Debut, Lance (en vol), Place (au sol ou collée), Casse (vient de se briser).
+--   Grenade : Lanceur, Etat Colle, Saute (heure du serveur où elle explose) ; collée à un robot, `Place` est dans le repère de la
+--   racine que donne sa valeur `Cible`.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -17,7 +19,8 @@ export type Objet = {
 	Genre: string,
 	Explose: ((Vector3) -> ())?, -- grenade : quand la mèche est finie
 	Fin: number, -- fin de la mèche
-	Etat: "Main" | "Vol" | "Sol",
+	Cible: BasePart?, -- robot où elle est collée
+	Etat: "Main" | "Vol" | "Sol" | "Colle",
 	Porteur: Model?,
 	Auteur: Model?, -- celui qui l'a lancée ; nil : elle ne blesse personne
 	Coups: number,
@@ -67,6 +70,37 @@ local function poser(o: Objet, place: Vector3)
 	o.Fiche:SetAttribute("Etat", "Sol")
 end
 
+-- La grenade se colle là où elle touche ; sa mèche courte commence. `modele` : robot touché.
+local function coller(o: Objet, place: Vector3, modele: Model?)
+	o.Etat, o.Position, o.Fin = "Colle", place, math.min(o.Fin, os.clock() + Combat.Grenade.Colle)
+	local racine = if modele then modele.PrimaryPart else nil
+	local repere = CFrame.new(place) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+	if racine then
+		-- Les zones touchées sont plus larges que le robot : on la rapproche de lui.
+		repere += (racine.Position - place) * Vector3.new(0.18, 0, 0.18)
+		repere = racine.CFrame:ToObjectSpace(repere)
+	end
+	o.Cible = racine
+	local f = o.Fiche
+	;(f:FindFirstChild("Cible") :: ObjectValue).Value = racine
+	f:SetAttribute("Place", repere)
+	f:SetAttribute("Saute", workspace:GetServerTimeNow() + o.Fin - os.clock())
+	f:SetAttribute("Etat", "Colle")
+end
+
+-- Collée à un robot, elle le suit ; s'il disparaît, elle retombe.
+local function suivre(o: Objet)
+	local racine = o.Cible
+	if not racine then
+		return
+	elseif racine:IsDescendantOf(workspace) then
+		o.Position = racine.CFrame:PointToWorldSpace((o.Fiche:GetAttribute("Place") :: CFrame).Position)
+	else
+		o.Cible = nil
+		voler(o, o.Position, Vector3.zero, o.Auteur)
+	end
+end
+
 -- Nouvel objet, qui retombe : une patte arrachée (`cote`) ou une arme.
 function MembreService.creer(genre: string, cote: string?, depart: Vector3, vitesse: Vector3): Objet
 	if genre == "Patte" and MembreService.nombre(true) >= Membre.Maximum then
@@ -87,6 +121,7 @@ function MembreService.creer(genre: string, cote: string?, depart: Vector3, vite
 		Genre = genre,
 		Explose = nil,
 		Fin = math.huge,
+		Cible = nil,
 		Etat = "Vol",
 		Porteur = nil,
 		Auteur = nil,
@@ -119,6 +154,9 @@ function MembreService.grenade(depart: Vector3, vitesse: Vector3, auteur: Model,
 	local o = MembreService.creer("Grenade", nil, depart, vitesse)
 	o.Explose, o.Fin = explose, os.clock() + Combat.Grenade.Meche
 	o.Fiche:SetAttribute("Lanceur", auteur.Name)
+	local cible = Instance.new("ObjectValue")
+	cible.Name = "Cible"
+	cible.Parent = o.Fiche
 	voler(o, depart, vitesse, auteur)
 end
 
@@ -159,7 +197,7 @@ end
 function MembreService.proche(moi: Vector3, lacet: number): Objet?
 	local choix, record = nil, Combat.RayonRamasser
 	for _, o in objets do
-		if o.Etat == "Sol" and o.Genre ~= "Grenade" and math.abs(o.Position.Y - moi.Y) < 7 then
+		if o.Etat == "Sol" and math.abs(o.Position.Y - moi.Y) < 7 then
 			local ecart = Combat.ecartPince(moi, lacet, o.Position)
 			if ecart < record then
 				choix, record = o, ecart
@@ -185,8 +223,8 @@ local function avancer(o: Objet, obstacles: Obstacles, touche: Touche)
 	end
 	local place = o.Position + delta.Unit * math.max(resultat.Distance - 0.05, 0)
 	local modele = resultat.Instance:FindFirstAncestorOfClass("Model")
-	if modele and o.Auteur and o.Explose then
-		o.Position, o.Fin = place, 0
+	if o.Explose then
+		coller(o, place, if modele and modele:GetAttribute("Tete") then modele else nil)
 		return
 	end
 	if modele and o.Auteur and touche(o, modele, resultat, vitesse) then
@@ -205,25 +243,27 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche)
 	dossier = Instance.new("Folder")
 	dossier.Name = "Membres"
 	dossier.Parent = workspace
-	-- Des armes tombent du ciel tant qu'il en manque, chacune son tour.
+	-- De temps en temps, une arme tombe du ciel ; jamais deux fois la même de suite.
 	task.spawn(function()
-		local tour = 0
+		local tour = math.random(#Armes.AuSol)
 		task.wait(Armes.Premiere)
 		while true do
 			if MembreService.nombre(false) < Armes.Maximum then
-				tour = tour % #Armes.AuSol + 1
+				tour = (tour + math.random(#Armes.AuSol - 1) - 1) % #Armes.AuSol + 1
 				local angle, loin = math.random() * 2 * math.pi, 18 + math.random() * 26
 				local place = Vector3.new(math.cos(angle) * loin, 45, math.sin(angle) * loin)
 				MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
 			end
-			task.wait(if MembreService.nombre(false) < 3 then Armes.Delai / 3 else Armes.Delai)
+			task.wait(Armes.Delai)
 		end
 	end)
 	RunService.Heartbeat:Connect(function()
 		for _, o in table.clone(objets) do
 			if o.Etat == "Vol" then
 				avancer(o, obstacles, touche)
-			elseif o.Etat == "Sol" and o.Genre ~= "Grenade" then
+			elseif o.Etat == "Colle" then
+				suivre(o)
+			elseif o.Etat == "Sol" then
 				local perdu = o.Position.Y > Membre.HautMax or (o.Position * Vector3.new(1, 0, 1)).Magnitude > Membre.LanceMax
 				local duree = if perdu then 3 elseif o.Genre == "Patte" then Membre.Duree else math.huge
 				if os.clock() - o.Sol > duree then
