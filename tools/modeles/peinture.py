@@ -5,6 +5,8 @@ import math, os
 import bpy
 import numpy as np
 
+import canon
+
 TAILLE = 2048
 ORANGE, NOIR = np.array([0.80, 0.19, 0.02]), np.array([0.03, 0.032, 0.038])
 BLANC, ACIER, GRIS = np.array([0.70, 0.71, 0.72]), np.array([0.42, 0.42, 0.43]), np.array([0.085, 0.092, 0.11])
@@ -147,11 +149,13 @@ def peindre(r, noms, disque):
             if nom.startswith("Corps"):
                 o = (ray > 2.05) & (ray < 2.4) & (np.floor(secteur + 0.5) % 3 == 0)
         elif nom.startswith("Canon"):
+            x, y, z = (q / canon.ECHELLE_CANON).T  # motifs dessinés à la taille du modèle non réduit
             a = np.arctan2(z, x) * 6 / (2 * math.pi)
             j = np.maximum(joints(y / 0.75 + 0.4, 0.03), joints(a, 0.035) * (y < 1.6))
             cellule = np.stack([np.round(a), np.floor(y / 0.75), 0 * y], -1)
             o = ((y > 0.98) & (y < 1.28)) | ((y > 3.9) & (y < 4.12))
         elif nom.startswith("Tourelle"):
+            x, y, z = (q / canon.ECHELLE_TOURELLE).T
             j = np.maximum(joints(y / 0.8 + 0.25, 0.025), joints(z / 0.62 + 0.1, 0.03))
             cellule = np.stack([np.sign(x), np.floor(y / 0.8), np.floor(z / 0.62)], -1)
             o = (np.abs(x) > 0.5) & (((y + z) / 0.42) % 2 < 1) & (z > 0.72) & (z < 1.0) & (y < 0.35)
@@ -197,7 +201,7 @@ def peindre(r, noms, disque):
     # Bouche du canon noircie par les tirs.
     for i, nom in enumerate(noms):
         if nom.startswith("Canon"):
-            brule = np.where(numero == i + 1, pas(4.25, 4.85, p[..., 1] + (tache - 0.5) * 0.5) * 0.85, 0)[..., None]
+            brule = np.where(numero == i + 1, pas(4.25, 4.85, p[..., 1] / canon.ECHELLE_CANON[1] + (tache - 0.5) * 0.5) * 0.85, 0)[..., None]
             couleur = couleur * (1 - brule) + NOIR * brule
             rugo = rugo + 0.25 * brule[..., 0]
 

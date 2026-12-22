@@ -8,6 +8,7 @@ export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number }
 
 local Conduite = {}
 
+local PRISE = 0.35 -- allure pendant qu'une pince tient une patte
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
 	{ Vector3.zero, Vector3.new(2.6, 0, 2.6), Vector3.new(-2.6, 0, 2.6), Vector3.new(2.6, 0, -2.6), Vector3.new(-2.6, 0, -2.6) }
@@ -30,6 +31,11 @@ local function hauteurSol(cf: CFrame, rayon: RaycastParams): number?
 	return if n > 0 then somme / n else nil
 end
 
+-- Coup reçu : le robot est repoussé, puis freine tout seul.
+function Conduite.pousser(c: Conduite, poussee: Vector3)
+	c.Vitesse += poussee
+end
+
 -- `voulu` : direction dans le monde, longueur 0 à 1.
 function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, rayon: RaycastParams)
 	local modele = r.Parent
@@ -44,11 +50,13 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		voulu = Vector3.zero
 	end
 
+	local allure = etat.Allure * (if modele:GetAttribute("Prise") then PRISE else 1)
+
 	-- Un robot bancal est tiré du côté où il lui manque des pattes : il faut corriger sa route.
 	local tire = CFrame.Angles(0, c.Lacet, 0):VectorToWorldSpace(etat.Penche) * 1.6 * voulu.Magnitude
-	local but3 = (voulu + tire) * Reglages.Vitesse * etat.Allure
-	if but3.Magnitude > Reglages.Vitesse * etat.Allure then
-		but3 = but3.Unit * Reglages.Vitesse * etat.Allure
+	local but3 = (voulu + tire) * Reglages.Vitesse * allure
+	if but3.Magnitude > Reglages.Vitesse * allure then
+		but3 = but3.Unit * Reglages.Vitesse * allure
 	end
 	local ecart = but3 - c.Vitesse
 	local pas = Reglages.Acceleration * dt

@@ -4,21 +4,34 @@
 local Combat = {
 	Vie = 100,
 	ViePatte = 40,
-	DegatsCorps = 20, -- tir dans le corps ou la tête
-	DegatsPatte = 22, -- tir dans une patte : deux tirs l'arrachent...
+	DegatsCorps = 25, -- tir dans le corps ou la tête
+	DegatsPatte = 30, -- tir dans une patte : deux tirs l'arrachent...
 	DegatsPatteCorps = 6, -- ...et abîment un peu le robot
 	DegatsArrachee = 8, -- en plus, quand une patte part
-	Recharge = 1.2, -- secondes entre deux tirs
+	Recharge = 6, -- secondes entre deux tirs : l'arme principale, ce sont les pinces
 	Vitesse = 170, -- studs par seconde
 	Rayon = 0.5,
 	Duree = 2.5,
-	PorteeArracher = 13, -- distance entre les deux robots
-	RechargeArracher = 4,
+	-- Coups de pince ; le troisième d'une série est lourd.
+	PorteeCoup = 12, -- distance entre les deux robots
+	RechargeCoup = 0.7,
+	DureeCoup = 0.45,
+	DegatsCoup = 7,
+	DegatsCoupPatte = 11,
+	ChocCoup = 10,
+	Poussee = 13, -- studs par seconde
+	Lourd = 1.8,
+	SerieMax = 1.6, -- secondes entre deux coups d'une même série
+	-- Arracher : la pince saisit une patte, tire, puis l'arrache si la cible ne s'est pas dégagée.
+	PorteeArracher = 12,
+	PorteeRompue = 14.5,
+	DureePrise = 0.9,
+	RechargeArracher = 6,
 	EquilibreArracher = 25, -- effort demandé à celui qui arrache
 	Retour = 5, -- secondes avant de réapparaître
 	Protection = 3,
-	HauteurBouche = 6, -- au-dessus du centre de la racine
-	LongueurBouche = 5.5,
+	HauteurBouche = 5.5, -- au-dessus du centre de la racine
+	LongueurBouche = 3.5,
 }
 
 local AVANCE = 0.15 -- secondes d'avance acceptées (délai du réseau), jamais cumulées
@@ -52,6 +65,26 @@ function Combat.recharger(maintenant: number, prochain: number, recharge: number
 		return nil
 	end
 	return math.max(maintenant, prochain) + recharge
+end
+
+-- Patte qui frappe ou saisit vers `lacet` (repère du robot, 0 = devant) : une des deux mieux placées,
+-- en alternant. `pieds` : place de chaque pied ; nil s'il n'a plus de patte.
+function Combat.bras(pieds: { Vector3 }, absentes: { boolean }, lacet: number, alterne: boolean): number?
+	local vers = Combat.direction(lacet, 0)
+	local premier: number?, second: number? = nil, nil
+	local p1, p2 = -math.huge, -math.huge
+	for i, pied in pieds do
+		if not absentes[i] then
+			local score = pied.Unit:Dot(vers)
+			if score > p1 then
+				second, p2 = premier, p1
+				premier, p1 = i, score
+			elseif score > p2 then
+				second, p2 = i, score
+			end
+		end
+	end
+	return if alterne and second and p2 > 0.3 then second else premier
 end
 
 -- État des pattes en texte, un chiffre par patte : 0 = arrachée, 9 = intacte.

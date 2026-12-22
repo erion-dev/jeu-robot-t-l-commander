@@ -243,8 +243,8 @@ def construire():
 
     # --- tourelle et canon neufs, sur le sommet de la tête
     inclinaison = math.atan2(normale[1], normale[2])
-    pivot = centre + normale * 1.42
-    socle_t = canon.deplacer(canon.tour([(-0.55, 1.5), (-0.2, 1.42), (-0.06, 1.3), (0.0, 1.2)], 28, "z"), pivot, -inclinaison)
+    pivot = centre + normale * 1.36
+    socle_t = canon.deplacer(canon.tour([(-0.5, 0.95), (-0.12, 0.9), (-0.04, 0.8), (0.0, 0.66)], 28, "z"), pivot, -inclinaison)
     ajoute("Tete_Socle", "Tete", socle_t, 400)
     for segment, morceaux in (("Tourelle", canon.tourelle()), ("Canon", canon.canon())):
         for classe, morceau in morceaux.items():

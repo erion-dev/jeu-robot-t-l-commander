@@ -58,7 +58,17 @@ def caisse(contour, largeur, retrait=0.0, chanfrein=0.06):
     return np.array(v), f
 
 
-TOURILLON = (0.0, 0.62, 0.78)  # axe de levée du canon dans le repère de la tourelle
+# Taille finale : petite tourelle et tube fin, comme le canon du modèle d'origine.
+ECHELLE_TOURELLE = np.array([0.46, 0.46, 0.42])
+ECHELLE_CANON = np.array([0.36, 0.66, 0.36])
+_TOURILLON = (0.0, 0.62, 0.78)  # axe de levée du canon dans le repère de la tourelle
+
+
+TOURILLON = tuple(np.array(_TOURILLON) * ECHELLE_TOURELLE)
+
+
+def reduire(morceaux, echelle):
+    return {classe: (v * echelle, f) for classe, (v, f) in morceaux.items()}
 
 
 def tourelle():
@@ -71,14 +81,14 @@ def tourelle():
     # tourillons, caisson arrière et ses ailettes, antennes
     for s in (-1, 1):
         t = tour([(0, 0.27), (0.07, 0.27), (0.1, 0.2)], 16, "z")
-        noyau.append(deplacer(t, (s * 0.88, TOURILLON[1], TOURILLON[2]), 0, s * math.pi / 2))
+        noyau.append(deplacer(t, (s * 0.88, _TOURILLON[1], _TOURILLON[2]), 0, s * math.pi / 2))
         noyau.append(deplacer(tour([(0, 0.07), (0.25, 0.07), (0.28, 0.035), (1.5, 0.02), (1.55, 0.008)], 8, "z"),
                               (s * 0.42, -1.0, 1.2), 0.16, s * 0.1))
     for i in range(4):
         noyau.append(deplacer(caisse([(-0.16, -0.035), (-0.16, 0.035), (0.16, 0.035), (0.16, -0.035)], 0.95, 0, 0.012),
                               (0, -1.42, 0.45 + i * 0.13)))
     lumiere = [deplacer(tour([(0, 0.11), (0.06, 0.11), (0.09, 0.07)], 14), (0.72 * s, 1.0, 0.45)) for s in (-1, 1)]
-    return {"Coque": fusion(coque), "Noyau": fusion(noyau), "Lumiere": fusion(lumiere)}
+    return reduire({"Coque": fusion(coque), "Noyau": fusion(noyau), "Lumiere": fusion(lumiere)}, ECHELLE_TOURELLE)
 
 
 def canon():
@@ -97,4 +107,4 @@ def canon():
     for s in (-1, 1):  # vérins de recul
         noyau.append(deplacer(tour([(0.35, 0.1), (0.4, 0.12), (1.75, 0.12), (1.8, 0.07), (2.4, 0.06)], 12), (s * 0.4, 0, 0.27)))
     lumiere = [tour([(4.5, 0.165), (4.56, 0.165), (4.6, 0.1)], 16), tour([(3.2, 0.262), (3.24, 0.275), (3.4, 0.275), (3.44, 0.262)], n)]
-    return {"Coque": fusion(coque), "Noyau": fusion(noyau), "Lumiere": fusion(lumiere)}
+    return reduire({"Coque": fusion(coque), "Noyau": fusion(noyau), "Lumiere": fusion(lumiere)}, ECHELLE_CANON)

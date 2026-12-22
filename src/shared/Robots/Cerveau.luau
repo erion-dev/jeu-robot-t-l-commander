@@ -1,12 +1,12 @@
 --!strict
 -- Décisions de déplacement du robot IA : il tourne autour de sa cible à bonne distance, contourne le
--- plateau central, et charge de temps en temps pour arracher une patte. Calcul pur, testé hors de Roblox.
+-- plateau central, et charge souvent pour frapper et arracher des pattes. Calcul pur, testé hors de Roblox.
 
 export type Cerveau = { Sens: number, Change: number, Charge: number, FinCharge: number, Reste: Vector3, Quand: number }
 
 local Cerveau = {}
 
-local PRES, LOIN = 20, 34
+local PRES, LOIN = 13, 24
 local PLATEAU = 24 -- rayon à éviter au centre
 local BORD = 50
 
@@ -19,7 +19,7 @@ function Cerveau.nouveau(temps: number, alea: () -> number): Cerveau
 	return {
 		Sens = if alea() < 0.5 then -1 else 1,
 		Change = temps + 2 + alea() * 3,
-		Charge = temps + 7 + alea() * 6,
+		Charge = temps + 4 + alea() * 3,
 		FinCharge = 0,
 		Reste = Vector3.zero,
 		Quand = temps,
@@ -41,8 +41,8 @@ function Cerveau.decider(c: Cerveau, moi: Vector3, ennemi: Vector3?, temps: numb
 		end
 	end
 	if temps >= c.Charge then
-		c.Charge = temps + 12 + alea() * 6
-		c.FinCharge = temps + 5
+		c.Charge = temps + 10 + alea() * 4
+		c.FinCharge = temps + 7
 	end
 	-- Coincé depuis une seconde : repartir de l'autre côté.
 	if temps - c.Quand >= 1 then
@@ -55,7 +55,7 @@ function Cerveau.decider(c: Cerveau, moi: Vector3, ennemi: Vector3?, temps: numb
 
 	local voulu
 	if temps < c.FinCharge then
-		voulu = if distance > 9 then avant else Vector3.zero
+		voulu = if distance > 8.5 then avant else Vector3.zero
 	else
 		local approche = if distance > LOIN then 1 elseif distance < PRES then -0.9 else 0
 		voulu = avant * approche + Vector3.new(-avant.Z, 0, avant.X) * c.Sens * 0.8

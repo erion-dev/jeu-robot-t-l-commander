@@ -53,6 +53,8 @@ end
 local MARGE_ENTIERE = marge(pieds)
 local connus: { [string]: Etat } = {}
 
+Equilibre.Pieds = pieds
+
 function Equilibre.pied(i: number): Vector3
 	return pieds[i]
 end

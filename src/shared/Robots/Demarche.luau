@@ -16,7 +16,9 @@ export type Segments = {
 	Poses: { Vector3 }, -- pieds qui viennent de toucher le sol
 }
 
-export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number }
+-- Patte qui quitte la marche pour frapper ou saisir : la pince va vers `Cible`, `Part` de 0 à 1.
+export type Geste = { Cible: Vector3, Part: number }
+export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }? }
 
 local Demarche = {}
 Demarche.__index = Demarche
@@ -239,7 +241,14 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 	for i, pied in self.pieds do
 		local a = pied.Avance
 		local bascule = if a then math.sin(math.pi * a) * -0.45 else 0
-		pattes[i] = Cinematique.patte(corps, robot.Pattes[i].Hanche, self.mesures, pied.Position, bascule)
+		local position = pied.Position
+		local geste = if blessures and blessures.Bras then blessures.Bras[i] else nil
+		if geste then
+			local cheville = geste.Cible - Vector3.new(0, self.mesures.HauteurPince, 0)
+			position = position:Lerp(cheville, geste.Part)
+			bascule += (1.35 - bascule) * geste.Part -- pince tendue vers l'avant
+		end
+		pattes[i] = Cinematique.patte(corps, robot.Pattes[i].Hanche, self.mesures, position, bascule)
 	end
 	return { Corps = corps, Tete = tete, Pattes = pattes, Poses = poses }
 end

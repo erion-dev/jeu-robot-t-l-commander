@@ -56,6 +56,26 @@ local o, d = Combat.valider(r, Vector3.new(900, 0, 0), Vector3.new(0, 0, 9))
 assert((o - r).Magnitude < 10 and math.abs(d.Magnitude - 1) < 1e-4, "départ du tir non corrigé")
 assert(Combat.texte({ 40, 1, 0, 20, 40, 40, 40, 40 }) == "91059999", Combat.texte({ 40, 1, 0, 20, 40, 40, 40, 40 }))
 
+-- 3 bis. La pince choisie est du bon côté, existe encore, et alterne.
+local tous = Equilibre.etat("99999999").Absentes
+for k = 0, 15 do
+	local a = k * math.pi / 8
+	local un, deux = Combat.bras(Equilibre.Pieds, tous, a, false), Combat.bras(Equilibre.Pieds, tous, a, true)
+	assert(un ~= deux and Equilibre.pied(un).Unit:Dot(Combat.direction(a, 0)) > 0.8, "mauvaise pince")
+end
+assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000009").Absentes, 0, true) == 8)
+assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000000").Absentes, 0, false) == nil)
+-- Un coup tendu à 7,8 studs, à la hauteur affichée par AnimationController, est bien à portée de la patte.
+do
+	local m = Demarche.new(Arachnide, Fiche, CFrame.new(0, 4.2, 0), function() return 0 end)
+	local cible = Vector3.new(0, 6.6, -7.8)
+	local i = Combat.bras(Equilibre.Pieds, tous, 0, false)
+	local s
+	for _ = 1, 30 do s = m:avancer(CFrame.new(0, 4.2, 0), 1 / 60, { Absentes = tous, Penche = Vector3.new(0, 0, -0.2), Baisse = 0, Bras = { [i] = { Cible = cible, Part = 1 } } }) end
+	print(`coup : pince à {math.round((s.Pattes[i].Pince.Position - cible).Magnitude * 100) / 100} stud de la cible`)
+	assert((s.Pattes[i].Pince.Position - cible).Magnitude < 1.2, "coup trop court")
+end
+
 -- 4. IA : une minute contre une cible qui tourne, plusieurs tirages ; reste dans l'arène, hors du plateau, bouge.
 local pires, dmin, sommeD, nD, contacts = 0, 1e9, 0, 0, 0
 for graine = 1, 12 do

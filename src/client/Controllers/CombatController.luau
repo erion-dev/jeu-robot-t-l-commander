@@ -1,6 +1,7 @@
 --!strict
--- Commandes et affichage du combat. Tirer : clic gauche, gâchette droite ou bouton (maintenir pour
--- continuer). Arracher une patte de près : F, X (manette) ou bouton. Le serveur décide de tout le reste.
+-- Commandes et affichage du combat. Frapper avec les pinces : clic gauche, gâchette droite ou bouton
+-- (maintenir pour enchaîner). Tirer, plus rare : clic droit, gâchette gauche ou bouton. Arracher une
+-- patte de près : F, X (manette) ou bouton. Le serveur décide de tout le reste.
 
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
@@ -12,6 +13,7 @@ local Arachnide = require(Robots.Arachnide)
 local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
 local AnimationController = require(script.Parent.AnimationController)
+local PilotageController = require(script.Parent.PilotageController)
 local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
 
@@ -24,7 +26,8 @@ local ROUGE = Color3.fromRGB(235, 70, 60)
 local BLEU = Color3.fromRGB(90, 170, 255)
 
 local joueur = Players.LocalPlayer
-local appuis: { [any]: boolean } = {} -- ce qui maintient le tir (clic, gâchette, doigt)
+local appuis: { [any]: boolean } = {} -- ce qui maintient les coups (clic, gâchette, doigt)
+local prochainCoup, serie, dernierCoup = 0, 0, 0
 local prochainTir, prochainArrache, numero = 0, 0, 0
 local toucheJusqua, messageJusqua = 0, 0
 
@@ -35,6 +38,7 @@ local texteAide: TextLabel
 local message: TextLabel
 local points: { Frame } = {}
 local boutonTir: TextButton
+local boutonCoup: TextButton
 local boutonArrache: TextButton
 
 local function arrondir(objet: GuiObject, rayon: UDim)
@@ -58,12 +62,34 @@ local function tirer()
 	prochainTir = maintenant + Combat.Recharge
 	numero += 1
 	local direction = canon.LookVector
-	local origine = canon * Vector3.new(0, 0, -4.9)
+	local origine = canon * Vector3.new(0, 0, -Arachnide.LongueurCanon)
 	EffetsController.tir(`{modele.Name}/{numero}`, origine, direction, modele)
 	AnimationController.reculer(modele)
 	local evenement = ReplicatedStorage:FindFirstChild("Tirer") :: RemoteEvent?
 	if evenement then
 		evenement:FireServer(origine, direction, numero)
+	end
+end
+
+-- Le geste part tout de suite sur notre écran ; le serveur dit s'il touche.
+local function frapper()
+	local modele = ViseeController.tir()
+	local camera = workspace.CurrentCamera
+	local maintenant = os.clock()
+	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") then
+		return
+	end
+	prochainCoup = maintenant + Combat.RechargeCoup
+	serie = if maintenant - dernierCoup <= Combat.SerieMax then serie % 3 + 1 else 1
+	dernierCoup = maintenant
+	local regard = camera.CFrame.LookVector
+	local lacet = math.atan2(-regard.X, -regard.Z)
+	local _, cap = (modele.PrimaryPart :: BasePart).CFrame:ToOrientation()
+	local absentes = Equilibre.etat(modele:GetAttribute("Pattes") :: string?).Absentes
+	AnimationController.coup(modele, Combat.bras(Equilibre.Pieds, absentes, lacet - cap, serie % 2 == 0), lacet)
+	local evenement = ReplicatedStorage:FindFirstChild("Frapper") :: RemoteEvent?
+	if evenement then
+		evenement:FireServer(lacet)
 	end
 end
 
@@ -109,15 +135,18 @@ local function rafraichir(dt: number)
 	panneau.Visible = modele ~= nil
 	local tactile = UserInputService.TouchEnabled and UserInputService:GetLastInputType() == Enum.UserInputType.Touch
 	boutonTir.Visible = modele ~= nil and tactile
+	boutonCoup.Visible = modele ~= nil and tactile
 	boutonArrache.Visible = modele ~= nil and tactile
 	if not modele then
 		table.clear(appuis)
 		return
 	end
 	if next(appuis) then
-		tirer()
+		frapper()
 	end
-	ViseeController.etat(maintenant >= prochainTir, maintenant < toucheJusqua)
+	local charge = 1 - (prochainTir - maintenant) / Combat.Recharge
+	boutonTir.BackgroundTransparency = if charge >= 1 then 0.1 else 0.65
+	ViseeController.etat(charge, maintenant < toucheJusqua)
 
 	local vie = ((modele:GetAttribute("Vie") or Combat.Vie) :: number) / Combat.Vie
 	local equilibre = ((modele:GetAttribute("Equilibre") or 100) :: number) / 100
@@ -136,14 +165,16 @@ local function rafraichir(dt: number)
 	local pret = proche and maintenant >= prochainArrache
 	boutonArrache.BackgroundTransparency = if pret then 0.1 else 0.65
 	local manette = UserInputService:GetLastInputType().Name:match("^Gamepad") ~= nil
-	if modele:GetAttribute("Chute") then
+	if modele:GetAttribute("Prise") then
+		texteAide.Text = "Pinces accrochées !"
+	elseif modele:GetAttribute("Chute") then
 		texteAide.Text = "Équilibre perdu !"
 	elseif not Equilibre.etat(pattes).Debout then
 		texteAide.Text = "Trop de pattes perdues : tu rampes"
 	elseif pret then
 		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "X : arracher une patte" else "F : arracher une patte"
 	else
-		texteAide.Text = if tactile then "" elseif manette then "Gâchette droite : tirer" else "Clic gauche : tirer"
+		texteAide.Text = if tactile then "" elseif manette then "RT : frapper · LT : tirer" else "Clic gauche : coup · droit : tir"
 	end
 end
 
@@ -251,9 +282,11 @@ local function interface()
 		arrondir(b, UDim.new(1, 0))
 		return b
 	end
-	boutonTir = bouton("Tir", "TIR", 92, -75, -150)
+	boutonCoup = bouton("Coup", "COUP", 92, -75, -150)
 	boutonArrache = bouton("Arracher", "ARRACHER", 78, -170, -95)
-	boutonTir.InputBegan:Connect(function(entree)
+	boutonTir = bouton("Tir", "TIR", 66, -165, -190)
+	boutonTir.Activated:Connect(tirer)
+	boutonCoup.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
 			appuis[entree] = true
 		end
@@ -330,17 +363,52 @@ local function ecouter()
 			end
 		end
 	end)
-	evenement("ArracheVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3)
-		EffetsController.impact(position, true)
-		if modele then
-			AnimationController.frapper(modele, position)
-			if modele:GetAttribute("Pilote") == joueur.UserId then
-				prochainArrache = os.clock() + Combat.RechargeArracher
+	evenement("CoupVu").OnClientEvent:Connect(function(modele: Model?, bras: number?, lacet: number, cible: Model?, position: Vector3, poussee: Vector3, lourd: boolean, arrachee: boolean)
+		local mien = modele ~= nil and modele:GetAttribute("Pilote") == joueur.UserId
+		if modele and not mien then
+			AnimationController.coup(modele, bras, lacet)
+		end
+		if not cible then
+			return
+		end
+		-- La pince met un instant à arriver.
+		task.delay(if mien then 0 else Combat.DureeCoup * 0.35, function()
+			EffetsController.impact(position + Vector3.new(0, 2.5, 0), arrachee or lourd)
+		end)
+		if mien then
+			toucheJusqua = os.clock() + 0.25
+			if arrachee then
 				dire("Patte arrachée !", 1.5)
+			elseif lourd then
+				dire("Coup lourd !", 0.8)
 			end
 		end
-		if cible and cible:GetAttribute("Pilote") == joueur.UserId then
-			dire("On t'a arraché une patte !", 1.5)
+		if cible:GetAttribute("Pilote") == joueur.UserId then
+			PilotageController.pousser(poussee)
+		end
+	end)
+	evenement("PriseVue").OnClientEvent:Connect(function(modele: Model?, bras: number?, cible: Model?, patte: number)
+		if not (modele and cible) then
+			return
+		end
+		AnimationController.saisir(modele, bras, cible, patte)
+		if modele:GetAttribute("Pilote") == joueur.UserId then
+			prochainArrache = os.clock() + Combat.RechargeArracher
+		elseif cible:GetAttribute("Pilote") == joueur.UserId then
+			dire("Il te tient une patte : éloigne-toi !", Combat.DureePrise)
+		end
+	end)
+	evenement("ArracheVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3, reussi: boolean)
+		if modele and cible then
+			AnimationController.relacher(modele, cible, reussi)
+		end
+		if reussi then
+			EffetsController.impact(position + Vector3.new(0, 2.5, 0), true)
+		end
+		if modele and modele:GetAttribute("Pilote") == joueur.UserId then
+			dire(if reussi then "Patte arrachée !" else "Prise perdue", 1.5)
+		elseif cible and cible:GetAttribute("Pilote") == joueur.UserId then
+			dire(if reussi then "On t'a arraché une patte !" else "Tu t'es dégagé !", 1.5)
 		end
 	end)
 end
@@ -357,8 +425,14 @@ function CombatController.demarrer()
 			return Enum.ContextActionResult.Pass
 		end
 	end
-	ContextActionService:BindAction("TirerSouris", feu("souris"), false, Enum.UserInputType.MouseButton1)
-	ContextActionService:BindAction("TirerManette", feu("manette"), false, Enum.KeyCode.ButtonR2)
+	ContextActionService:BindAction("FrapperSouris", feu("souris"), false, Enum.UserInputType.MouseButton1)
+	ContextActionService:BindAction("FrapperManette", feu("manette"), false, Enum.KeyCode.ButtonR2)
+	ContextActionService:BindAction("Tirer", function(_, etat)
+		if etat == Enum.UserInputState.Begin then
+			tirer()
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
 	ContextActionService:BindAction("ArracherPatte", function(_, etat)
 		if etat == Enum.UserInputState.Begin then
 			arracher()

@@ -33,5 +33,7 @@
   pattes perdues), `Conduite` (déplacement, joueurs et IA), `Cerveau` (décisions de l'IA).
 - `CombatService` est le seul à changer la vie, les pattes et l'équilibre ; l'état passe par les attributs du
   robot (Vie, Pattes, Equilibre, Chute, Protege, Detruit). Les écrans ne font que demander et montrer.
+- Pinces : `Combat.bras` choisit la patte qui agit ; `Demarche` reçoit les gestes (`Bras`) ; un coup est jugé tout
+  de suite, une prise dure `DureePrise` et échoue si la cible s'éloigne. Le tir est volontairement rare.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

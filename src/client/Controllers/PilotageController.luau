@@ -56,8 +56,8 @@ local function appliquer()
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 0.5
 	elseif enPilotage then
-		joueur.CameraMaxZoomDistance = 48
-		joueur.CameraMinZoomDistance = 20
+		joueur.CameraMaxZoomDistance = 34
+		joueur.CameraMinZoomDistance = 16
 	else
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 30
@@ -71,6 +71,13 @@ local function changerVue()
 	if pilote and racine then
 		premiere = not premiere
 		appliquer()
+	end
+end
+
+-- Coup reçu par notre robot.
+function PilotageController.pousser(poussee: Vector3)
+	if conduite then
+		Conduite.pousser(conduite, poussee)
 	end
 end
 

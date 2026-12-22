@@ -9,7 +9,7 @@ from mathutils import Matrix, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # Roblox -> Blender
-VUES = {"persp": (0.9, 1.1, 0.55), "cote": (1, 0, 0.08), "dessus": (0, -0.01, 1), "face": (0, 1, 0.1), "arriere": (-0.8, -1.2, 0.6)}
+VUES = {"persp": (0.9, 1.1, 0.55), "cote": (1, 0, 0.08), "dessus": (0, -0.01, 1), "dos": (0.25, -1, 0.35), "face": (0, 1, 0.1), "arriere": (-0.8, -1.2, 0.6)}
 
 a = argparse.ArgumentParser()
 for x in ("poses", "dossier"): a.add_argument(x)

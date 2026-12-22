@@ -2,7 +2,7 @@
 -- Écrit par tools/envoyer_modele.py : ids des modèles sur Roblox (0 = pas encore envoyé).
 return {
 	Modeles = {
-		Arachnide = 124634087733083,
+		Arachnide = 108366759813004,
 	},
 	Sons = {
 		Tir = 122047925140055,

@@ -12,6 +12,7 @@ local RobotService = {}
 local CONTROLE = 0.25 -- secondes entre deux vérifications
 local MARGE_VITESSE = 1.6
 local MARGE_STUDS = 3
+local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
 local LIMITE = 75 -- distance au centre
 local BAS, HAUT = -10, 25
 
@@ -164,12 +165,13 @@ local function verifier(joueur: Player, suivi: Suivi)
 	end
 	-- Un robot blessé doit aller moins vite ; la limite baisse en une seconde, le temps qu'il freine.
 	suivi.Allure = math.max(CombatService.allure(modele), suivi.Allure - dt)
+	local marge = MARGE_STUDS + (if CombatService.pousse(modele) then MARGE_COUP else 0)
 	local p = suivi.Racine.Position
 	local trajet = (p - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
 	if not (p.Y >= BAS and p.Y <= HAUT and Vector3.new(p.X, 0, p.Z).Magnitude <= LIMITE) then
 		ramener(suivi, suivi.Depart)
-	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + MARGE_STUDS) then
+	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + marge) then
 		ramener(suivi, suivi.Bonne)
 	else
 		suivi.Bonne = suivi.Racine.CFrame

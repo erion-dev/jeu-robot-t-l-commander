@@ -1,15 +1,21 @@
 --!strict
--- Regard du pilote : où le canon doit viser, caméra à la première personne et viseur à l'écran.
+-- Regard du pilote : où le canon doit viser, viseur à l'écran, et les deux caméras : première personne
+-- sur la tourelle, ou vue de derrière qui suit le robot et se replace dans son dos quand il marche.
 -- AnimationController appelle `viser` avant de placer le robot piloté, puis `suivre` une fois placé.
 
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
+local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local Accent = Reglages.Couleurs.Accent
 
 local ViseeController = {}
 
 local PORTEE = 500
-local RELEVE = 0.3 -- vue de derrière : la caméra regarde le robot de haut, le canon vise plus haut
+-- Vue de derrière
+local HAUTEUR = 8.5 -- point suivi, au-dessus du corps
+local REPLACER = 0.8 -- secondes sans tourner la vue avant qu'elle revienne dans le dos du robot
+local REPLACER_MAX = math.rad(125) -- pas quand il recule vers nous
 local DISTANCE_MIN = 12
 local ENVOIS = 0.1 -- secondes entre deux envois de la visée au serveur
 
@@ -18,12 +24,17 @@ local racine: BasePart?
 local premiere = false
 local lacet, site = 0, 0
 local canon: CFrame?
+local suivi: Vector3? -- point suivi, lissé
+local lacetVue, regardeA = 0, 0
+local jaugeTir: Frame
 local oeil: Part
 local viseur: Frame
 local traits: { UIStroke } = {}
 local ronds: { Frame } = {}
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
+local murs = RaycastParams.new() -- la caméra ne se rapproche que pour l'arène, pas pour les robots
+murs.FilterType = Enum.RaycastFilterType.Include
 local dernierEnvoi, lacetEnvoye, siteEnvoye = 0, math.huge, math.huge
 
 -- Le viseur s'arrête sur l'arène et sur les autres robots, jamais sur le sien.
@@ -52,7 +63,11 @@ function ViseeController.tir(): (Model?, CFrame?)
 end
 
 -- Couleur du viseur : orange prêt, gris en recharge, blanc épais quand on touche.
-function ViseeController.etat(pret: boolean, touche: boolean)
+-- `charge` : 0 vide, 1 prêt.
+function ViseeController.etat(charge: number, touche: boolean)
+	local pret = charge >= 1
+	jaugeTir.Size = UDim2.fromScale(math.clamp(charge, 0, 1), 1)
+	;(jaugeTir.Parent :: Frame).Visible = not pret
 	local couleur = if touche then Color3.new(1, 1, 1) elseif pret then Accent else Color3.fromRGB(130, 134, 142)
 	for _, t in traits do
 		t.Color = couleur
@@ -80,6 +95,11 @@ function ViseeController.regler(r: BasePart?, premierePersonne: boolean)
 	racine, premiere = r, premierePersonne
 	filtrer()
 	viseur.Visible = false
+	suivi = nil
+	if not (r and not premierePersonne) and UserInputService.MouseEnabled then
+		UserInputService.MouseIconEnabled = true
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
 end
 
 local function envoyer()
@@ -108,21 +128,63 @@ function ViseeController.viser(r: BasePart): (number?, number?)
 		lacet = math.atan2(-regard.X, -regard.Z)
 	end
 	site = math.atan2(regard.Y, plat)
-	if not premiere then
-		site += RELEVE
-	elseif canon then
-		-- L'œil est au-dessus du canon : on vise le point regardé, pas une ligne parallèle.
-		local touche = workspace:Raycast(oeil.Position, regard * PORTEE, rayon)
-		local distance = math.max(if touche then touche.Distance else PORTEE, DISTANCE_MIN)
-		local point = oeil.Position + regard * distance - canon.Position
+	if canon then
+		-- La vue est décalée du canon : on vise le point regardé, pas une ligne parallèle.
+		local depart = if premiere then oeil.Position else camera.CFrame.Position
+		local recul = (depart - canon.Position).Magnitude
+		local touche = workspace:Raycast(depart, regard * PORTEE, rayon)
+		local distance = math.max(if touche then touche.Distance else PORTEE, recul + DISTANCE_MIN)
+		local point = depart + regard * distance - canon.Position
+		lacet = math.atan2(-point.X, -point.Z)
 		site = math.atan2(point.Y, math.max(Vector3.new(point.X, 0, point.Z).Magnitude, 0.1))
 	end
 	envoyer()
 	return lacet, site
 end
 
+-- Vue de derrière : garde l'orientation choisie avec la souris, le doigt ou le manche, et suit le robot.
+local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: number)
+	local zoom = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, 16, 34)
+	local but = corps.Position + Vector3.new(0, HAUTEUR, 0)
+	local avant = suivi or but
+	if (avant - but).Magnitude > 15 then
+		avant = but
+	end
+	local point = avant:Lerp(but, 1 - math.exp(-14 * dt))
+	suivi = point
+
+	local rotation = camera.CFrame.Rotation
+	local regard = rotation.LookVector
+	local lacetIci = math.atan2(-regard.X, -regard.Z)
+	local function ecart(a: number, b: number): number
+		return (a - b + math.pi) % (2 * math.pi) - math.pi
+	end
+	if math.abs(ecart(lacetIci, lacetVue)) > 0.002 then
+		regardeA = os.clock()
+	end
+	local v = r.AssemblyLinearVelocity
+	if os.clock() - regardeA > REPLACER and Vector3.new(v.X, 0, v.Z).Magnitude > 2 then
+		local reste = ecart(math.atan2(-v.X, -v.Z), lacetIci)
+		if math.abs(reste) < REPLACER_MAX then
+			rotation = CFrame.Angles(0, reste * (1 - math.exp(-1.6 * dt)), 0) * rotation
+			regard = rotation.LookVector
+		end
+	end
+	lacetVue = math.atan2(-regard.X, -regard.Z)
+
+	-- Un mur derrière le robot rapproche la caméra.
+	local touche = workspace:Spherecast(point, 0.6, regard * -zoom, murs)
+	local distance = if touche then math.max(touche.Distance, 5) else zoom
+	camera.CFrame = rotation + point - regard * distance
+	camera.Focus = CFrame.new(point)
+	if UserInputService.MouseEnabled and UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = false
+	end
+end
+
 -- Le robot piloté vient d'être placé : la caméra se cale sur l'œil et le viseur sur le point visé.
-function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon: CFrame, corps: CFrame)
+function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon: CFrame, corps: CFrame, dt: number)
 	local camera = workspace.CurrentCamera
 	if r ~= racine or not camera then
 		return
@@ -135,8 +197,10 @@ function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon
 		local cf = (camera.CFrame.Rotation + positionOeil) * CFrame.Angles(0, 0, -roulis * 0.6)
 		camera.CFrame = cf
 		camera.Focus = cf * CFrame.new(0, 0, -1)
+	else
+		suivreDerriere(camera, r, corps, dt)
 	end
-	local bouche = nouveauCanon * Vector3.new(0, 0, -4.9)
+	local bouche = nouveauCanon * Vector3.new(0, 0, -Reglages.LongueurCanon)
 	local touche = workspace:Raycast(bouche, nouveauCanon.LookVector * PORTEE, rayon)
 	local point = if touche then touche.Position else bouche + nouveauCanon.LookVector * PORTEE
 	local ecran, visible = camera:WorldToViewportPoint(point)
@@ -190,10 +254,23 @@ function ViseeController.demarrer()
 	end
 	rond(26, false)
 	rond(5, true)
+	local fond = Instance.new("Frame")
+	fond.AnchorPoint = Vector2.new(0.5, 0)
+	fond.Position = UDim2.new(0.5, 0, 1, 6)
+	fond.Size = UDim2.fromOffset(44, 5)
+	fond.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
+	fond.BackgroundTransparency = 0.3
+	fond.BorderSizePixel = 0
+	fond.Visible = false
+	fond.Parent = viseur
+	jaugeTir = Instance.new("Frame")
+	jaugeTir.BackgroundColor3 = Accent
+	jaugeTir.BorderSizePixel = 0
+	jaugeTir.Parent = fond
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 
 	task.spawn(function()
-		workspace:WaitForChild("Arene")
+		murs.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
 		local robots = workspace:WaitForChild("Robots")
 		robots.ChildAdded:Connect(filtrer)
 		robots.ChildRemoved:Connect(filtrer)
