@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
+local Arachnide = require(Robots.Arachnide)
 local Cerveau = require(Robots.Cerveau)
 local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
@@ -37,6 +38,7 @@ type Pilote = {
 	Envoi: number,
 	Dash: number,
 	Saut: number,
+	Dessus: boolean, -- sa cible vole au-dessus de lui
 	Vise: Vector2, -- écart de visée du rayon continu
 }
 
@@ -99,6 +101,7 @@ local function creer(numeroNiveau: number)
 		Envoi = 0,
 		Dash = os.clock() + math.min(niveau.Dash, 1e6),
 		Saut = os.clock() + math.min(niveau.Saut * 0.6, 1e6),
+		Dessus = false,
 		Vise = Vector2.zero,
 	}
 	evenement:SetAttribute("Niveau", numeroNiveau)
@@ -132,9 +135,10 @@ local function penser(p: Pilote, dt: number)
 		local ecart = (but.Position - moi) * Vector3.new(1, 0, 1)
 		local loin = ecart.Magnitude
 		if p.Conduite.Turbo.Air then
-			-- Il vole jusqu'au-dessus de sa cible, puis coupe les turbos.
-			vole = loin > 3
-			voulu = if vole then ecart.Unit else Vector3.zero
+			-- Il vole jusqu'au-dessus de sa cible, assez haut pour l'écraser, puis coupe les turbos.
+			local hauteur = moi.Y - Arachnide.Racine.Hauteur
+			vole = loin > 3 or (hauteur < Combat.ChuteMin + 1.5 and p.Conduite.Turbo.VY > 0)
+			voulu = if loin > 3 then ecart.Unit else Vector3.zero
 		elseif maintenant >= p.Saut and loin > 8 and loin < 26 and maintenant >= p.Tend then
 			if Conduite.sauter(p.Conduite, p.Racine) then
 				p.Saut = maintenant + n.Saut * (0.8 + 0.4 * alea())
@@ -172,6 +176,14 @@ local function penser(p: Pilote, dt: number)
 			p.Coup = math.max(p.Coup, p.Garde)
 		end
 	end
+	-- Quelqu'un vole au-dessus : il regarde en l'air et lève parfois sa garde.
+	local ecart = but.Position - moi
+	local dessus = ecart.Y > 4 and Vector3.new(ecart.X, 0, ecart.Z).Magnitude < 8
+	if dessus and not p.Dessus and alea() < n.Garde then
+		p.Garde = maintenant + 1.6
+		p.Coup = math.max(p.Coup, p.Garde)
+	end
+	p.Dessus = dessus
 	CombatService.bloquer(p.Modele, maintenant < p.Garde)
 
 	local distance = (but.Position - moi).Magnitude

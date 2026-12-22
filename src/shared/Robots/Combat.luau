@@ -14,12 +14,13 @@ local Combat = {
 	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2 } }, -- 1,8 seconde
 	PorteeContinu = 140,
 	-- Écraser un robot en retombant : `Direct` dessus, `Onde` autour du point de chute.
-	ChuteMin = 3.5,
+	ChuteMin = 7.5, -- hauteur minimum : un saut simple (5 studs) ne suffit pas, il faut voler
 	Direct = { Rayon = 5.5, Tete = 20, Corps = 16, Choc = 40 },
 	Onde = { Rayon = 11, Corps = 7, Patte = 12, Choc = 22, Poussee = 14 },
 	Coup = { Tete = 5, Corps = 11, Patte = 14 }, -- une série de trois sur la même patte l'arrache
 	DegatsArrachee = 8, -- au corps, quand une patte part
-	-- Garde : les pinces croisées devant arrêtent presque tout, sauf une prise.
+	-- Garde : les pinces levées devant, ou au-dessus en regardant vers le haut, arrêtent presque tout, sauf une prise.
+	SiteHaut = 0.4, -- regard (radians) à partir duquel la garde passe au-dessus
 	Parade = 0.2, -- part des dégâts qui passe
 	ChocParade = 14, -- équilibre perdu à chaque coup bloqué
 	AllureGarde = 0.5,
@@ -107,9 +108,9 @@ function Combat.coupSuivant(s: Salve, maintenant: number, avance: number): boole
 	return true
 end
 
--- Force d'un écrasement selon la hauteur de chute ; nil : trop bas pour faire mal.
+-- Force d'un écrasement selon la hauteur du saut au-dessus du sol ; nil : trop bas pour faire mal.
 function Combat.ecrasement(chute: number): number?
-	return if chute < Combat.ChuteMin then nil else math.clamp(chute / 8, 0.5, 1.6)
+	return if chute < Combat.ChuteMin then nil else math.clamp(chute / 10, 0.7, 1.4)
 end
 
 -- Patte qui frappe ou saisit vers `lacet` (repère du robot, 0 = devant) : une des deux mieux placées,
@@ -160,8 +161,17 @@ function Combat.site(zone: string, distance: number): number
 	return math.atan2(hauteur - OEIL, math.max(distance, 1))
 end
 
--- La garde tient-elle ? `regard` et `attaque` : directions à plat ; l'attaque vient de face.
-function Combat.pare(regard: Vector3, attaque: Vector3): boolean
+-- La garde est-elle levée au-dessus de la tête ?
+function Combat.gardeHaute(site: number): boolean
+	return site > Combat.SiteHaut
+end
+
+-- La garde tient-elle ? `regard` : direction à plat ; `attaque` : sens du coup, longueur 1. Levée (`haute`), elle
+-- arrête ce qui tombe du ciel mais découvre le devant ; sinon elle arrête ce qui vient de face.
+function Combat.pare(regard: Vector3, attaque: Vector3, haute: boolean?): boolean
+	if haute then
+		return attaque.Y < -0.5
+	end
 	return regard:Dot(attaque) < -0.2
 end
 

@@ -156,7 +156,7 @@ do
 	end
 	assert(reparti, "reste coincé sur un robot")
 	-- Écraser : plus haut fait plus mal, un petit pas ne fait rien, une chute ne tue pas d'un coup.
-	assert(Combat.ecrasement(2) == nil and Combat.ecrasement(12) > Combat.ecrasement(h1), "écrasement")
+	assert(Combat.ecrasement(h1 + 1) == nil and Combat.ecrasement(h2) > Combat.ecrasement(Combat.ChuteMin), "écrasement")
 	assert(Combat.ecrasement(99) * Combat.Direct.Tete * 1.35 * Combat.TeteExposee < Combat.Tete, "écrasement mortel d'un coup")
 end
 -- Laser : nombre de coups et durée exacts, même si l'écran rame ou si on en demande trop.
@@ -223,9 +223,11 @@ do
 		local dr = Vector3.new(-av.Z, 0, av.X)
 		local a, b = Combat.bras(Equilibre.Pieds, tous, lacet, false), Combat.bras(Equilibre.Pieds, tous, lacet, true)
 		if Equilibre.pied(a):Dot(dr) < Equilibre.pied(b):Dot(dr) then a, b = b, a end
-		for _, replie in { 0, 0.5, 1 } do
+		for n = 0, 8 do
+			local replie, leve = (n % 3) / 2, math.floor(n / 3) / 2
 			-- Mêmes valeurs que `gestes` dans AnimationController.
 			local devant, ecart, haut = 5.4 - 1.4 * replie, 1.6 + 0.6 * replie, 4.4 + 0.8 * replie
+			devant, ecart, haut = devant + (3.4 - devant) * leve, ecart + (2.2 - ecart) * leve, haut + (6 - haut) * leve
 			local c = Vector3.new(0, 4.2 + haut, 0) + av * devant
 			local s = marche(CFrame.new(0, 4.2, 0), 20, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Bras = { [a] = { Cible = c + dr * ecart, Part = 1 }, [b] = { Cible = c - dr * ecart, Part = 1 } } })
 			pire = math.min(pire, mini(s.Pattes[a], s.Pattes[b]))
@@ -246,6 +248,9 @@ end
 -- Garde : de face oui, dans le dos non.
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)))
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))
+-- Garde haute : ce qui tombe du ciel seulement ; garde de face : pas un écrasement.
+assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, -1, 0), true) and not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1), true))
+assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, -1, 0)) and Combat.gardeHaute(0.8) and not Combat.gardeHaute(0.1))
 -- Le départ du tir affiché à la première personne est accepté par le serveur.
 do
 	local racine = Vector3.new(0, 4.2, 0)

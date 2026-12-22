@@ -42,6 +42,7 @@ type Visuel = {
 	Soin: ParticleEmitter,
 	Repousser: (Visuel, number) -> (), -- remet une patte réparée
 	Bulle: BasePart,
+	GardeHaute: number, -- 0 devant, 1 au-dessus de la tête
 	Garde: number, -- 0 baissée, 1 levée
 	BrasGarde: { number },
 	Cockpit: boolean, -- tête et corps cachés : c'est notre robot, à la première personne
@@ -257,6 +258,7 @@ local function monter(modele: Model)
 		}, genre.Reglages.Visee, lacet),
 		Cockpit = false,
 		Garde = 0,
+		GardeHaute = 0,
 		BrasGarde = {},
 		Pieces = pieces,
 		Dossier = dossier,
@@ -671,6 +673,10 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	tendre(v, absentes, dt, resultat)
 	-- Garde : les deux pattes de devant se lèvent côte à côte derrière un écran d'énergie.
 	v.Garde = math.clamp(v.Garde + (if v.Modele:GetAttribute("Bloque") then dt else -dt) / 0.14, 0, 1)
+	local _, siteMoi = ViseeController.regard(v.Racine)
+	local site = siteMoi or (v.Modele:GetAttribute("ViseeSite") or 0) :: number
+	v.GardeHaute = math.clamp(v.GardeHaute + (if Combat.gardeHaute(site) then dt else -dt) / 0.16, 0, 1)
+	local leve = doux(v.GardeHaute)
 	if v.Garde > 0 then
 		local lacet = (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
 		if #v.BrasGarde == 0 then
@@ -692,6 +698,10 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		-- Repliés, ils montent et s'écartent un peu pour garder la même distance entre eux.
 		local replie = (5.4 - devant) / 1.4
 		local ecartement, hauteur = 1.6 + 0.6 * replie, 4.4 + 0.8 * replie
+		-- En regardant vers le haut, ils passent au-dessus de la tête.
+		devant += (3.4 - devant) * leve
+		ecartement += (2.2 - ecartement) * leve
+		hauteur += (6 - hauteur) * leve
 		local function versDroite(i: number): number
 			return v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i)):Dot(droite)
 		end
@@ -707,7 +717,10 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		table.clear(v.BrasGarde)
 	end
 	local regard = Combat.direction((v.Modele:GetAttribute("ViseeLacet") or 0) :: number, 0)
-	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + regard * 6.7 + HAUT * 2, regard), doux(v.Garde), v.Cockpit)
+	local pivote = leve * math.pi / 2
+	local face = regard * math.cos(pivote) + HAUT * math.sin(pivote)
+	local dessus = HAUT * math.cos(pivote) - regard * math.sin(pivote)
+	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.7 + HAUT * 2, face, dessus), doux(v.Garde), v.Cockpit)
 	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
 	local par = if saisie then visuels[saisie.Par] else nil

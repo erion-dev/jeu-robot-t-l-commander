@@ -50,6 +50,7 @@ type Robot = {
 	Sommet: number, -- point le plus haut depuis le décollage
 	Hauteur: number, -- au-dessus du sol, 0 quand il marche
 	Ecrase: number, -- dernier écrasement
+	Rebond: boolean, -- a déjà écrasé pendant ce saut : doit retoucher le sol
 	Force: number, -- dégâts multipliés (niveau du robot IA)
 	Pousser: ((Vector3, number?) -> ())?, -- robot IA : conduit par le serveur
 	Refaire: () -> (),
@@ -170,7 +171,8 @@ local function pare(r: Robot, attaque: Vector3): boolean
 	if not enGarde(r) then
 		return false
 	end
-	return Combat.pare(Combat.direction(regard(r), 0), attaque)
+	local site = (r.Modele:GetAttribute("ViseeSite") or 0) :: number
+	return Combat.pare(Combat.direction(regard(r), 0), attaque, Combat.gardeHaute(site))
 end
 
 type Zone = "Tete" | "Corps" | "Patte"
@@ -489,9 +491,17 @@ local function ecraser(r: Robot, cible: Robot, direct: boolean, force: number)
 	vers = if vers.Magnitude > 0.5 then vers.Unit else r.Racine.CFrame.LookVector * Vector3.new(1, 0, 1)
 	local poussee = vers * (if direct then 6 else Combat.Onde.Poussee * force)
 	local arrachee = false
+	local bloque = direct and pare(cible, Vector3.new(0, -1, 0))
 	cible.Pousse = os.clock()
+	if bloque then
+		poussee *= 0.4
+		force *= Combat.Parade
+		desequilibrer(cible, Combat.ChocParade)
+	end
 	if direct then
-		desequilibrer(cible, Combat.Direct.Choc * force)
+		if not bloque then
+			desequilibrer(cible, Combat.Direct.Choc * force)
+		end
 		blesser(cible, r, "Corps", Combat.Direct.Corps * force * r.Force)
 		blesser(cible, r, "Tete", Combat.Direct.Tete * force * r.Force)
 	else
@@ -505,7 +515,7 @@ local function ecraser(r: Robot, cible: Robot, direct: boolean, force: number)
 	if cible.Pousser and vivant(cible) then
 		cible.Pousser(poussee)
 	end
-	evenements.EcraseVu:FireAllClients(r.Modele, cible.Modele, direct, poussee, arrachee)
+	evenements.EcraseVu:FireAllClients(r.Modele, cible.Modele, direct, poussee, arrachee, bloque)
 end
 
 -- Suit la hauteur du robot, mesurée par le serveur, et juge sa retombée.
@@ -518,8 +528,9 @@ local function retomber(r: Robot)
 		return -- il marche
 	end
 	r.Sommet = math.max(r.Sommet, p.Y)
-	local force = Combat.ecrasement(r.Sommet - p.Y)
-	local pret = force and os.clock() - r.Ecrase > 0.8
+	-- Hauteur du saut au-dessus du sol, la même règle sur un robot ou à côté ; il doit être en train de retomber.
+	local force = Combat.ecrasement(r.Sommet - (p.Y - h))
+	local pret = force and not r.Rebond and r.Sommet - p.Y > 2
 	local direct = false
 	if pret then
 		for _, cible in robots do
@@ -527,6 +538,7 @@ local function retomber(r: Robot)
 			local plat = Vector3.new(ecart.X, 0, ecart.Z).Magnitude
 			if cible ~= r and vivant(cible) and os.clock() >= cible.Protege and plat < Combat.Direct.Rayon and ecart.Y > 1.5 and ecart.Y < 6.2 then
 				direct = true
+				r.Rebond = true
 				r.Ecrase = os.clock()
 				r.Pousse = os.clock()
 				retirerProtection(r)
@@ -541,7 +553,8 @@ local function retomber(r: Robot)
 		r.Sommet = p.Y
 	elseif h < 1.2 then
 		r.Sommet = -math.huge
-		if pret then
+		r.Rebond = false
+		if pret and os.clock() - r.Ecrase > 0.8 then
 			r.Ecrase = os.clock()
 			for _, cible in robots do
 				local loin = ((cible.Racine.Position - p) * Vector3.new(1, 0, 1)).Magnitude
@@ -632,6 +645,7 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Sommet = -math.huge,
 		Hauteur = 0,
 		Ecrase = 0,
+		Rebond = false,
 		Force = force or 1,
 		Pousser = pousser,
 		Refaire = refaire,

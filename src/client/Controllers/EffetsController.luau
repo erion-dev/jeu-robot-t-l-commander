@@ -584,7 +584,7 @@ function EffetsController.atterrir(position: Vector3, normale: Vector3, chute: n
 		a.Parent = p
 		emetteur(a, poussiere):Emit(1)
 	end
-	if chute >= 3.5 then
+	if chute >= Combat.ChuteMin then
 		cratere(position, normale, 3.6 + 2.6 * force, sol)
 		etincelles(p, 10 + math.floor(16 * force), nil, 60)
 		eclair(p, 14 + 14 * force, 0.1)
@@ -592,7 +592,7 @@ function EffetsController.atterrir(position: Vector3, normale: Vector3, chute: n
 		braises(p, 8 + math.floor(10 * force), ORANGE)
 		secousse(position, 0.35 + 0.5 * force)
 	end
-	EffetsController.son(if chute >= 3.5 then "Ecrase" else "Impact", p)
+	EffetsController.son(if chute >= Combat.ChuteMin then "Ecrase" else "Impact", p)
 end
 
 -- Onde de choc d'un robot qui en écrase un autre : couronne de flammes et colonne de lumière.

@@ -58,6 +58,9 @@ local message: TextLabel
 local boutonTir: TextButton
 local boutonCoup: TextButton
 local boutonArrache: TextButton
+local ecrasePret, aEcrase = false, false
+local rayonSol = RaycastParams.new()
+rayonSol.FilterType = Enum.RaycastFilterType.Include
 local boutonBloque: TextButton
 local gardes: { [any]: boolean } = {} -- ce qui maintient la garde
 local soins: { [any]: boolean } = {} -- ce qui maintient la réparation
@@ -304,6 +307,15 @@ local function rafraichir(dt: number)
 	end
 	local touteVie = math.floor(total / (200 + 100 * #Arachnide.Pattes) * 100)
 	boutonRepare.BackgroundTransparency = if abime then 0.1 else 0.65
+	-- Saut en cours : est-il monté assez haut pour écraser ?
+	local place = (modele.PrimaryPart :: BasePart).Position
+	local dessous = workspace:Raycast(place, Vector3.new(0, -40, 0), rayonSol)
+	local saut = if dessous then dessous.Distance - Arachnide.Racine.Hauteur else 0
+	if saut < 1 then
+		ecrasePret, aEcrase = false, false
+	elseif saut >= Combat.ChuteMin and not aEcrase then
+		ecrasePret = true
+	end
 	local adversaire = if tactile then nil else plusProche(modele, PORTEE_ETAT)
 	EtatRobot.montrer(schemaEnnemi, adversaire, if adversaire then tostring(adversaire:GetAttribute("Titre") or "Adversaire") else "")
 	placer(tactile)
@@ -347,7 +359,10 @@ local function rafraichir(dt: number)
 			elseif maintenant < prochainArrache then "La pince se prépare..."
 			else "Pince ouverte : touche une patte"
 	elseif modele:GetAttribute("Bloque") then
-		texteAide.Text = "En garde"
+		local _, site = ViseeController.regard(modele.PrimaryPart :: BasePart)
+		texteAide.Text = if Combat.gardeHaute(site or 0) then "Garde haute : protégé du dessus" else "En garde · regarde en haut pour te protéger du dessus"
+	elseif saut > 1.5 and not aEcrase then
+		texteAide.Text = if ecrasePret then "Assez haut : retombe sur lui !" else "Vole plus haut pour écraser"
 	elseif pret and patteVisee then
 		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "Maintiens RT : saisir la patte" else "Maintiens le clic : saisir la patte"
 	elseif abime and not adversaire then
@@ -634,24 +649,29 @@ local function ecouter()
 			touche(modele, cible, info, 0.15)
 		end
 	end)
-	evenement("EcraseVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, direct: boolean, poussee: Vector3, arrachee: boolean)
+	evenement("EcraseVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, direct: boolean, poussee: Vector3, arrachee: boolean, bloque: boolean)
 		if not (modele and cible and modele.PrimaryPart and cible.PrimaryPart) then
 			return
 		end
 		local bas = Vector3.new(0, -Arachnide.Racine.Hauteur, 0)
-		EffetsController.onde((if direct then cible.PrimaryPart else modele.PrimaryPart).Position + bas)
-		if direct or arrachee then
+		if bloque then
+			EffetsController.parade(cible.PrimaryPart.Position + Vector3.new(0, 8, 0), Vector3.new(0, 1, 0))
+		else
+			EffetsController.onde((if direct then cible.PrimaryPart else modele.PrimaryPart).Position + bas)
+		end
+		if (direct or arrachee) and not bloque then
 			EffetsController.impact(cible.PrimaryPart.Position + Vector3.new(0, 2, 0), true)
 		end
 		if modele:GetAttribute("Pilote") == joueur.UserId then
 			toucheJusqua = os.clock() + 0.3
-			dire(if arrachee then "Patte arrachée !" elseif direct then "Écrasé !" else "Onde de choc !", 1.2)
+			dire(if bloque then "Il a bloqué !" elseif arrachee then "Patte arrachée !" elseif direct then "Écrasé !" else "Onde de choc !", 1.2)
 			if direct then
+				ecrasePret, aEcrase = false, true -- il faut retoucher le sol avant de recommencer
 				PilotageController.pousser(-poussee.Unit * 10, 15)
 			end
 		elseif cible:GetAttribute("Pilote") == joueur.UserId then
-			dire(if direct then "Il t'a écrasé !" else "Onde de choc !", 1.2)
-			VisionController.troubler(if direct then 0.9 else 0.4)
+			dire(if bloque then "Bloqué !" elseif direct then "Il t'a écrasé !" else "Onde de choc !", 1.2)
+			VisionController.troubler(if bloque then 0.15 elseif direct then 0.9 else 0.4)
 			PilotageController.pousser(poussee)
 		end
 	end)
@@ -708,6 +728,7 @@ local function ecouter()
 end
 
 function CombatController.demarrer()
+	rayonSol.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
 	interface()
 	local function feu(nom: string)
 		return function(_: string, etat: Enum.UserInputState)
