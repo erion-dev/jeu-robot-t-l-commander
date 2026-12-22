@@ -42,7 +42,12 @@ local Combat = {
 	PinceMin = 2.5, -- la pince attrape entre ces deux distances devant le robot...
 	PinceMax = 8,
 	RayonPince = 3.6, -- ...et jusqu'à cet écart de côté
+	RayonRamasser = 4.5, -- pour une patte posée au sol
 	PorteeRompue = 18,
+	-- Arracher d'un coup en s'élançant en arrière : tout de suite, et plus violent.
+	Dechirure = { Corps = 10, Choc = 25 },
+	-- Percuter un robot pendant un élan.
+	Charge = { Portee = 10.6, Corps = 12, Patte = 10, Choc = 25, Poussee = 20, Duree = 0.6 },
 	DureePrise = 1.1,
 	RechargeArracher = 2.5,
 	EquilibreArracher = 15, -- effort demandé à celui qui arrache

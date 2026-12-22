@@ -168,16 +168,16 @@ function ViseeController.viser(r: BasePart): (number?, number?)
 	site = math.atan2(regard.Y, plat)
 	if canon then
 		-- La vue est décalée du canon : on vise le point regardé, pas une ligne parallèle.
+		-- De derrière, on part de la tourelle et non du canon : son bras bouge avec la visée et la ferait osciller.
 		local depart = if premiere then oeil.Position else camera.CFrame.Position
-		local recul = (depart - canon.Position).Magnitude
+		local pivot = if premiere then canon.Position else Combat.tourelle(r.Position)
+		local recul = (depart - pivot).Magnitude
 		local touche = workspace:Raycast(depart, regard * PORTEE, rayon)
 		local distance = math.max(if touche then touche.Distance else PORTEE, recul + DISTANCE_MIN)
-		local point = depart + regard * distance - canon.Position
-		-- Presque droit dessous ou dessus : le côté n'a plus de sens, on garde celui de la caméra.
-		if Vector3.new(point.X, 0, point.Z).Magnitude > 2 then
-			lacet = math.atan2(-point.X, -point.Z)
-		end
-		site = math.atan2(point.Y, math.max(Vector3.new(point.X, 0, point.Z).Magnitude, 0.1))
+		local point = depart + regard * distance - pivot
+		-- La caméra est toujours dans l'axe du robot : le canon garde son lacet. Un point visé tout près ou sous le
+		-- robot change seulement la hauteur ; sinon il passerait derrière et le canon ferait demi-tour.
+		site = math.atan2(point.Y, math.max(point:Dot(Combat.direction(lacet, 0)), 0.1))
 	end
 	envoyer()
 	return lacet, site
@@ -204,7 +204,10 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 		regardeA = os.clock()
 	end
 	local v = r.AssemblyLinearVelocity
-	if os.clock() - regardeA > REPLACER and Vector3.new(v.X, 0, v.Z).Magnitude > 2 then
+	-- À la souris, c'est le joueur qui tourne la vue : rien ne bouge tout seul.
+	local type = UserInputService:GetLastInputType()
+	local souris = UserInputService.MouseEnabled and type ~= Enum.UserInputType.Touch and not type.Name:match("^Gamepad")
+	if not souris and os.clock() - regardeA > REPLACER and Vector3.new(v.X, 0, v.Z).Magnitude > 2 then
 		local reste = ecart(math.atan2(-v.X, -v.Z), lacetIci)
 		if math.abs(reste) < REPLACER_MAX then
 			rotation = CFrame.Angles(0, reste * (1 - math.exp(-1.6 * dt)), 0) * rotation

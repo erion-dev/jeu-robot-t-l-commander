@@ -210,10 +210,14 @@ function RobotService.demarrer(places: { CFrame })
 	-- Élan annoncé par le joueur : seulement si le précédent est assez vieux.
 	local elan = Instance.new("RemoteEvent")
 	elan.Name = "Dash"
-	elan.OnServerEvent:Connect(function(joueur: Player)
+	elan.OnServerEvent:Connect(function(joueur: Player, vers: any)
 		local suivi = suivis[joueur]
 		if suivi and os.clock() - suivi.Dash >= Turbo.ReposDash - 0.2 then
 			suivi.Dash = os.clock()
+			local plat = if typeof(vers) == "Vector3" then vers * Vector3.new(1, 0, 1) else Vector3.zero
+			if plat.Magnitude > 0.1 and plat.Magnitude < 1e3 and suivi.Racine.Parent then
+				CombatService.elancer(suivi.Racine.Parent :: Model, plat.Unit)
+			end
 		end
 	end)
 	elan.Parent = ReplicatedStorage

@@ -435,8 +435,8 @@ function EffetsController.griffe(position: Vector3)
 end
 
 -- Support mobile et son ruban ; l'animation le déplace avec la pince.
-function EffetsController.ruban(parent: Instance, cf: CFrame): BasePart
-	local p = support(cf.Position, 3)
+function EffetsController.ruban(parent: Instance, cf: CFrame, duree: number?): BasePart
+	local p = support(cf.Position, duree or 3)
 	p.CFrame = cf
 	p.Parent = parent
 	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
@@ -467,6 +467,14 @@ function EffetsController.impact(position: Vector3, fort: boolean)
 	end
 	secousse(position, if fort then 0.45 else 0.18)
 	EffetsController.son(if fort then "Arrache" else "Impact", p)
+end
+
+-- Petit choc de métal : une patte qui tombe, rebondit ou qu'on ramasse.
+function EffetsController.choc(position: Vector3)
+	local p = support(position, 1)
+	eclat(p, 1.8, ORANGE, 0.1)
+	etincelles(p, 7)
+	EffetsController.son("Impact", p)
 end
 
 -- Patte arrachée : arcs sur le moignon, gerbe d'étincelles, souffle.

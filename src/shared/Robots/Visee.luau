@@ -22,13 +22,18 @@ function Visee.new(mesures: Mesures, reglages: Reglages, lacet: number)
 end
 
 -- Avance vers la visée voulue (lacet et site dans le monde, en radians) à la vitesse de la tourelle.
-function Visee.avancer(self: any, tete: CFrame, lacetVoulu: number, siteVoulu: number, dt: number): Resultat
+-- `direct` : tout de suite, pour le canon que le joueur tient à la souris.
+function Visee.avancer(self: any, tete: CFrame, lacetVoulu: number, siteVoulu: number, dt: number, direct: boolean?): Resultat
 	local m: Mesures, r: Reglages = self.mesures, self.reglages
 	local maximum = r.Vitesse * dt
 	local lisse = 1 - math.exp(-16 * dt)
 	local reste = (lacetVoulu - self.lacet + math.pi) % TAU - math.pi
 	self.lacet = (self.lacet + math.clamp(reste * lisse, -maximum, maximum)) % TAU
 	self.site += math.clamp((siteVoulu - self.site) * lisse, -maximum, maximum)
+
+	if direct then
+		self.lacet, self.site = lacetVoulu % TAU, siteVoulu
+	end
 
 	local socle = tete * CFrame.new(m.PivotTourelle) * CFrame.Angles(m.InclinaisonTourelle, 0, 0)
 	local vise = socle:VectorToObjectSpace(direction(self.lacet, self.site))

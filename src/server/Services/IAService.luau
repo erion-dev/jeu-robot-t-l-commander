@@ -11,6 +11,7 @@ local Cerveau = require(Robots.Cerveau)
 local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
+local Membre = require(Robots.Membre)
 local Turbo = require(Robots.Turbo)
 local CombatService = require(script.Parent.CombatService)
 local RobotService = require(script.Parent.RobotService)
@@ -38,6 +39,8 @@ type Pilote = {
 	Envoi: number,
 	Dash: number,
 	Saut: number,
+	Jet: number, -- lance la patte qu'il porte à partir de ce moment
+	Porte: boolean,
 	Dessus: boolean, -- sa cible vole au-dessus de lui
 	Vise: Vector2, -- écart de visée du rayon continu
 }
@@ -101,6 +104,8 @@ local function creer(numeroNiveau: number)
 		Envoi = 0,
 		Dash = os.clock() + math.min(niveau.Dash, 1e6),
 		Saut = os.clock() + math.min(niveau.Saut * 0.6, 1e6),
+		Jet = 0,
+		Porte = false,
 		Dessus = false,
 		Vise = Vector2.zero,
 	}
@@ -144,7 +149,10 @@ local function penser(p: Pilote, dt: number)
 				p.Saut = maintenant + n.Saut * (0.8 + 0.4 * alea())
 			end
 		elseif maintenant >= p.Dash and loin > 12 and loin < 40 and voulu.Magnitude > 0.5 then
-			if Conduite.dash(p.Conduite, p.Racine, voulu) then
+			-- Assez près, il fonce droit sur sa cible pour la percuter.
+			local vers = if loin < 20 then ecart.Unit else voulu.Unit
+			if Conduite.dash(p.Conduite, p.Racine, vers) then
+				CombatService.elancer(p.Modele, vers)
 				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
 			end
 		end
@@ -188,19 +196,32 @@ local function penser(p: Pilote, dt: number)
 
 	local distance = (but.Position - moi).Magnitude
 	-- Pince tendue un moment ; il la garde fermée tant qu'il tient, puis montre un peu sa prise.
-	local tient, pleine = CombatService.occupe(p.Modele)
+	local tient, porte = CombatService.occupe(p.Modele)
+	if porte and not p.Porte then
+		p.Jet = maintenant + 3 + 4 * alea()
+	end
+	p.Porte = porte
 	if tient then
 		p.Tend = maintenant + 1
-	elseif pleine then
-		p.Tend = math.min(p.Tend, maintenant + 1)
+		-- Il arrache parfois d'un coup, en s'élançant en arrière.
+		local recul = (moi - but.Position) * Vector3.new(1, 0, 1)
+		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and Conduite.dash(p.Conduite, p.Racine, recul.Unit) then
+			p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
+			CombatService.elancer(p.Modele, recul.Unit)
+		end
+	elseif porte then
+		p.Tend = 0
 	end
 	CombatService.tendre(p.Modele, maintenant < p.Tend)
 	if maintenant < p.Tend then
 		p.Coup = math.max(p.Coup, p.Tend + 0.3)
-	elseif distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
+	elseif porte and distance > 13 and distance < 45 and maintenant >= p.Jet and maintenant >= p.Garde then
+		local ecart2 = Vector3.new(alea() - 0.5, alea() - 0.5, alea() - 0.5) * n.Erreur * distance
+		CombatService.jeter(p.Modele, Membre.viser(moi + Vector3.new(0, 3.2, 0), but.Position + Vector3.new(0, 1, 0) + ecart2))
+	elseif not porte and distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
 		p.Prise = maintenant + n.Prise * (0.8 + 0.5 * alea())
 		p.Tend = maintenant + 1.4
-	elseif distance < Combat.PorteeCoup - 1 and maintenant >= p.Coup then
+	elseif distance < (if porte then Membre.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup then
 		p.Coup = maintenant + math.max(n.Coup * (0.7 + 0.6 * alea()), Combat.RechargeCoup)
 		local tirage = alea()
 		local zone = if tirage < n.ViseTete then "Tete" elseif tirage < n.ViseTete + 0.25 then "Corps" else "Patte"

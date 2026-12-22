@@ -10,8 +10,10 @@ local Visee = require(Robots.Visee)
 local Equilibre = require(Robots.Equilibre)
 local Combat = require(Robots.Combat)
 local Cinematique = require(Robots.Cinematique)
+local Membre = require(Robots.Membre)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
+local MembreController = require(script.Parent.MembreController)
 local ViseeController = require(script.Parent.ViseeController)
 local VisionController = require(script.Parent.VisionController)
 
@@ -53,7 +55,12 @@ type Visuel = {
 	LacetTendu: number,
 	Ouverture: number, -- angle des mâchoires de ce bras
 	Prise: { Cible: Model, Patte: number, Debut: number }?, -- patte ennemie que notre pince tient
-	Tenue: { Bras: number, Pieces: { { Part: BasePart, Place: CFrame } } }?, -- patte volée, dans la pince
+	Membre: Instance?, -- patte arrachée qu'il porte (fiche de MembreController)
+	BrasPorte: number?, -- pince qui la porte
+	Porte: number, -- 0 bras au sol, 1 bras levé
+	LacetPorte: number,
+	DirMembre: Vector3?, -- vers où pointe la patte portée
+	Lance: boolean, -- le bras finit un lancer
 	Saisie: { Par: Model, Patte: number, Debut: number }?, -- une pince tient notre patte
 	Vol: boolean,
 	Buses: { Attachment }, -- sorties des turbos
@@ -295,7 +302,12 @@ local function monter(modele: Model)
 		LacetTendu = 0,
 		Ouverture = 0,
 		Prise = nil,
-		Tenue = nil,
+		Membre = nil,
+		BrasPorte = nil,
+		Porte = 0,
+		LacetPorte = lacet,
+		DirMembre = nil,
+		Lance = false,
 		Saisie = nil,
 		Vol = false,
 		Buses = buses,
@@ -346,20 +358,6 @@ local function tomber(v: Visuel, choisir: (Piece) -> boolean, vitesse: Vector3, 
 	EffetsController.detacher(tombees, vitesse, tourne, duree)
 end
 
--- Jette la patte volée.
-local function lacher(v: Visuel)
-	local tenue = v.Tenue
-	if tenue then
-		v.Tenue = nil
-		local parts = {}
-		for _, piece in tenue.Pieces do
-			table.insert(parts, piece.Part)
-		end
-		local cote = v.Racine.CFrame.RightVector * (if math.random() < 0.5 then -1 else 1)
-		EffetsController.detacher(parts, cote * 24 + Vector3.new(0, 16, 0), Vector3.new(6, 9, 4), 14)
-	end
-end
-
 local function versDehors(v: Visuel, i: number): Vector3
 	return v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i).Unit) :: Vector3
 end
@@ -375,39 +373,16 @@ local function perdre(v: Visuel, absentes: { boolean })
 		if avant and avant[i] and not absente then
 			v.Repousser(v, i)
 		elseif absente and not (avant and avant[i]) then
-			local function patte(piece: Piece): boolean
-				return piece.Patte == i
-			end
-			local voleur = if v.Saisie and v.Saisie.Patte == i then visuels[v.Saisie.Par] else nil
-			if avant and voleur and voleur.Dernier and voleur.BrasTendu and not voleur.Tenue then
-				-- La patte reste dans la pince de celui qui l'arrache.
-				local bras = voleur.BrasTendu :: number
-				local pince: CFrame = voleur.Dernier.Pattes[bras].Pince
-				local garde, volees = {}, {}
-				for _, piece in v.Pieces do
-					if patte(piece) then
-						table.insert(volees, { Part = piece.Part, Place = pince:ToObjectSpace(piece.Part.CFrame) })
-						piece.Part.Parent = voleur.Dossier
-					else
-						table.insert(garde, piece)
-					end
+			-- La patte arrachée devient un objet à part, dessiné par MembreController.
+			local garde = {}
+			for _, piece in v.Pieces do
+				if piece.Patte == i then
+					piece.Part:Destroy()
+				else
+					table.insert(garde, piece)
 				end
-				v.Pieces = garde
-				voleur.Tenue = { Bras = bras, Pieces = volees }
-			elseif avant then
-				tomber(v, patte, versDehors(v, i) * 16 + Vector3.new(0, 20, 0), 14)
-			else
-				-- Déjà perdue avant notre arrivée : rien à montrer.
-				local garde = {}
-				for _, piece in v.Pieces do
-					if patte(piece) then
-						piece.Part:Destroy()
-					else
-						table.insert(garde, piece)
-					end
-				end
-				v.Pieces = garde
 			end
+			v.Pieces = garde
 		end
 	end
 end
@@ -418,7 +393,6 @@ function exploser(modele: Model)
 		return
 	end
 	visuels[modele] = nil
-	lacher(v)
 	v.Aspire.Enabled = false
 	local centre = v.Racine.Position + Vector3.new(0, 2, 0)
 	EffetsController.explosion(centre)
@@ -592,6 +566,10 @@ end
 -- Pince tendue devant, ouverte, puis refermée sur la patte ennemie qu'elle tire.
 local HAUT = Vector3.new(0, 1, 0)
 local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { [number]: any })
+	if v.Membre then
+		v.Tendu, v.BrasTendu, v.Ouverture, v.Relais = 0, nil, 0, nil -- cette pince est prise
+		return
+	end
 	local veut = veutTendre(v)
 	v.Tendu = math.clamp(v.Tendu + (if veut then dt else -dt) / 0.18, 0, 1)
 	local machoire = v.Marche.robot.Machoire
@@ -600,7 +578,7 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	end
 	local prise = v.Prise
 	local tenu = if prise then os.clock() - prise.Debut else 0
-	local ferme = v.Tenue ~= nil or (prise ~= nil and tenu > 0.16)
+	local ferme = prise ~= nil and tenu > 0.16
 	local angle = if not veut then 0 elseif ferme then machoire.Serree else machoire.Ouverte
 	v.Ouverture += (angle - v.Ouverture) * (1 - math.exp(-(if ferme then 30 else 14) * dt))
 	if v.Tendu <= 0 then
@@ -630,7 +608,7 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	v.LacetTendu += reste * (1 - math.exp(-20 * dt))
 	local avant = Combat.direction(v.LacetTendu, 0)
 	-- Autre patte si celle-ci manque ou se retrouve dans le dos.
-	local libre = not (prise or v.Tenue)
+	local libre = not prise
 	if bras == nil or absentes[bras] or (libre and versDehors(v, bras):Dot(avant) < 0.2) then
 		bras = Combat.bras(Equilibre.Pieds, absentes, v.LacetTendu - cap, false)
 		v.BrasTendu = bras
@@ -667,11 +645,59 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	resultat[bras] = { Cible = place, Part = doux(v.Tendu), Bascule = 1.8, Roule = true }
 end
 
+-- Patte arrachée portée comme une massue : la pince la tient sur le côté, l'arme en arrière avant un lancer.
+local function porter(v: Visuel, absentes: { boolean }, dt: number, resultat: { [number]: any })
+	local membre = MembreController.porte(v.Modele)
+	if membre ~= v.Membre then
+		if membre then
+			v.BrasPorte = v.BrasTendu or v.BrasPorte
+			v.Porte = math.max(v.Porte, v.Tendu)
+			v.Lance = false
+		else
+			v.Lance = true
+		end
+		v.Membre = membre
+	end
+	v.Porte = math.clamp(v.Porte + (if membre then dt else -dt) / 0.28, 0, 1)
+	if v.Porte <= 0 and not membre then
+		v.BrasPorte, v.DirMembre = nil, nil
+		return
+	end
+	local lacet = ViseeController.regard(v.Racine) or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
+	v.LacetPorte = lacet
+	local avant = Combat.direction(lacet, 0)
+	local bras = v.BrasPorte
+	-- La pince se retrouve dans le dos : une autre prend le relais.
+	if membre and (bras == nil or absentes[bras] or (not v.Gestes[bras] and versDehors(v, bras):Dot(avant) < -0.1)) then
+		local _, cap = v.Racine.CFrame:ToOrientation()
+		bras = Combat.bras(Equilibre.Pieds, absentes, lacet - cap, false)
+		v.BrasPorte = bras
+	end
+	if not bras or absentes[bras] then
+		return
+	end
+	local droite = avant:Cross(HAUT)
+	local cote = droite * (if versDehors(v, bras):Dot(droite) < 0 then -1 else 1)
+	local centre = v.Racine.Position
+	local place, vers
+	if not membre then
+		place, vers = centre + avant * 7.6 + HAUT * 3, avant -- fin du lancer
+	elseif membre:GetAttribute("Arme") then
+		place, vers = centre + avant * 1.8 + cote * 4 + HAUT * 4.8, avant + HAUT * 0.25
+	else
+		place, vers = centre + avant * 4.4 + cote * 2.8 + HAUT * 2.6, avant * 0.55 + HAUT * 0.8 + cote * 0.35
+	end
+	local dir = v.DirMembre or vers.Unit
+	v.DirMembre = dir:Lerp(vers.Unit, 1 - math.exp(-14 * dt)).Unit
+	resultat[bras] = { Cible = place, Part = doux(v.Porte), Bascule = 1.8, Roule = true }
+end
+
 -- Où va chaque pince occupée à se battre, pour cette image.
 local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]: any }
 	local maintenant = os.clock()
 	local resultat: { [number]: any } = {}
 	local centre = v.Racine.Position
+	porter(v, absentes, dt, resultat)
 	for i, g in v.Gestes do
 		local t = maintenant - g.Debut
 		local avant = Combat.direction(g.Lacet, 0)
@@ -679,6 +705,19 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		local x = t / Combat.DureeCoup
 		local arme = centre + avant * 4 + Vector3.new(0, 5.2, 0)
 		local touche = centre + avant * 7.8 + Vector3.new(0, 1.4, 0)
+		local porte = if i == v.BrasPorte and v.Membre then resultat[i] else nil
+		if porte then
+			-- Coup de massue : par-dessus la tête, puis de haut en bas.
+			local part = if x < 0.25 then doux(x / 0.25) else 1 - doux((x - 0.6) / 0.4)
+			local abat = doux((x - 0.25) / 0.2)
+			local vers = (HAUT - avant * 0.35).Unit:Lerp((avant - HAUT * 0.25).Unit, abat).Unit
+			porte.Cible = porte.Cible:Lerp(arme:Lerp(touche - avant * 1.2 + HAUT * 1.6, abat), part)
+			v.DirMembre = (v.DirMembre or vers):Lerp(vers, math.max(part, 0.2)).Unit
+			if x >= 1 then
+				v.Gestes[i] = nil
+			end
+			continue
+		end
 		resultat[i] = {
 			Cible = arme:Lerp(touche, doux((x - 0.25) / 0.2)),
 			Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((x - 0.6) / 0.4),
@@ -724,7 +763,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 			return v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i)):Dot(droite)
 		end
 		for n, i in v.BrasGarde do
-			if not absentes[i] and not v.Gestes[i] and i ~= v.BrasTendu then
+			if not absentes[i] and not v.Gestes[i] and i ~= v.BrasTendu and i ~= v.BrasPorte then
 				-- Chaque bras reste de son côté : côte à côte, ils ne se traversent jamais.
 				local autreBras = v.BrasGarde[3 - n]
 				local cote = if autreBras then (if versDroite(i) > versDroite(autreBras) then ecartement else -ecartement) else 0
@@ -779,6 +818,7 @@ end
 
 function AnimationController.coup(modele: Model, bras: number?, lacet: number)
 	local v = visuels[modele]
+	bras = if v and v.Membre then v.BrasPorte else bras
 	if v and bras and bras ~= v.BrasTendu then
 		v.Gestes[bras] = { Debut = os.clock(), Lacet = lacet }
 		task.delay(Combat.DureeCoup * 0.3, function()
@@ -789,6 +829,14 @@ function AnimationController.coup(modele: Model, bras: number?, lacet: number)
 		v.Frappe = 0.7
 		v.CoteFrappe = v.Racine.CFrame:VectorToObjectSpace(Combat.direction(lacet, 0))
 	end
+end
+
+-- Direction pour s'éloigner du robot dont on tient une patte ; nil : on ne tient rien.
+function AnimationController.recul(racine: BasePart): Vector3?
+	local v = visuels[racine.Parent :: Model]
+	local autre = if v and v.Prise then visuels[v.Prise.Cible] else nil
+	local ecart = if autre then (racine.Position - autre.Racine.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+	return if ecart.Magnitude > 0.5 then ecart.Unit else nil
 end
 
 function AnimationController.saisir(modele: Model, cible: Model, patte: number)
@@ -818,6 +866,7 @@ end
 local function afficher(dt: number)
 	local camera = workspace.CurrentCamera
 	local parts: { BasePart }, places: { CFrame } = {}, {}
+	local mains: { [string]: CFrame }, frappes: { [string]: boolean } = {}, {}
 	for _, v in visuels do
 		local etat = Equilibre.etat(v.Modele:GetAttribute("Pattes") :: string?)
 		perdre(v, etat.Absentes)
@@ -859,7 +908,8 @@ local function afficher(dt: number)
 			s.Tete,
 			lacet or v.Modele:GetAttribute("ViseeLacet") or v.Visee.lacet,
 			site or v.Modele:GetAttribute("ViseeSite") or v.Visee.site,
-			dt
+			dt,
+			lacet ~= nil
 		)
 		local cockpit = ViseeController.cockpit(v.Racine)
 		if cockpit then
@@ -891,22 +941,19 @@ local function afficher(dt: number)
 		for _, piece in v.Pieces do
 			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]
 			table.insert(parts, piece.Part)
-			if piece.Machoire and piece.Patte == v.BrasTendu then
+			local porte = v.Membre ~= nil and piece.Patte == v.BrasPorte
+			if piece.Machoire and (porte or piece.Patte == v.BrasTendu) then
 				local m = v.Marche.robot
-				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, v.Ouverture)
+				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, if porte then m.Machoire.Serree else v.Ouverture)
 			end
 			table.insert(places, repere * piece.Place)
 		end
-		local tenue = v.Tenue
-		if tenue then
-			if not veutTendre(v) or etat.Absentes[tenue.Bras] then
-				lacher(v)
-			else
-				for _, piece in tenue.Pieces do
-					table.insert(parts, piece.Part)
-					table.insert(places, s.Pattes[tenue.Bras].Pince * piece.Place)
-				end
-			end
+		local dir = v.DirMembre
+		if v.Membre and v.BrasPorte and dir then
+			local main: Vector3 = s.Pattes[v.BrasPorte].Pince * Vector3.new(0, -0.8, 0)
+			local droite = Combat.direction(v.LacetPorte, 0):Cross(HAUT)
+			mains[v.Modele.Name] = CFrame.lookAlong(main, dir, droite:Cross(dir)) * CFrame.new(0, 0, -Membre.Poignee)
+			frappes[v.Modele.Name] = v.Gestes[v.BrasPorte] ~= nil
 		end
 		if camera and (camera.CFrame.Position - v.Racine.Position).Magnitude < DISTANCE_POUSSIERE then
 			for _, position in s.Poses do
@@ -917,6 +964,7 @@ local function afficher(dt: number)
 			end
 		end
 	end
+	MembreController.avancer(parts, places, mains, frappes)
 	if #parts > 0 then
 		workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged)
 	end

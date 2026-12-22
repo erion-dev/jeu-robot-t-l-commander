@@ -2,7 +2,8 @@
 -- Commandes et affichage du combat. Frapper avec une pince : clic gauche, gâchette droite ou bouton,
 -- sur la partie regardée ; en restant appuyé, la pince reste devant, ouverte, pour saisir et arracher une patte. Laser, plus rare : clic droit, gâchette gauche ou
 -- bouton ; il chauffe puis part en rafale ou en rayon continu (C, croix droite ou bouton pour choisir). Bloquer (maintenir) : F, L1 ou bouton. Pince tendue, pour saisir
--- et arracher une patte (maintenir) : E, X (manette) ou bouton. Se
+-- et arracher une patte (maintenir) : E, X (manette) ou bouton. Avec une patte en main : appui bref pour frapper
+-- avec, maintenir puis lâcher pour la lancer. Se
 -- réparer (maintenir) : G, croix bas ou bouton. Le serveur décide de tout le reste.
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -14,8 +15,10 @@ local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
 local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
+local Membre = require(Robots.Membre)
 local AnimationController = require(script.Parent.AnimationController)
 local PilotageController = require(script.Parent.PilotageController)
+local MembreController = require(script.Parent.MembreController)
 local MenuController = require(script.Parent.MenuController)
 local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
@@ -37,7 +40,7 @@ local coupVoulu = 0 -- un coup demandé pendant la recharge part dès que possib
 local prochainCoup, serie, dernierCoup = 0, 0, 0
 local tensions: { [any]: boolean } = {} -- ce qui maintient la pince tendue
 local tensionEnvoyee: Model?
-local pleine = false -- la pince garde une patte arrachée
+local arme = false -- cet appui lancera la patte qu'on porte
 local priseDebut: number? = nil
 local prochainTir, prochainArrache, numero = 0, 0, 0
 local toucheJusqua, messageJusqua = 0, 0
@@ -164,7 +167,8 @@ local function frapper(): boolean
 	if etat.Restantes == 0 then
 		return false
 	end
-	prochainCoup = maintenant + Combat.RechargeCoup
+	local massue = MembreController.porte(modele)
+	prochainCoup = maintenant + (if massue then Membre.Recharge else Combat.RechargeCoup)
 	serie = if maintenant - dernierCoup <= Combat.SerieMax then serie % 3 + 1 else 1
 	dernierCoup = maintenant
 	local regard = camera.CFrame.LookVector
@@ -173,7 +177,7 @@ local function frapper(): boolean
 	AnimationController.coup(modele, Combat.bras(Equilibre.Pieds, etat.Absentes, lacet - cap, serie % 2 == 0), lacet)
 	local evenement = ReplicatedStorage:FindFirstChild("Frapper") :: RemoteEvent?
 	if evenement then
-		local cible = plusProche(modele, Combat.PorteeCoup)
+		local cible = plusProche(modele, if massue then Membre.Portee else Combat.PorteeCoup)
 		evenement:FireServer(lacet, if cible then ViseeController.siteVers(cible.PrimaryPart :: BasePart) else 0)
 	end
 	return true
@@ -191,6 +195,10 @@ local function attaquer()
 			tensions.attaque = true
 		end
 	else
+		local modele = ViseeController.tir()
+		if appuiDebut and not tensions.attaque and modele and MembreController.porte(modele) then
+			coupVoulu = maintenant + 0.3 -- appui bref avec une patte en main
+		end
 		appuiDebut = nil
 		tensions.attaque = nil
 	end
@@ -198,7 +206,12 @@ end
 
 local function appuyer(cle: any)
 	appuis[cle] = true
-	coupVoulu = os.clock() + 0.3
+	appuiDebut = appuiDebut or os.clock()
+	-- Une patte en main : on attend de savoir s'il frappe (bref) ou s'il la lance (maintenu).
+	local modele = ViseeController.tir()
+	if not (modele and MembreController.porte(modele)) then
+		coupVoulu = os.clock() + 0.3
+	end
 end
 
 -- Robot dont la pince tendue saisirait une patte, et cette patte.
@@ -224,22 +237,27 @@ local function aPortee(modele: Model): (Model?, number?)
 end
 
 -- Dit au serveur quand une action maintenue commence ou s'arrête. Renvoie le robot connu du serveur.
-local function maintenir(nom: string, voulue: Model?, envoyee: Model?): Model?
+local function maintenir(nom: string, voulue: Model?, envoyee: Model?, ...: any): Model?
 	local evenement = ReplicatedStorage:FindFirstChild(nom) :: RemoteEvent?
 	if voulue == envoyee or not evenement then
 		return envoyee
 	end
-	evenement:FireServer(voulue ~= nil)
+	evenement:FireServer(voulue ~= nil, ...)
 	return voulue
 end
 
 local function garder(modele: Model?)
 	gardeEnvoyee = maintenir("Bloquer", if next(gardes) then modele else nil, gardeEnvoyee)
-	tensionEnvoyee = maintenir("Arracher", if next(tensions) then modele else nil, tensionEnvoyee)
-	soinEnvoye = maintenir("Reparer", if next(soins) then modele else nil, soinEnvoye)
-	if not next(tensions) then
-		pleine = false
+	local avant = tensionEnvoyee
+	local lacet: number?, site: number? = nil, nil
+	if modele and modele.PrimaryPart then
+		lacet, site = ViseeController.regard(modele.PrimaryPart)
 	end
+	tensionEnvoyee = maintenir("Arracher", if next(tensions) then modele else nil, tensionEnvoyee, lacet, site)
+	if tensionEnvoyee ~= avant then
+		arme = tensionEnvoyee ~= nil and MembreController.porte(tensionEnvoyee) ~= nil
+	end
+	soinEnvoye = maintenir("Reparer", if next(soins) then modele else nil, soinEnvoye)
 end
 
 local NOMS = { Tete = "tête", Corps = "corps", Patte = "patte" }
@@ -278,6 +296,7 @@ local function rafraichir(dt: number)
 	end
 	if not modele then
 		AnimationController.designer(nil, nil)
+		MembreController.designer(nil)
 		table.clear(tensions)
 		AnimationController.tendre(false)
 		priseDebut = nil
@@ -331,17 +350,22 @@ local function rafraichir(dt: number)
 	local pattes = (modele:GetAttribute("Pattes") or "99999999") :: string
 	local etat = Equilibre.etat(pattes)
 
+	local membre = MembreController.porte(modele)
 	local cible, patteVisee = aPortee(modele)
 	local peut = etat.Restantes > 0 and not next(gardes) and not modele:GetAttribute("Chute")
 	local tend = next(tensions) ~= nil and peut
 	AnimationController.tendre(tend)
-	local pret = cible ~= nil and maintenant >= prochainArrache and peut and not pleine
+	local pret = cible ~= nil and maintenant >= prochainArrache and peut and not membre
 	AnimationController.designer(if pret then cible else nil, if pret then patteVisee else nil)
-	boutonArrache.BackgroundTransparency = if pret then 0.1 else 0.65
+	local lacetVu = ViseeController.regard(modele.PrimaryPart :: BasePart)
+	local auSol = if peut and not membre and not pret and lacetVu then MembreController.proche((modele.PrimaryPart :: BasePart).Position, lacetVu) else nil
+	MembreController.designer(auSol)
+	boutonArrache.Text = if membre then "LANCER" elseif auSol then "RAMASSER" else "ARRACHER"
+	boutonArrache.BackgroundTransparency = if pret or membre or auSol then 0.1 else 0.65
 	local manette = UserInputService:GetLastInputType().Name:match("^Gamepad") ~= nil
 	if priseDebut then
 		local part = math.clamp((maintenant - priseDebut) / Combat.DureePrise, 0, 1)
-		texteAide.Text = `Ne lâche pas ! {math.floor(part * 100)} %`
+		texteAide.Text = `Ne lâche pas ! {math.floor(part * 100)} % · dash : arrache d'un coup`
 	elseif modele:GetAttribute("Prise") then
 		texteAide.Text = "Il te tient : éloigne-toi !"
 	elseif modele:GetAttribute("Chute") then
@@ -355,7 +379,8 @@ local function rafraichir(dt: number)
 	elseif etat.Restantes == 0 then
 		texteAide.Text = "Plus de pattes : il te reste le canon"
 	elseif tend then
-		texteAide.Text = if pleine then "Lâche pour jeter la patte"
+		texteAide.Text = if membre and arme then "Vise, puis lâche pour lancer !"
+			elseif membre then "Patte en main : tu peux relâcher"
 			elseif maintenant < prochainArrache then "La pince se prépare..."
 			else "Pince ouverte : touche une patte"
 	elseif modele:GetAttribute("Bloque") then
@@ -363,6 +388,13 @@ local function rafraichir(dt: number)
 		texteAide.Text = if Combat.gardeHaute(site or 0) then "En garde, devant et au-dessus" else "En garde · regarde en haut pour te protéger du dessus"
 	elseif saut > 1.5 and not aEcrase then
 		texteAide.Text = if ecrasePret then "Assez haut : retombe sur lui !" else "Vole plus haut pour écraser"
+	elseif membre then
+		local coups = `{membre:GetAttribute("Coups") or 0} coups`
+		texteAide.Text = if tactile then `COUP : frapper ({coups}) · LANCER`
+			elseif manette then `RT : frapper ({coups}) · maintenir : lancer`
+			else `Clic : frapper ({coups}) · maintenir : lancer`
+	elseif auSol then
+		texteAide.Text = if tactile then "Ramasse la patte !" elseif manette then "Maintiens RT : ramasser la patte" else "Maintiens le clic : ramasser la patte"
 	elseif pret and patteVisee then
 		texteAide.Text = if tactile then "Arrache-lui une patte !" elseif manette then "Maintiens RT : saisir la patte" else "Maintiens le clic : saisir la patte"
 	elseif abime and not adversaire then
@@ -377,7 +409,7 @@ local function rafraichir(dt: number)
 			else (if manette then "L1 : bloquer · croix droite : rafale ou rayon" else "F : bloquer · C : rafale ou rayon")
 	end
 	-- Partie que toucherait un coup.
-	local proche = plusProche(modele, Combat.PorteeCoup)
+	local proche = plusProche(modele, if membre then Membre.Portee else Combat.PorteeCoup)
 	texteVise.Visible = proche ~= nil and message.Visible == false
 	if proche then
 		local r = proche.PrimaryPart :: BasePart
@@ -698,6 +730,43 @@ local function ecouter()
 			PilotageController.pousser(poussee)
 		end
 	end)
+	evenement("JetVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3, poussee: Vector3, info: Touche)
+		if not cible then
+			return
+		end
+		if info.Bloque then
+			EffetsController.parade(position, -poussee)
+		else
+			EffetsController.impact(position, true)
+		end
+		touche(modele, cible, info, 0.85)
+		if cible:GetAttribute("Pilote") == joueur.UserId then
+			PilotageController.pousser(poussee)
+		elseif modele and modele:GetAttribute("Pilote") == joueur.UserId and not (info.Bloque or info.Arrachee) then
+			dire("En plein dedans !", 1)
+		end
+	end)
+	evenement("ChargeVue").OnClientEvent:Connect(function(modele: Model?, cible: Model?, poussee: Vector3, info: Touche)
+		if not (modele and cible and modele.PrimaryPart and cible.PrimaryPart) then
+			return
+		end
+		local milieu = modele.PrimaryPart.Position:Lerp(cible.PrimaryPart.Position, 0.55) + Vector3.new(0, 1, 0)
+		if info.Bloque then
+			EffetsController.parade(milieu, -poussee)
+		else
+			EffetsController.impact(milieu, true)
+		end
+		touche(modele, cible, info, 0.4)
+		if modele:GetAttribute("Pilote") == joueur.UserId then
+			PilotageController.arreter(-poussee.Unit * 7)
+			if not (info.Bloque or info.Arrachee) then
+				dire("Percuté !", 1)
+			end
+		elseif cible:GetAttribute("Pilote") == joueur.UserId then
+			PilotageController.pousser(poussee)
+			VisionController.secouer(0.9)
+		end
+	end)
 	evenement("PriseVue").OnClientEvent:Connect(function(modele: Model?, cible: Model?, patte: number, elan: Vector3)
 		if not (modele and cible and cible.PrimaryPart) then
 			return
@@ -712,7 +781,7 @@ local function ecouter()
 			dire("Il te tient une patte : éloigne-toi !", Combat.DureePrise)
 		end
 	end)
-	evenement("ArracheVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3, reussi: boolean)
+	evenement("ArracheVu").OnClientEvent:Connect(function(modele: Model?, cible: Model?, position: Vector3, reussi: boolean, violent: boolean)
 		if modele and cible then
 			AnimationController.relacher(modele, cible, reussi)
 		end
@@ -721,8 +790,7 @@ local function ecouter()
 		end
 		if modele and modele:GetAttribute("Pilote") == joueur.UserId then
 			priseDebut = nil
-			pleine = reussi and next(tensions) ~= nil
-			dire(if reussi then "Patte arrachée !" else "Prise perdue", 1.5)
+			dire(if violent then "Arrachée d'un coup !" elseif reussi then "Patte arrachée !" else "Prise perdue", 1.5)
 		elseif cible and cible:GetAttribute("Pilote") == joueur.UserId then
 			dire(if reussi then "On t'a arraché une patte !" else "Tu t'es dégagé !", 1.5)
 		end

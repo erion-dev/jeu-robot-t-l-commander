@@ -331,6 +331,46 @@ for _, texte in { "90999999", "00999999", "90909999", "00009999", "99990000", "9
 	end
 	print(`{texte} : penche de {math.round(math.deg(math.acos(math.min(1, haut.Y))))} degrés, allure {math.round(e.Allure * 100)} %, {if e.Debout then "debout" else "à terre"}`)
 end
+
+-- 6. Patte arrachée : la même longueur que sur le robot, poignée derrière ; lancer, rebond et visée de l'IA.
+local Membre = load(P .. "Membre.luau")
+local seg = Membre.segments(Fiche)
+local function bout(cf, v) return cf * Vector3.new(v.X, v.Y, 0) end
+assert((bout(seg.Cuisse, Fiche.HancheVersGenou) - seg.Tibia.Position).Magnitude < 1e-3, "genou déboîté")
+assert((bout(seg.Tibia, Fiche.GenouVersCheville) - seg.Pince.Position).Magnitude < 1e-3, "cheville déboîtée")
+assert(seg.Cuisse.Position.Z > 2 and seg.Pince.Position.Z < -1.5, "patte à l'envers")
+local d0 = Vector3.new(0, 7, 0)
+for _, but in { Vector3.new(0, 4, -20), Vector3.new(30, 4, 30), Vector3.new(0, 12, 44) } do
+	local v = Membre.viser(d0, but)
+	local t = (but - d0).Magnitude / Membre.Vitesse
+	assert((Membre.vol(d0, v, t) - but).Magnitude < 0.01, "l'IA rate une cible immobile")
+end
+-- Le joueur vise tout droit une cible à 12, 25 et 40 studs : l'écart reste plus petit qu'un robot.
+for _, loin in { 12, 25, 40 } do
+	local p = Membre.vol(d0, Combat.direction(0, Membre.Lever) * Membre.Vitesse, loin / Membre.Vitesse)
+	assert(math.abs(p.Y - d0.Y) < 2, `lancer trop court à {loin} studs : {p.Y - d0.Y}`)
+end
+-- Lâchée n'importe comment, elle finit toujours par s'arrêter au sol.
+for _, v in { Vector3.new(0, -90, 0), Vector3.new(60, 20, 0), Vector3.new(0, 20, 15) } do
+	local vitesse, rebonds = v, 0
+	while vitesse do
+		vitesse = Membre.rebond(Vector3.new(vitesse.X, -math.abs(vitesse.Y) - 5, vitesse.Z), Vector3.new(0, 1, 0))
+		rebonds += 1
+		assert(rebonds < 8, "elle rebondit sans fin")
+	end
+end
+assert(Combat.Charge.Portee > 9.5, "on ne pourrait pas percuter : les robots s'arrêtent à 9,5 studs")
+
+-- 7. Le canon du joueur suit la souris tout de suite.
+do
+	local v = load(P .. "Visee.luau").new({ PivotTourelle = Arachnide.ReduireTete(Fiche.PivotTourelle), InclinaisonTourelle = Fiche.InclinaisonTourelle, Tourillon = Fiche.Tourillon }, Arachnide.Visee, 0)
+	for _, c in { { 3, -1.2 }, { 0.1, 0.4 }, { 5, -0.5 } } do
+		local s = v:avancer(CFrame.new(0, 4, 0), c[1], c[2], 1 / 60, true)
+		local ecart = math.deg(math.acos(math.min(1, s.Canon.LookVector:Dot(Combat.direction(c[1], c[2])))))
+		assert(ecart < 2, `le canon traîne : {ecart} degrés`)
+	end
+end
+
 local sortie = require("@lune/process").args[1]
 if sortie then require("@lune/fs").writeFile(sortie, require("@lune/serde").encode("json", images)) end
 print("combat : OK")

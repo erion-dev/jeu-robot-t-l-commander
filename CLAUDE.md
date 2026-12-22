@@ -43,6 +43,12 @@
   patte touchée ; la prise dure `DureePrise` et échoue si on lâche ou si la cible s'éloigne. Chaque pince a deux
   mâchoires (`_Int`, `_Ext`, `Cinematique.machoire`) ; `arachnide.py --couper-pinces` les coupe sans toucher aux textures,
   puis `envoyer_modele.py Arachnide --forme`. Le tir est volontairement rare.
+- Pattes arrachées : des objets jugés par le serveur (`MembreService`, règles dans `Membre`), une fiche par patte dans
+  `workspace.Membres` ; `MembreController` les dessine. Patte en main : appui bref = massue, maintenir puis lâcher = lancer.
+  La pince ouverte ramasse celles du sol. Six coups et elle se brise.
+- Élan (`CombatService.elancer`) : il percute le robot devant (`Combat.Charge`) ; en tenant une patte (attribut `Tient`), il
+  part en arrière et l'arrache d'un coup (`Combat.Dechirure`).
+- Le canon du joueur suit la souris sans retard (`Visee.avancer`, `direct`) et garde toujours le lacet de la caméra.
 - Réparation (G, croix bas) : `Combat.reparer`, à l'arrêt et 3 s après le dernier dégât ; refait aussi les pattes perdues.
 - Robot IA : absent au départ. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
 - Turbos (`Turbo`, pur) : saut (Espace, A), vol en maintenant, élan (Maj, R1). `RobotService` vérifie la durée en l'air et
