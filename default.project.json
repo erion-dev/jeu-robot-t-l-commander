@@ -1,0 +1,19 @@
+{
+  "name": "Robots",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "ServerScriptService": { "Server": { "$path": "src/server" } },
+    "StarterPlayer": { "StarterPlayerScripts": { "Client": { "$path": "src/client" } } },
+    "Workspace": {
+      "Sol": {
+        "$className": "Part",
+        "$properties": { "Anchored": true, "Size": [200, 2, 200], "Position": [0, -1, 0], "Material": "Concrete", "Color": [0.3, 0.32, 0.36] }
+      },
+      "Depart": {
+        "$className": "SpawnLocation",
+        "$properties": { "Anchored": true, "Size": [10, 1, 10], "Position": [0, 0.5, 0], "Neutral": true }
+      }
+    }
+  }
+}
