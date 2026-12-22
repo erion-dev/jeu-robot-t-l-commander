@@ -1,0 +1,135 @@
+--!strict
+-- Robots IA : mêmes robots, mêmes règles que les joueurs. Le serveur les conduit lui-même.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Robots = ReplicatedStorage.Shared.Robots
+local Cerveau = require(Robots.Cerveau)
+local Combat = require(Robots.Combat)
+local Conduite = require(Robots.Conduite)
+local CombatService = require(script.Parent.CombatService)
+local RobotService = require(script.Parent.RobotService)
+
+local IAService = {}
+
+local CADENCE = 2.4 -- secondes entre deux tirs : plus lent qu'un joueur
+local ERREUR = 0.14 -- radians, écart maximum de visée
+local ROTATION = 1.7 -- radians par seconde
+local PORTEE = 80
+local ENVOI = 0.1
+
+type Pilote = {
+	Modele: Model,
+	Racine: BasePart,
+	Conduite: Conduite.Conduite,
+	Cerveau: Cerveau.Cerveau,
+	Lacet: number,
+	Site: number,
+	Tir: number,
+	Envoi: number,
+}
+
+local pilotes: { [number]: Pilote } = {}
+local rayon = RaycastParams.new()
+rayon.FilterType = Enum.RaycastFilterType.Include
+local hasard = Random.new()
+local numero = 0
+
+local function alea(): number
+	return hasard:NextNumber()
+end
+
+local function creer(i: number)
+	local depart = RobotService.depart()
+	local modele, racine = RobotService.fabriquer(`IA_{i}`, `Robot IA {i}`, 0, depart)
+	CombatService.inscrire(modele, nil, function()
+		pilotes[i] = nil
+		modele:Destroy()
+		creer(i)
+	end)
+	RobotService.placer(modele)
+	racine:SetNetworkOwner(nil)
+	local conduite = Conduite.nouvelle(racine)
+	pilotes[i] = {
+		Modele = modele,
+		Racine = racine,
+		Conduite = conduite,
+		Cerveau = Cerveau.nouveau(os.clock(), alea),
+		Lacet = conduite.Lacet,
+		Site = 0,
+		Tir = os.clock() + Combat.Protection,
+		Envoi = 0,
+	}
+end
+
+local function cible(p: Pilote): BasePart?
+	local choix, record = nil, math.huge
+	local dossier = workspace:FindFirstChild("Robots")
+	for _, modele in if dossier then dossier:GetChildren() else {} do
+		local r = (modele :: Model).PrimaryPart
+		-- Les robots IA ne se battent pas entre eux.
+		if r and (modele:GetAttribute("Pilote") or 0) ~= 0 and CombatService.vivant(modele :: Model) then
+			local d = (r.Position - p.Racine.Position).Magnitude
+			if d < record then
+				choix, record = r, d
+			end
+		end
+	end
+	return choix
+end
+
+local function penser(p: Pilote, dt: number)
+	local maintenant = os.clock()
+	local but = cible(p)
+	local moi = p.Racine.Position
+	local voulu = Cerveau.decider(p.Cerveau, moi, but and but.Position, maintenant, alea)
+	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, rayon)
+	if not but then
+		return
+	end
+
+	-- La tourelle suit la cible à vitesse limitée.
+	local bouche = Combat.tourelle(moi)
+	local vers = but.Position + Vector3.new(0, 1, 0) - bouche
+	local plat = math.max(Vector3.new(vers.X, 0, vers.Z).Magnitude, 0.1)
+	local reste = (math.atan2(-vers.X, -vers.Z) - p.Lacet + math.pi) % (2 * math.pi) - math.pi
+	p.Lacet += math.clamp(reste, -ROTATION * dt, ROTATION * dt)
+	p.Site += math.clamp(math.atan2(vers.Y, plat) - p.Site, -ROTATION * dt, ROTATION * dt)
+	if maintenant >= p.Envoi then
+		p.Envoi = maintenant + ENVOI
+		p.Modele:SetAttribute("ViseeLacet", p.Lacet % (2 * math.pi))
+		p.Modele:SetAttribute("ViseeSite", p.Site)
+	end
+
+	if vers.Magnitude < Combat.PorteeArracher and maintenant < p.Cerveau.FinCharge then
+		CombatService.arracher(p.Modele)
+	end
+	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
+		if workspace:Raycast(bouche, vers, rayon) == nil then
+			p.Tir = maintenant + CADENCE * (0.8 + 0.4 * alea())
+			numero += 1
+			local d = Combat.direction(p.Lacet + (alea() * 2 - 1) * ERREUR, p.Site + (alea() * 2 - 1) * ERREUR * 0.4)
+			CombatService.tirer(p.Modele, bouche + d * Combat.LongueurBouche, d, numero)
+		else
+			p.Tir = maintenant + 0.3
+		end
+	end
+end
+
+function IAService.demarrer(nombre: number)
+	rayon.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
+	for i = 1, nombre do
+		creer(i)
+	end
+	RunService.Heartbeat:Connect(function(dt)
+		for i, p in pilotes do
+			if not p.Racine:IsDescendantOf(workspace) then
+				creer(i) -- tombé dans le vide
+			elseif CombatService.vivant(p.Modele) then
+				penser(p, dt)
+			end
+		end
+	end)
+end
+
+return IAService

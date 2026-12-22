@@ -16,6 +16,8 @@ export type Segments = {
 	Poses: { Vector3 }, -- pieds qui viennent de toucher le sol
 }
 
+export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number }
+
 local Demarche = {}
 Demarche.__index = Demarche
 
@@ -58,6 +60,8 @@ function Demarche.new(robot: any, mesures: any, racine: CFrame, sol: Sol)
 		tangage = 0,
 		roulis = 0,
 		tete = 0,
+		penche = Vector3.zero,
+		baisse = 0,
 		pieds = {} :: any,
 	}, Demarche)
 	self:replacer(racine)
@@ -90,8 +94,11 @@ function Demarche.replacer(self: any, racine: CFrame)
 	self.chute = 0
 end
 
-function Demarche.avancer(self: any, racine: CFrame, dt: number): Segments
+-- `blessures` (facultatif) : pattes arrachées, côté où le robot penche (radians, repère du robot) et
+-- hauteur perdue quand il est à terre.
+function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Blessures?): Segments
 	local robot = self.robot
+	local absentes: { boolean } = if blessures then blessures.Absentes else {}
 	dt = math.clamp(dt, 1e-4, 0.1)
 	if (racine.Position - self.position).Magnitude > 8 then
 		self:replacer(racine)
@@ -122,13 +129,18 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number): Segments
 	-- Pieds en l'air dans chacun des deux groupes : à l'arrêt, un seul groupe se range à la fois.
 	local enLair = { [0] = 0, [1] = 0 }
 	for i, pied in self.pieds do
-		if pied.Avance then
+		if absentes[i] then
+			pied.Avance = nil
+		elseif pied.Avance then
 			enLair[if robot.Pattes[i].Decalage >= 0.45 then 1 else 0] += 1
 		end
 	end
 
 	local poses: { Vector3 } = {}
 	for i, pied in self.pieds do
+		if absentes[i] then
+			continue
+		end
 		local patte = robot.Pattes[i]
 		if pied.Avance == nil then
 			local leve = false
@@ -180,7 +192,10 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number): Segments
 	local repere = CFrame.new(self.position) * CFrame.Angles(0, self.lacet, 0)
 	local somme, avantY, droiteY, poidsZ, poidsX = 0, 0, 0, 0, 0
 	for i, pied in self.pieds do
-		local y = if pied.Avance then pied.Depart.Y + (pied.Arrivee.Y - pied.Depart.Y) * pied.Avance else pied.Position.Y
+		-- Une patte absente compte comme posée au sol : seule `Penche` décide du déséquilibre.
+		local y = if absentes[i]
+			then self:place(i, self.position, self.lacet).Y
+			elseif pied.Avance then pied.Depart.Y + (pied.Arrivee.Y - pied.Depart.Y) * pied.Avance else pied.Position.Y
 		local repos = plat(robot.Pattes[i].Hanche)
 			+ Vector3.new(math.sin(robot.Pattes[i].Azimut), 0, -math.cos(robot.Pattes[i].Azimut)) * robot.RayonPied
 		somme += y
@@ -190,7 +205,11 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number): Segments
 		poidsX += repos.X * repos.X
 	end
 	local souffle = math.sin(self.temps * 1.7) * 0.05 * (1 - part)
-	local but = somme / #self.pieds + robot.HauteurCorps + souffle + math.sin(self.phase * 2 * TAU) * 0.07 * part
+	self.baisse = vers(self.baisse, if blessures then blessures.Baisse else 0, 7, dt)
+	self.penche = self.penche:Lerp(if blessures then blessures.Penche else Vector3.zero, 1 - math.exp(-5 * dt))
+	-- Le robot boite : il retombe à chaque pas du côté où il manque une patte.
+	local boite = self.penche * (1 + 0.5 * part * math.sin(self.phase * TAU))
+	local but = somme / #self.pieds - self.baisse + robot.HauteurCorps + souffle + math.sin(self.phase * 2 * TAU) * 0.07 * part
 	local pas = dt / 2
 	for _ = 1, 2 do
 		self.chute += ((but - self.hauteur) * 190 - self.chute * 21) * pas
@@ -206,7 +225,7 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number): Segments
 	)
 	local corps = CFrame.new(self.position.X, self.hauteur, self.position.Z)
 		* CFrame.Angles(0, self.lacet, 0)
-		* CFrame.Angles(self.tangage, 0, self.roulis)
+		* CFrame.Angles(self.tangage + boite.Z, 0, self.roulis - boite.X)
 
 	-- Tête : regarde dans le virage, balaie doucement à l'arrêt et compense une partie de la pente.
 	local regard = math.clamp(self.rotation * 0.22, -0.5, 0.5) + math.sin(self.temps * 0.6) * 0.16 * (1 - part)

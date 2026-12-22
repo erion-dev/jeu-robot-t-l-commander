@@ -1,0 +1,120 @@
+-- Règles du combat : équilibre selon les pattes, cadence, tirs refusés, déplacements de l'IA, marche avec des pattes en moins.
+local roblox = require("@lune/roblox")
+local load = require("./lib/load")
+local CFrame, Vector3 = roblox.CFrame, roblox.Vector3
+local P = "src/shared/Robots/"
+local Arachnide, Fiche = load(P .. "Arachnide.luau"), load(P .. "ArachnideFiche.luau")
+local Combat, Equilibre = load(P .. "Combat.luau"), load(P .. "Equilibre.luau")
+local Cerveau, Demarche = load(P .. "Cerveau.luau"), load(P .. "Demarche.luau")
+
+-- 1. Équilibre : intact = parfait ; perdre une patte n'améliore jamais rien ; il penche vers le trou.
+local intact = Equilibre.etat("99999999")
+assert(intact.Stabilite == 1 and intact.Allure == 1 and intact.Penche.Magnitude < 0.01, "robot intact")
+local tombent = {}
+for masque = 0, 255 do
+	local t = {}
+	for i = 1, 8 do t[i] = if bit32.btest(masque, bit32.lshift(1, i - 1)) then "0" else "9" end
+	local e = Equilibre.etat(table.concat(t))
+	assert(e.Stabilite == e.Stabilite and e.Allure > 0 and e.Allure <= 1 and e.Penche.Magnitude <= 0.341, "état " .. table.concat(t))
+	for i = 1, 8 do
+		if t[i] == "9" then
+			t[i] = "0"
+			local moins = Equilibre.etat(table.concat(t))
+			t[i] = "9"
+			assert(moins.Stabilite <= e.Stabilite + 1e-6 and moins.Allure <= e.Allure + 1e-6, "perdre une patte aide : " .. table.concat(t))
+		end
+	end
+	tombent[8 - e.Restantes] = tombent[8 - e.Restantes] or { 0, 0 }
+	tombent[8 - e.Restantes][1] += 1
+	if not e.Debout then tombent[8 - e.Restantes][2] += 1 end
+end
+for i = 1, 8 do
+	local e = Equilibre.etat(string.rep("9", i - 1) .. "0" .. string.rep("9", 8 - i))
+	assert(e.Penche:Dot(Equilibre.pied(i)) > 0, "penche du mauvais côté")
+	assert(e.Debout, "une seule patte en moins ne doit pas le coucher")
+	if i == 1 or i == 5 then print(`une patte en moins ({Arachnide.Pattes[i].Nom}) : stabilité {math.round(e.Stabilite * 100)} %, allure {math.round(e.Allure * 100)} %`) end
+end
+for n = 0, 8 do print(`{n} pattes en moins : à terre dans {tombent[n][2]} cas sur {tombent[n][1]}`) end
+
+-- 2. Jauge : intacte, elle ne descend pas ; bancal et à fond, elle se vide, et remonte à l'arrêt.
+assert(Equilibre.jauge(50, 1, 1.5, 1) > 50)
+assert(Equilibre.jauge(50, 0.1, 1, 1) < 50)
+assert(Equilibre.jauge(50, 0.1, 0, 1) > 50)
+
+-- 3. Cadence et tirs refusés.
+local tirs, prochain = 0, 0
+for i = 0, 6000 do
+	local n = Combat.recharger(i / 100, prochain, Combat.Recharge)
+	if n then prochain = n; tirs += 1 end
+end
+assert(tirs <= 60 / Combat.Recharge + 2, `trop de tirs : {tirs}`)
+local r = Vector3.new(10, 4, 5)
+assert(Combat.valider(r, "x", Vector3.new(0, 0, 1)) == nil)
+assert(Combat.valider(r, r, Vector3.new(0 / 0, 0, 1)) == nil)
+assert(Combat.valider(r, r, Vector3.zero) == nil)
+local o, d = Combat.valider(r, Vector3.new(900, 0, 0), Vector3.new(0, 0, 9))
+assert((o - r).Magnitude < 10 and math.abs(d.Magnitude - 1) < 1e-4, "départ du tir non corrigé")
+assert(Combat.texte({ 40, 1, 0, 20, 40, 40, 40, 40 }) == "91059999", Combat.texte({ 40, 1, 0, 20, 40, 40, 40, 40 }))
+
+-- 4. IA : une minute contre une cible qui tourne, plusieurs tirages ; reste dans l'arène, hors du plateau, bouge.
+local pires, dmin, sommeD, nD, contacts = 0, 1e9, 0, 0, 0
+for graine = 1, 12 do
+	local rng = graine * 7919
+	local function alea() rng = (rng * 16807) % 2147483647; return rng / 2147483647 end
+	local moi = CFrame.Angles(0, graine, 0) * Vector3.new(0, 0, 44)
+	local c, v, trajet = Cerveau.nouveau(0, alea), Vector3.zero, 0
+	local arrache = false
+	for i = 1, 3600 do
+		local t = i / 60
+		local cible = if graine % 3 == 0 then Vector3.new(0, 7, 0) else CFrame.Angles(0, t * 0.15 * (graine % 2 * 2 - 1), 0) * Vector3.new(0, 4, 40)
+		local voulu = Cerveau.decider(c, moi, cible, t, alea)
+		assert(voulu.Magnitude <= 1.001)
+		v = v:Lerp(voulu * 11, 0.15)
+		moi += v / 60
+		if math.abs(moi.X) < 15 and math.abs(moi.Z) < 15 then -- le plateau arrête le robot
+			if math.abs(moi.X) > math.abs(moi.Z) then moi = Vector3.new(math.sign(moi.X) * 15, 0, moi.Z) else moi = Vector3.new(moi.X, 0, math.sign(moi.Z) * 15) end
+			contacts += 1
+		end
+		trajet += v.Magnitude / 60
+		pires = math.max(pires, moi.Magnitude)
+		local dist = Vector3.new(cible.X - moi.X, 0, cible.Z - moi.Z).Magnitude
+		dmin = math.min(dmin, dist); sommeD += dist; nD += 1
+		if dist < Combat.PorteeArracher then arrache = true end
+	end
+	assert(trajet > 250, `IA trop immobile ({trajet} studs, tirage {graine})`)
+	assert(graine % 3 == 0 or arrache, `l'IA ne vient jamais au contact (tirage {graine})`)
+end
+print(`IA : rayon max {math.round(pires)}, distance moyenne {math.round(sommeD / nD)}, images contre le plateau {contacts}`)
+assert(pires < 58, "l'IA sort de l'arène")
+
+local images = {} -- poses pour tools/modeles/apercu.py (premier argument : fichier json)
+-- 5. Marche blessée : aucun calcul cassé, corps au-dessus du sol, le côté blessé est plus bas.
+for _, texte in { "90999999", "00999999", "90909999", "00009999", "99990000", "90000000", "00000000" } do
+	local e = Equilibre.etat(texte)
+	local z = 40
+	local m = Demarche.new(Arachnide, Fiche, CFrame.new(0, 4.2, 40), function() return 0 end)
+	for i = 1, 300 do
+		z -= 11 * e.Allure / 60
+		local s = m:avancer(CFrame.new(0, 4.2, z), 1 / 60, { Absentes = e.Absentes, Penche = e.Penche, Baisse = if e.Debout then 0 else 1.7 })
+		assert(s.Corps.Position.Magnitude < 1e4 and math.abs(s.Corps.Position.Y) < 2.5, "corps cassé " .. texte)
+	end
+	local pose = m:avancer(CFrame.new(0, 4.2, z), 1 / 60, { Absentes = e.Absentes, Penche = e.Penche, Baisse = if e.Debout then 0 else 1.7 })
+	local haut = pose.Corps.UpVector
+	local function comp(cf) return { cf:GetComponents() } end
+	local visee = load(P .. "Visee.luau").new(Fiche, Arachnide.Visee, 0)
+	local v
+	for _ = 1, 60 do v = visee:avancer(pose.Tete, 0.5, 0.05, 1 / 60) end
+	local pattes = {}
+	for i, p in pose.Pattes do
+		pattes[i] = { Cote = Arachnide.Pattes[i].Cote, Cuisse = comp(p.Cuisse), Tibia = comp(p.Tibia), Pince = comp(p.Pince), Absente = e.Absentes[i] }
+	end
+	table.insert(images, { Corps = comp(pose.Corps), Tete = comp(pose.Tete), Tourelle = comp(v.Tourelle), Canon = comp(v.Canon),
+		Oeil = { v.Oeil.X, v.Oeil.Y, v.Oeil.Z, 0.5, 0.05 }, Pattes = pattes, Racine = comp(CFrame.new(0, 4.2, z)) })
+	if e.Penche.Magnitude > 0.05 then
+		assert(Vector3.new(haut.X, 0, haut.Z):Dot(e.Penche) > 0, "penche du mauvais côté " .. texte)
+	end
+	print(`{texte} : penche de {math.round(math.deg(math.acos(math.min(1, haut.Y))))} degrés, allure {math.round(e.Allure * 100)} %, {if e.Debout then "debout" else "à terre"}`)
+end
+local sortie = require("@lune/process").args[1]
+if sortie then require("@lune/fs").writeFile(sortie, require("@lune/serde").encode("json", images)) end
+print("combat : OK")

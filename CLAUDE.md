@@ -24,6 +24,14 @@
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
-- Tests : `lune run dev/tests/demarche.test.luau` et `lune run dev/tests/assemblage.test.luau`.
+- Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau` et `combat.test.luau`.
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
+
+## Combat
+- Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,
+  pattes perdues), `Conduite` (déplacement, joueurs et IA), `Cerveau` (décisions de l'IA).
+- `CombatService` est le seul à changer la vie, les pattes et l'équilibre ; l'état passe par les attributs du
+  robot (Vie, Pattes, Equilibre, Chute, Protege, Detruit). Les écrans ne font que demander et montrer.
+- Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
+- Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

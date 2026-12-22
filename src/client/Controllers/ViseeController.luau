@@ -20,9 +20,48 @@ local lacet, site = 0, 0
 local canon: CFrame?
 local oeil: Part
 local viseur: Frame
+local traits: { UIStroke } = {}
+local ronds: { Frame } = {}
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
 local dernierEnvoi, lacetEnvoye, siteEnvoye = 0, math.huge, math.huge
+
+-- Le viseur s'arrête sur l'arène et sur les autres robots, jamais sur le sien.
+local function filtrer()
+	local arene, robots = workspace:FindFirstChild("Arene"), workspace:FindFirstChild("Robots")
+	local mien = if racine then racine.Parent else nil
+	local liste: { Instance } = {}
+	if arene then
+		table.insert(liste, arene)
+	end
+	for _, m in if robots then robots:GetChildren() else {} do
+		if m ~= mien then
+			table.insert(liste, m)
+		end
+	end
+	rayon.FilterDescendantsInstances = liste
+end
+
+-- Robot piloté et position de son canon ; nil quand on ne pilote pas.
+function ViseeController.tir(): (Model?, CFrame?)
+	local modele = if racine then racine.Parent else nil
+	if modele and canon and not modele:GetAttribute("Detruit") then
+		return modele :: Model, canon
+	end
+	return nil, nil
+end
+
+-- Couleur du viseur : orange prêt, gris en recharge, blanc épais quand on touche.
+function ViseeController.etat(pret: boolean, touche: boolean)
+	local couleur = if touche then Color3.new(1, 1, 1) elseif pret then Accent else Color3.fromRGB(130, 134, 142)
+	for _, t in traits do
+		t.Color = couleur
+		t.Thickness = if touche then 4 else 2
+	end
+	for _, r in ronds do
+		r.BackgroundColor3 = couleur
+	end
+end
 
 function ViseeController.oeil(): BasePart
 	return oeil
@@ -39,6 +78,7 @@ function ViseeController.regler(r: BasePart?, premierePersonne: boolean)
 		end
 	end
 	racine, premiere = r, premierePersonne
+	filtrer()
 	viseur.Visible = false
 end
 
@@ -82,7 +122,7 @@ function ViseeController.viser(r: BasePart): (number?, number?)
 end
 
 -- Le robot piloté vient d'être placé : la caméra se cale sur l'œil et le viseur sur le point visé.
-function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon: CFrame)
+function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon: CFrame, corps: CFrame)
 	local camera = workspace.CurrentCamera
 	if r ~= racine or not camera then
 		return
@@ -90,7 +130,9 @@ function ViseeController.suivre(r: BasePart, positionOeil: Vector3, nouveauCanon
 	canon = nouveauCanon
 	oeil.CFrame = CFrame.new(positionOeil)
 	if premiere then
-		local cf = camera.CFrame.Rotation + positionOeil
+		-- La vue se penche avec le robot (la caméra de Roblox repart droite à chaque image).
+		local roulis = math.asin(math.clamp(corps.UpVector:Dot(camera.CFrame.RightVector), -0.5, 0.5))
+		local cf = (camera.CFrame.Rotation + positionOeil) * CFrame.Angles(0, 0, -roulis * 0.6)
 		camera.CFrame = cf
 		camera.Focus = cf * CFrame.new(0, 0, -1)
 	end
@@ -140,6 +182,9 @@ function ViseeController.demarrer()
 			trait.Color = Accent
 			trait.Thickness = 2
 			trait.Parent = f
+			table.insert(traits, trait)
+		else
+			table.insert(ronds, f)
 		end
 		f.Parent = viseur
 	end
@@ -148,7 +193,11 @@ function ViseeController.demarrer()
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 
 	task.spawn(function()
-		rayon.FilterDescendantsInstances = { workspace:WaitForChild("Arene"), workspace:WaitForChild("Robots") }
+		workspace:WaitForChild("Arene")
+		local robots = workspace:WaitForChild("Robots")
+		robots.ChildAdded:Connect(filtrer)
+		robots.ChildRemoved:Connect(filtrer)
+		filtrer()
 	end)
 end
 

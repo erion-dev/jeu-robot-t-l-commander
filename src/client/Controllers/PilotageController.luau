@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
 local ViseeController = require(script.Parent.ViseeController)
 
 local PilotageController = {}
@@ -17,8 +18,7 @@ local commandes: any
 local racine: BasePart?
 local pilote = true
 local premiere = true
-local vitesse = Vector3.zero
-local lacet, rotation = 0, 0
+local conduite: Conduite.Conduite?
 local bouton: TextButton
 local boutonVue: TextButton
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
@@ -44,8 +44,9 @@ local function appliquer()
 			marcheAvant = nil
 		end
 	end
-	local cockpit = enPilotage and premiere
-	ViseeController.regler(if enPilotage then racine else nil, cockpit)
+	local detruit = racine ~= nil and racine.Parent ~= nil and racine.Parent:GetAttribute("Detruit") == true
+	local cockpit = enPilotage and premiere and not detruit
+	ViseeController.regler(if enPilotage and not detruit then racine else nil, cockpit)
 	if camera then
 		camera.CameraSubject = if cockpit then ViseeController.oeil() elseif enPilotage then racine else h
 	end
@@ -93,54 +94,9 @@ local function direction(): Vector3
 	return if voulu.Magnitude > 1 then voulu.Unit else voulu
 end
 
--- Hauteur moyenne du sol sous le robot ; nil s'il n'y a rien dessous.
-local function hauteurSol(cf: CFrame): number?
-	local somme, n = 0, 0
-	for _, d in { Vector3.zero, Vector3.new(2.6, 0, 2.6), Vector3.new(-2.6, 0, 2.6), Vector3.new(2.6, 0, -2.6), Vector3.new(-2.6, 0, -2.6) } do
-		local touche = workspace:Raycast(cf * d, Vector3.new(0, -9, 0), rayon)
-		if touche then
-			somme += touche.Position.Y
-			n += 1
-		end
-	end
-	return if n > 0 then somme / n else nil
-end
-
 local function conduire(dt: number)
-	local r = racine
-	if not r then
-		return
-	end
-	local moteur = r:FindFirstChild("Moteur") :: LinearVelocity?
-	local cap = r:FindFirstChild("Cap") :: AlignOrientation?
-	if not (moteur and cap) then
-		return
-	end
-	local voulu = direction()
-
-	local ecart = voulu * Reglages.Vitesse - vitesse
-	local pas = Reglages.Acceleration * dt
-	vitesse = if ecart.Magnitude > pas then vitesse + ecart.Unit * pas else voulu * Reglages.Vitesse
-
-	-- Le robot marche tout de suite dans la bonne direction et se tourne en chemin.
-	local but = 0
-	if voulu.Magnitude > 0.05 then
-		local reste = (math.atan2(-voulu.X, -voulu.Z) - lacet + math.pi) % (2 * math.pi) - math.pi
-		but = math.clamp(reste * 5, -Reglages.Rotation, Reglages.Rotation)
-	end
-	rotation += (but - rotation) * (1 - math.exp(-10 * dt))
-	lacet += rotation * dt
-	cap.CFrame = CFrame.Angles(0, lacet, 0)
-
-	local force = r:GetMass() * 700
-	local sol = hauteurSol(r.CFrame)
-	if sol then
-		local montee = math.clamp((sol + Reglages.Racine.Hauteur - r.Position.Y) * 10, -30, 14)
-		moteur.MaxAxesForce = Vector3.new(force, force, force)
-		moteur.VectorVelocity = vitesse + Vector3.new(0, montee, 0)
-	else
-		moteur.MaxAxesForce = Vector3.new(force, 0, force)
-		moteur.VectorVelocity = vitesse
+	if racine and conduite then
+		Conduite.avancer(conduite, racine, direction(), dt, rayon)
 	end
 end
 
@@ -210,8 +166,9 @@ function PilotageController.demarrer()
 			if modele.Name == `Robot_{joueur.UserId}` then
 				local r = modele:WaitForChild("Racine", 30) :: BasePart?
 				if r then
-					local _, y = r.CFrame:ToOrientation()
-					lacet, rotation, vitesse = y, 0, Vector3.zero
+					conduite = Conduite.nouvelle(r)
+					-- Robot détruit : on regarde la scène de l'extérieur.
+					modele:GetAttributeChangedSignal("Detruit"):Connect(appliquer)
 					racine = r
 					appliquer()
 				end

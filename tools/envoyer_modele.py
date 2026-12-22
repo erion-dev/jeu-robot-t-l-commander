@@ -3,6 +3,7 @@ src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de
 
   python3 tools/envoyer_modele.py Arachnide              (forme et textures)
   python3 tools/envoyer_modele.py Arachnide --textures   (textures seules)
+  python3 tools/envoyer_modele.py --sons                 (sons de assets/sons)
 
 Les textures assets/textures/<Nom>_<Jeu>_<Genre>.png donnent assets/Surfaces.model.json
 (une SurfaceAppearance par jeu, rangée dans ServerStorage).
@@ -73,7 +74,23 @@ def textures(nom):
         json.dump(arbre, f, indent=2)
 
 
+def sons():
+    assets = os.path.join(ROOT, "src", "shared", "Assets.luau")
+    dossier = os.path.join(ROOT, "assets", "sons")
+    for fichier in sorted(os.listdir(dossier)):
+        nom = fichier[:-4]
+        with open(assets, encoding="utf-8") as f:
+            texte = f.read()
+        if not re.search(rf"\b{nom} = \d+", texte):
+            sys.exit(f"{nom} n'est pas dans Assets.luau.")
+        numero = envoyer(os.path.join(dossier, fichier), "Audio", f"Robots {nom}", "audio/ogg")
+        with open(assets, "w", encoding="utf-8") as f:
+            f.write(re.sub(rf"\b{nom} = \d+", f"{nom} = {numero}", texte))
+
+
 def main():
+    if "--sons" in sys.argv:
+        return sons()
     nom = sys.argv[1]
     textures(nom)
     if "--textures" in sys.argv:

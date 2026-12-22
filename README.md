@@ -18,7 +18,7 @@ Chaque joueur se tient au bord de l'arène, télécommande en main, et pilote so
 Dégâts par morceaux (roue, arme), pièges dans l'arène, un robot retourné peut se redresser.
 
 ## Étapes
-- [ ] 1. Prototype : une arène et le robot arachnide à piloter (fait), un robot IA
+- [x] 1. Prototype : une arène, le robot arachnide, tir, pattes arrachables, équilibre, un robot IA
 - [ ] 2. Manches : plusieurs joueurs, 3 robots, pièges
 - [ ] 3. Garage : boulons, améliorations, sauvegarde
 - [ ] 4. Beauté : modèles Blender, étincelles, sons, interface

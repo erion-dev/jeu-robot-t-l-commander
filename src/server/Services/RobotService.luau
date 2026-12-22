@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local CombatService = require(script.Parent.CombatService)
 
 local RobotService = {}
 
@@ -14,41 +15,64 @@ local MARGE_STUDS = 3
 local LIMITE = 75 -- distance au centre
 local BAS, HAUT = -10, 25
 
-type Suivi = { Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Place: number }
+type Suivi = { Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number }
 local suivis: { [Player]: Suivi } = {}
 local departs: { CFrame } = {}
 local dossier: Folder
 
-local function placeLibre(): number
-	for i in departs do
-		local prise = false
-		for _, suivi in suivis do
-			prise = prise or suivi.Place == i
+-- Place de départ la plus éloignée des autres robots.
+local function meilleurePlace(): number
+	local choix, record = 1, -1
+	for i, depart in departs do
+		local proche = math.huge
+		for _, modele in dossier:GetChildren() do
+			local r = (modele :: Model).PrimaryPart
+			if r then
+				proche = math.min(proche, (r.Position - depart.Position).Magnitude)
+			end
 		end
-		if not prise then
-			return i
+		if proche > record then
+			choix, record = i, proche
 		end
 	end
-	return math.random(#departs)
+	return choix
 end
 
-local function creer(joueur: Player)
-	if suivis[joueur] then
-		return
-	end
-	local place = placeLibre()
-	local depart = departs[place] * CFrame.new(0, Arachnide.Racine.Hauteur, 0)
+-- Zone invisible où un tir peut toucher ; suit la racine sans la freiner.
+local function zone(racine: BasePart, nom: string, taille: Vector3, place: CFrame)
+	local p = Instance.new("Part")
+	p.Name = nom
+	p.Size = taille
+	p.CFrame = racine.CFrame * place
+	p.Transparency = 1
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Massless = true
+	local soudure = Instance.new("WeldConstraint")
+	soudure.Part0, soudure.Part1 = racine, p
+	soudure.Parent = p
+	p.Parent = racine.Parent
+end
 
+-- Construit la partie serveur d'un robot (joueur ou IA), sans la placer dans le monde.
+function RobotService.fabriquer(nom: string, titre: string, pilote: number, depart: CFrame): (Model, BasePart)
+	local ancien = dossier:FindFirstChild(nom)
+	if ancien then
+		ancien:Destroy()
+	end
 	local modele = Instance.new("Model")
-	modele.Name = `Robot_{joueur.UserId}`
+	modele.Name = nom
 	modele:SetAttribute("Robot", "Arachnide")
-	modele:SetAttribute("Pilote", joueur.UserId)
+	modele:SetAttribute("Pilote", pilote)
+	modele:SetAttribute("Titre", titre)
 
 	local racine = Instance.new("Part")
 	racine.Name = "Racine"
 	racine.Size = Arachnide.Racine.Taille
 	racine.CFrame = depart
 	racine.Transparency = 1
+	racine.CollisionGroup = "Robots"
 	racine.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0, 100, 1)
 	racine.Parent = modele
 	modele.PrimaryPart = racine
@@ -75,12 +99,41 @@ local function creer(joueur: Player)
 	cap.Responsiveness = 60
 	cap.Parent = racine
 
-	modele.Parent = dossier
-	racine:SetNetworkOwner(joueur)
-	suivis[joueur] = { Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Place = place }
+	local bas = -Arachnide.Racine.Hauteur
+	zone(racine, "ZoneTete", Vector3.new(7, 5.4, 7), CFrame.new(0, 8.5 + bas, 0))
+	for i, patte in Arachnide.Pattes do
+		local sens = CFrame.new(patte.Hanche.X, 0, patte.Hanche.Z) * CFrame.Angles(0, -patte.Azimut, 0)
+		zone(racine, `ZonePatte{i}`, Vector3.new(1.8, 4.6, 4.2), CFrame.new(0, bas + 2.4, 0) * sens * CFrame.new(0, 0, -2.3))
+	end
+	return modele, racine
 end
 
-local function retirer(joueur: Player)
+function RobotService.placer(modele: Model)
+	modele.Parent = dossier
+end
+
+function RobotService.depart(): CFrame
+	return departs[meilleurePlace()] * CFrame.new(0, Arachnide.Racine.Hauteur, 0)
+end
+
+local retirer: (Player) -> ()
+
+local function creer(joueur: Player)
+	if suivis[joueur] or not joueur:IsDescendantOf(Players) then
+		return
+	end
+	local depart = RobotService.depart()
+	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart)
+	CombatService.inscrire(modele, joueur, function()
+		retirer(joueur)
+		creer(joueur)
+	end)
+	RobotService.placer(modele)
+	racine:SetNetworkOwner(joueur)
+	suivis[joueur] = { Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1 }
+end
+
+function retirer(joueur: Player)
 	local suivi = suivis[joueur]
 	suivis[joueur] = nil
 	if suivi and suivi.Racine.Parent then
@@ -105,12 +158,18 @@ local function verifier(joueur: Player, suivi: Suivi)
 		creer(joueur)
 		return
 	end
+	local modele = suivi.Racine.Parent :: Model
+	if modele:GetAttribute("Detruit") then
+		return
+	end
+	-- Un robot blessé doit aller moins vite ; la limite baisse en une seconde, le temps qu'il freine.
+	suivi.Allure = math.max(CombatService.allure(modele), suivi.Allure - dt)
 	local p = suivi.Racine.Position
 	local trajet = (p - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
 	if not (p.Y >= BAS and p.Y <= HAUT and Vector3.new(p.X, 0, p.Z).Magnitude <= LIMITE) then
 		ramener(suivi, suivi.Depart)
-	elseif not (trajet.Magnitude <= Arachnide.Vitesse * MARGE_VITESSE * dt + MARGE_STUDS) then
+	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + MARGE_STUDS) then
 		ramener(suivi, suivi.Bonne)
 	else
 		suivi.Bonne = suivi.Racine.CFrame

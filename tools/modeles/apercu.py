@@ -81,6 +81,8 @@ k, n = map(int, a.part.split("/"))
 for i in nums[k::n]:
     im = images[i]
     for o, seg, q, loc in objs:
+        if q is not None and im["Pattes"][q].get("Absente"): o.hide_render = True; continue
+        o.hide_render = False
         o.matrix_world = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]]) @ loc
     r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + 1.6)); v = Vector(VUES.get(a.vue, (1, 0, 0))).normalized()
     cam.location = cible + v * 80; cam.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()

@@ -7,6 +7,8 @@ local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Demarche = require(Robots.Demarche)
 local Visee = require(Robots.Visee)
+local Equilibre = require(Robots.Equilibre)
+local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local TYPES = {
@@ -24,6 +26,13 @@ type Visuel = {
 	Dossier: Folder,
 	Poussiere: { ParticleEmitter },
 	Tour: number,
+	Absentes: { boolean }?, -- pattes déjà retirées de l'écran
+	Recul: number,
+	Frappe: number, -- 1 au moment d'arracher, puis retombe à 0
+	CoteFrappe: Vector3,
+	Fumee: ParticleEmitter,
+	Etincelles: ParticleEmitter,
+	Bulle: BasePart,
 }
 
 local AnimationController = {}
@@ -64,6 +73,25 @@ local function emetteurs(dossier: Folder, nombre: number): { ParticleEmitter }
 	end
 	return liste
 end
+
+local function bulle(dossier: Folder): BasePart
+	local p = Instance.new("Part")
+	p.Name = "Protection"
+	p.Shape = Enum.PartType.Ball
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.ForceField
+	p.Color = Color3.fromRGB(90, 170, 255)
+	p.Transparency = 1
+	p.Size = Vector3.one * 17
+	p.Parent = dossier
+	return p
+end
+
+local exploser: (Model) -> ()
 
 local function monter(modele: Model)
 	local nom = modele:GetAttribute("Robot") :: string
@@ -107,6 +135,13 @@ local function monter(modele: Model)
 		end
 	end
 	local poussiere = emetteurs(dossier, 8)
+	local blessure = Instance.new("Attachment")
+	blessure.Name = "Blessure"
+	blessure.Parent = poussiere[1].Parent and (poussiere[1].Parent :: Instance).Parent
+	local fumee = EffetsController.fumee(blessure, 4)
+	fumee.Rate = 14
+	local etincelles = EffetsController.etincelles(blessure)
+	etincelles.Rate = 7
 	local _, lacet = racine.CFrame:ToOrientation()
 	dossier.Parent = workspace:WaitForChild("Visuels")
 	visuels[modele] = {
@@ -118,10 +153,113 @@ local function monter(modele: Model)
 		Dossier = dossier,
 		Poussiere = poussiere,
 		Tour = 0,
+		Absentes = nil,
+		Recul = 0,
+		Frappe = 0,
+		CoteFrappe = Vector3.zero,
+		Fumee = fumee,
+		Etincelles = etincelles,
+		Bulle = bulle(dossier),
 	}
-	if not modele:IsDescendantOf(workspace) then
+	if not modele:IsDescendantOf(workspace) or modele:GetAttribute("Detruit") then
 		visuels[modele] = nil
 		dossier:Destroy()
+		return
+	end
+	modele:GetAttributeChangedSignal("Detruit"):Connect(function()
+		exploser(modele)
+	end)
+end
+
+-- Retire de l'écran les pièces choisies et les laisse tomber en débris.
+local function tomber(v: Visuel, choisir: (Piece) -> boolean, vitesse: Vector3, duree: number)
+	local garde, tombees = {}, {}
+	for _, piece in v.Pieces do
+		if choisir(piece) then
+			table.insert(tombees, piece.Part)
+		else
+			table.insert(garde, piece)
+		end
+	end
+	v.Pieces = garde
+	local tourne = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 14
+	EffetsController.detacher(tombees, vitesse, tourne, duree)
+end
+
+local function versDehors(v: Visuel, i: number): Vector3
+	return v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i).Unit) :: Vector3
+end
+
+-- Pattes arrachées depuis la dernière image.
+local function perdre(v: Visuel, absentes: { boolean })
+	local avant = v.Absentes
+	if avant == absentes then
+		return
+	end
+	v.Absentes = absentes
+	for i, absente in absentes do
+		if absente and not (avant and avant[i]) then
+			local function patte(piece: Piece): boolean
+				return piece.Patte == i
+			end
+			if avant then
+				tomber(v, patte, versDehors(v, i) * 16 + Vector3.new(0, 20, 0), 14)
+			else
+				-- Déjà perdue avant notre arrivée : rien à montrer.
+				local garde = {}
+				for _, piece in v.Pieces do
+					if patte(piece) then
+						piece.Part:Destroy()
+					else
+						table.insert(garde, piece)
+					end
+				end
+				v.Pieces = garde
+			end
+		end
+	end
+end
+
+function exploser(modele: Model)
+	local v = visuels[modele]
+	if not v then
+		return
+	end
+	visuels[modele] = nil
+	local centre = v.Racine.Position + Vector3.new(0, 2, 0)
+	EffetsController.explosion(centre)
+	for i in v.Marche.robot.Pattes do
+		tomber(v, function(piece)
+			return piece.Patte == i
+		end, versDehors(v, i) * (18 + math.random() * 14) + Vector3.new(0, 24 + math.random() * 14, 0), 6)
+	end
+	tomber(v, function(piece)
+		return piece.Segment == "Canon" or piece.Segment == "Tourelle"
+	end, Vector3.new(math.random() * 20 - 10, 46, math.random() * 20 - 10), 6)
+	tomber(v, function(piece)
+		return piece.Segment == "Tete"
+	end, Vector3.new(math.random() * 16 - 8, 26, math.random() * 16 - 8), 6)
+	tomber(v, function()
+		return true
+	end, Vector3.new(0, 6, 0), 6)
+	v.Dossier:Destroy()
+end
+
+-- Recul du canon après un tir.
+function AnimationController.reculer(modele: Model)
+	local v = visuels[modele]
+	if v then
+		v.Recul = 1
+	end
+end
+
+-- Le robot se jette vers `position` pour arracher une patte.
+function AnimationController.frapper(modele: Model, position: Vector3)
+	local v = visuels[modele]
+	if v then
+		local vers = v.Racine.CFrame:PointToObjectSpace(position) * Vector3.new(1, 0, 1)
+		v.Frappe = 1
+		v.CoteFrappe = if vers.Magnitude > 0.1 then vers.Unit else Vector3.new(0, 0, -1)
 	end
 end
 
@@ -129,7 +267,24 @@ local function afficher(dt: number)
 	local camera = workspace.CurrentCamera
 	local parts: { BasePart }, places: { CFrame } = {}, {}
 	for _, v in visuels do
-		local s = v.Marche:avancer(v.Racine.CFrame, dt)
+		local etat = Equilibre.etat(v.Modele:GetAttribute("Pattes") :: string?)
+		perdre(v, etat.Absentes)
+		local chute = v.Modele:GetAttribute("Chute") == true
+		v.Recul *= math.exp(-9 * dt)
+		v.Frappe *= math.exp(-5 * dt)
+		-- En tombant, il bascule plus fort du côté où il lui manque des pattes.
+		local penche = etat.Penche * (if chute then 1.5 else 1) + v.CoteFrappe * 0.4 * v.Frappe
+		local s = v.Marche:avancer(v.Racine.CFrame, dt, {
+			Absentes = etat.Absentes,
+			Penche = penche,
+			Baisse = if chute or not etat.Debout then 1.9 else 0,
+		})
+		local vie = (v.Modele:GetAttribute("Vie") or 100) :: number
+		v.Fumee.Enabled = vie < 50
+		v.Etincelles.Enabled = vie < 25 or etat.Restantes < 5
+		;(v.Fumee.Parent :: Attachment).WorldPosition = s.Corps * Vector3.new(0, 5, 0)
+		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") then 0 else 1
+		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)
 		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
 		local lacet, site = ViseeController.viser(v.Racine)
 		local vise = v.Visee:avancer(
@@ -138,7 +293,8 @@ local function afficher(dt: number)
 			site or v.Modele:GetAttribute("ViseeSite") or v.Visee.site,
 			dt
 		)
-		ViseeController.suivre(v.Racine, vise.Oeil, vise.Canon)
+		ViseeController.suivre(v.Racine, vise.Oeil, vise.Canon, s.Corps)
+		vise.Canon *= CFrame.new(0, 0, v.Recul * 0.9)
 		for _, piece in v.Pieces do
 			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]
 			table.insert(parts, piece.Part)
