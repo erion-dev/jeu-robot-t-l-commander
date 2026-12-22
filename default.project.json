@@ -9,13 +9,27 @@
     "Workspace": { "$properties": { "StreamingEnabled": false } },
     "Lighting": {
       "$properties": {
-        "ClockTime": 15.5,
-        "Brightness": 2.4,
+        "ClockTime": 17.5,
+        "Brightness": 2,
         "Ambient": [0.32, 0.34, 0.4],
         "OutdoorAmbient": [0.42, 0.45, 0.52],
         "GlobalShadows": true,
         "EnvironmentDiffuseScale": 0.6,
-        "EnvironmentSpecularScale": 0.8
+        "EnvironmentSpecularScale": 0.8,
+        "ExposureCompensation": 0.1,
+        "Technology": "Future"
+      },
+      "Eclat": {
+        "$className": "BloomEffect",
+        "$properties": { "Intensity": 0.6, "Size": 30, "Threshold": 1.15 }
+      },
+      "Teinte": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": { "Contrast": 0.1, "Saturation": 0.12 }
+      },
+      "Air": {
+        "$className": "Atmosphere",
+        "$properties": { "Density": 0.26, "Offset": 0.1, "Color": [0.55, 0.5, 0.62], "Decay": [0.45, 0.3, 0.4], "Glare": 0.2, "Haze": 1.2 }
       }
     }
   }

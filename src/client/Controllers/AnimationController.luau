@@ -13,6 +13,7 @@ local Cinematique = require(Robots.Cinematique)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
 local ViseeController = require(script.Parent.ViseeController)
+local VisionController = require(script.Parent.VisionController)
 
 local TYPES = {
 	Arachnide = { Reglages = require(Robots.Arachnide), Fiche = require(Robots.ArachnideFiche) },
@@ -31,6 +32,7 @@ type Visuel = {
 	Dossier: Folder,
 	Poussiere: { ParticleEmitter },
 	Tour: number,
+	Voisins: { Vector3 }, -- robots tout proches
 	Absentes: { boolean }?, -- pattes déjà retirées de l'écran
 	Recul: number,
 	Frappe: number, -- 1 au moment d'arracher, puis retombe à 0
@@ -58,6 +60,12 @@ type Visuel = {
 	Sommet: number, -- hauteur la plus haute depuis le décollage
 	SonTurbo: Sound?,
 	Voyants: { BasePart }, -- lumières sur le canon, de l'arrière vers la bouche
+	Foyer: BasePart,
+	Aspire: ParticleEmitter,
+	Ecran: EffetsController.Ecran,
+	Elan: boolean,
+	Prochain: { Fantome: number, Balai: number, Arc: number }, -- instants des effets répétés
+	Sillages: { [number]: BasePart }, -- rubans des pinces qui frappent
 	Boule: BasePart, -- lumière qui grossit à la bouche pendant la chauffe
 	Lampe: PointLight,
 	CanonEtat: string?,
@@ -134,6 +142,7 @@ local CYAN = Color3.fromRGB(40, 190, 255)
 local BLANC = Color3.fromRGB(225, 250, 255)
 local AMBRE = Color3.fromRGB(255, 140, 30)
 local ETEINT = Color3.fromRGB(70, 18, 14)
+local ORANGE_VIF = Color3.fromRGB(255, 120, 40)
 local VOYANTS = 5
 
 -- Où est la sortie de chaque turbo, sous le tuyau, dans le repère du corps.
@@ -225,6 +234,8 @@ local function monter(modele: Model)
 	end
 	local boule = poser(forme(dossier, Enum.PartType.Ball, Vector3.one * 0.1, BLANC, Enum.Material.Neon), "Canon", CFrame.new(0, 0, -genre.Reglages.LongueurCanon - 0.1))
 	boule.Transparency = 1
+	local foyer = poser(forme(dossier, Enum.PartType.Ball, Vector3.one * 4.5, BLANC, Enum.Material.SmoothPlastic), "Canon", CFrame.new(0, 0, -genre.Reglages.LongueurCanon - 0.1))
+	foyer.Transparency = 1
 	local lampe = Instance.new("PointLight")
 	lampe.Range = 7
 	lampe.Parent = boule
@@ -251,6 +262,7 @@ local function monter(modele: Model)
 		Dossier = dossier,
 		Poussiere = poussiere,
 		Tour = 0,
+		Voisins = {},
 		Absentes = nil,
 		Recul = 0,
 		Frappe = 0,
@@ -275,6 +287,12 @@ local function monter(modele: Model)
 		Sommet = 0,
 		SonTurbo = EffetsController.boucle("Turbo", buses[1]),
 		Voyants = voyants,
+		Foyer = foyer,
+		Aspire = EffetsController.aspirer(foyer),
+		Ecran = EffetsController.ecran(dossier),
+		Elan = false,
+		Prochain = { Fantome = 0, Balai = 0, Arc = 0 },
+		Sillages = {},
 		Boule = boule,
 		Lampe = lampe,
 		CanonEtat = nil,
@@ -288,6 +306,7 @@ local function monter(modele: Model)
 		dossier:Destroy()
 		return
 	end
+	EffetsController.apparition(racine.Position - Vector3.new(0, genre.Reglages.Racine.Hauteur, 0), if modele:GetAttribute("Pilote") == 0 then AMBRE else CYAN)
 	modele:GetAttributeChangedSignal("Detruit"):Connect(function()
 		exploser(modele)
 	end)
@@ -381,6 +400,7 @@ function exploser(modele: Model)
 	end
 	visuels[modele] = nil
 	lacher(v)
+	v.Aspire.Enabled = false
 	local centre = v.Racine.Position + Vector3.new(0, 2, 0)
 	EffetsController.explosion(centre)
 	for i in v.Marche.robot.Pattes do
@@ -421,8 +441,10 @@ local function eclairer(v: Visuel)
 	if etat ~= v.CanonEtat then
 		if etat == "Chauffe" and v.CanonEtat then
 			EffetsController.son("Charge", v.Boule)
+			EffetsController.focaliser(v.Foyer, Combat.Chauffe)
 		end
 		v.CanonEtat, v.CanonQuand = etat, maintenant
+		v.Aspire.Enabled = etat == "Chauffe"
 	end
 	local t = maintenant - v.CanonQuand
 	local chauffe = if etat == "Chauffe" then math.clamp(t / Combat.Chauffe, 0, 1) elseif etat == "Tir" then 1 else 0
@@ -445,6 +467,29 @@ local function eclairer(v: Visuel)
 end
 
 -- En l'air ? Mesuré pareil pour tous les robots. Montre aussi la retombée et les flammes des turbos.
+-- Ruban de lumière derrière une pince qui frappe.
+local function sillonner(v: Visuel, segments: any)
+	for i, part in v.Sillages do
+		if not v.Gestes[i] then
+			v.Sillages[i] = nil
+			local ruban = part:FindFirstChildOfClass("Trail")
+			if ruban then
+				ruban.Enabled = false
+			end
+			task.delay(0.4, part.Destroy, part)
+		end
+	end
+	for i in v.Gestes do
+		local part = v.Sillages[i]
+		local pince: CFrame = segments.Pattes[i].Pince
+		if not part then
+			part = EffetsController.ruban(v.Dossier, pince)
+			v.Sillages[i] = part
+		end
+		part.CFrame = pince * CFrame.new(0, -0.9, 0)
+	end
+end
+
 local function voler(v: Visuel, corps: CFrame?, dt: number)
 	local p = v.Racine.Position
 	local touche = workspace:Raycast(p, Vector3.new(0, -40, 0), rayon)
@@ -465,6 +510,28 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 	local plat = vitesse * Vector3.new(1, 0, 1)
 	local elan = plat.Magnitude > v.Marche.robot.Vitesse * 1.9
 	local pousse = elan or (v.Vol and vitesse.Y > -4)
+	local maintenant = os.clock()
+	if elan and not v.Elan then
+		EffetsController.elan(p + Vector3.new(0, 1, 0), plat.Unit)
+		if ViseeController.pilote(v.Racine) then
+			VisionController.elancer()
+		end
+	end
+	v.Elan = elan
+	if elan and maintenant > v.Prochain.Fantome and not v.Cockpit then
+		v.Prochain.Fantome = maintenant + 0.055
+		local silhouettes = {}
+		for _, piece in v.Pieces do
+			if piece.Part.Name:match("_Coque$") then
+				table.insert(silhouettes, piece.Part)
+			end
+		end
+		EffetsController.fantome(silhouettes)
+	end
+	if v.Modele:GetAttribute("Repare") and maintenant > v.Prochain.Balai then
+		v.Prochain.Balai = maintenant + 0.55
+		EffetsController.balayer(p - Vector3.new(0, v.Marche.robot.Racine.Hauteur, 0))
+	end
 	if corps then
 		-- Vers le bas en vol, à l'opposé du mouvement pendant un élan.
 		local sens = if elan then (-plat.Unit - corps.UpVector * 0.3).Unit else -corps.UpVector
@@ -477,7 +544,7 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 		end
 	end
 	for _, flamme in v.Flammes do
-		EffetsController.bruler(flamme, pousse, dt)
+		EffetsController.bruler(flamme, pousse, elan, dt)
 	end
 	if v.SonTurbo then
 		v.SonTurbo.Volume += ((if pousse then 0.5 else 0) - v.SonTurbo.Volume) * 0.2
@@ -563,6 +630,12 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	end
 	local autre = if prise then visuels[prise.Cible] else nil
 	if prise and autre then
+		if os.clock() > v.Prochain.Arc and tenu > 0.16 and v.Dernier then
+			v.Prochain.Arc = os.clock() + 0.07
+			local pince: Vector3 = v.Dernier.Pattes[bras].Pince.Position
+			local moignon: Vector3 = if autre.Dernier then autre.Dernier.Pattes[prise.Patte].Cuisse.Position else pince
+			EffetsController.arc(pince, moignon, ORANGE_VIF:Lerp(BLANC, math.clamp(tenu / Combat.DureePrise, 0, 1)), 0.1)
+		end
 		-- Va chercher la patte, puis tire vers soi en forçant.
 		local pied = autre.Marche.pieds[prise.Patte].Position + HAUT * 1.6
 		local force = math.clamp(tenu / Combat.DureePrise, 0, 1)
@@ -596,7 +669,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		end
 	end
 	tendre(v, absentes, dt, resultat)
-	-- Garde : les deux pattes de devant se lèvent et se croisent devant la tête.
+	-- Garde : les deux pattes de devant se lèvent côte à côte derrière un écran d'énergie.
 	v.Garde = math.clamp(v.Garde + (if v.Modele:GetAttribute("Bloque") then dt else -dt) / 0.14, 0, 1)
 	if v.Garde > 0 then
 		local lacet = (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
@@ -608,17 +681,33 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		end
 		local avant = Combat.direction(lacet, 0)
 		local droite = Vector3.new(-avant.Z, 0, avant.X)
-		for _, i in v.BrasGarde do
+		-- Face à un robot tout proche, les bras se replient pour ne pas entrer dans les siens.
+		local devant = 5.4
+		for _, place in v.Voisins do
+			local ecart = (place - centre) * Vector3.new(1, 0, 1)
+			if ecart.Magnitude > 1 and ecart.Unit:Dot(avant) > 0.5 then
+				devant = math.min(devant, math.max(ecart.Magnitude / 2 - 0.7, 4))
+			end
+		end
+		-- Repliés, ils montent et s'écartent un peu pour garder la même distance entre eux.
+		local replie = (5.4 - devant) / 1.4
+		local ecartement, hauteur = 1.6 + 0.6 * replie, 4.4 + 0.8 * replie
+		local function versDroite(i: number): number
+			return v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i)):Dot(droite)
+		end
+		for n, i in v.BrasGarde do
 			if not absentes[i] and not v.Gestes[i] and i ~= v.BrasTendu then
-				-- Chaque pince passe du côté opposé : les pattes se croisent.
-				local cote = if (v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i))):Dot(droite) > 0 then -1 else 1
-				local place = centre + avant * 5.4 + droite * cote * 0.7 + Vector3.new(0, 4.4, 0)
-				resultat[i] = { Cible = place, Part = doux(v.Garde) }
+				-- Chaque bras reste de son côté : côte à côte, ils ne se traversent jamais.
+				local autreBras = v.BrasGarde[3 - n]
+				local cote = if autreBras then (if versDroite(i) > versDroite(autreBras) then ecartement else -ecartement) else 0
+				resultat[i] = { Cible = centre + avant * devant + droite * cote + HAUT * hauteur, Part = doux(v.Garde) }
 			end
 		end
 	else
 		table.clear(v.BrasGarde)
 	end
+	local regard = Combat.direction((v.Modele:GetAttribute("ViseeLacet") or 0) :: number, 0)
+	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + regard * 6.7 + HAUT * 2, regard), doux(v.Garde), v.Cockpit)
 	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
 	local par = if saisie then visuels[saisie.Par] else nil
@@ -661,6 +750,11 @@ function AnimationController.coup(modele: Model, bras: number?, lacet: number)
 	local v = visuels[modele]
 	if v and bras and bras ~= v.BrasTendu then
 		v.Gestes[bras] = { Debut = os.clock(), Lacet = lacet }
+		task.delay(Combat.DureeCoup * 0.3, function()
+			if visuels[modele] == v then
+				EffetsController.griffe(v.Racine.Position + Combat.direction(lacet, 0) * 7.4 + Vector3.new(0, 2.4, 0))
+			end
+		end)
 		v.Frappe = 0.7
 		v.CoteFrappe = v.Racine.CFrame:VectorToObjectSpace(Combat.direction(lacet, 0))
 	end
@@ -703,7 +797,15 @@ local function afficher(dt: number)
 		local penche = etat.Penche * (if chute then 1.5 else 1) + v.CoteFrappe * 0.4 * v.Frappe
 		voler(v, if v.Dernier then v.Dernier.Corps else nil, dt)
 		eclairer(v)
+		table.clear(v.Voisins)
+		for _, autre in visuels do
+			local ecart = autre.Racine.Position - v.Racine.Position
+			if autre ~= v and math.abs(ecart.Y) < 3 and ecart.Magnitude < 14 then
+				table.insert(v.Voisins, autre.Racine.Position)
+			end
+		end
 		local s = v.Marche:avancer(v.Racine.CFrame, dt, {
+			Voisins = v.Voisins,
 			Vol = v.Vol,
 			Absentes = etat.Absentes,
 			Penche = penche,
@@ -711,6 +813,7 @@ local function afficher(dt: number)
 			Bras = gestes(v, etat.Absentes, dt),
 		})
 		v.Dernier = s
+		sillonner(v, s)
 		local tete, coque = EtatRobot.vies(v.Modele)
 		local pire = math.min(tete, coque)
 		v.Fumee.Enabled = pire < 0.5 and not ViseeController.cockpit(v.Racine)

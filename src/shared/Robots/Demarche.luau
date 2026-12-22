@@ -19,13 +19,14 @@ export type Segments = {
 -- Patte qui quitte la marche pour frapper ou saisir : la pince va vers `Cible`, `Part` de 0 à 1.
 -- `Bascule` : angle de la pince (sinon tendue) ; `Roule` : mâchoires à l'horizontale.
 export type Geste = { Cible: Vector3, Part: number, Bascule: number?, Roule: boolean? }
-export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }?, Vol: boolean? }
+export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }?, Vol: boolean?, Voisins: { Vector3 }? }
 
 local Demarche = {}
 Demarche.__index = Demarche
 
 local TAU = 2 * math.pi
 local ARRET = 0.35 -- vitesse des pieds sous laquelle le robot est considéré arrêté
+local MARGE_VOISIN = 0.75 -- écart gardé avec le milieu entre deux robots
 local TOLERANCE = 0.35 -- écart accepté à l'arrêt
 
 local function vers(actuel: number, but: number, rapidite: number, dt: number): number
@@ -70,6 +71,7 @@ function Demarche.new(robot: any, mesures: any, racine: CFrame, sol: Sol)
 		penche = Vector3.zero,
 		baisse = 0,
 		vol = false,
+		voisins = {},
 		pieds = {} :: any,
 	}, Demarche)
 	self:replacer(racine)
@@ -81,6 +83,18 @@ function Demarche.place(self: any, i: number, position: Vector3, lacet: number):
 	local r = self.robot.RayonPied
 	local locale = plat(patte.Hanche) + Vector3.new(math.sin(patte.Azimut) * r, 0, -math.cos(patte.Azimut) * r)
 	local p = position + CFrame.Angles(0, lacet, 0) * locale
+	-- Un autre robot tout près : chacun garde ses pieds de son côté, les pattes ne se traversent pas.
+	for _, voisin in self.voisins do
+		local vers3 = plat(voisin - position)
+		local distance = vers3.Magnitude
+		if distance > 1 then
+			local n = vers3 / distance
+			local trop = (p - position):Dot(n) - math.max(distance / 2 - MARGE_VOISIN, 2.2)
+			if trop > 0 then
+				p -= n * trop
+			end
+		end
+	end
 	local base = position.Y - self.robot.Racine.Hauteur
 	local y = self.sol(Vector3.new(p.X, position.Y, p.Z))
 	-- Un trou ou un mur : le pied reste près de la hauteur normale.
@@ -132,6 +146,7 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 		self.chute -= 9
 	end
 	self.vol = vol
+	self.voisins = if blessures and blessures.Voisins then blessures.Voisins else {}
 	local bouge = allure > ARRET and not vol
 	local foulee = robot.Foulee.Min + (robot.Foulee.Max - robot.Foulee.Min) * part
 	local cadence = math.clamp(allure * robot.PartPosee / foulee, 0.8, 3.8)

@@ -200,6 +200,49 @@ do
 	for _ = 1, 60 do m:avancer(CFrame.new(0, 4.2, -36), 1 / 60, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Vol = false }) end
 	for _, pied in m.pieds do assert(math.abs(pied.Position.Y) < 0.02 and not pied.Avance, "pied pas reposé") end
 end
+-- Les pattes ne se traversent pas : ni les deux bras en garde, ni celles de deux robots proches.
+do
+	local function seg(p1, q1, p2, q2)
+		local best = 1e9
+		for a = 0, 10 do local p = p1:Lerp(q1, a / 10)
+			local d = q2 - p2; local t = math.clamp((p - p2):Dot(d) / d:Dot(d), 0, 1)
+			best = math.min(best, (p2 + d * t - p).Magnitude) end
+		return best
+	end
+	local function segments(p) return { { p.Cuisse.Position, p.Tibia.Position }, { p.Tibia.Position, p.Pince.Position }, { p.Pince.Position, p.Pince * Vector3.new(0, -1.1, 0) } } end
+	local function mini(a, b) local m = 1e9 for i, x in segments(a) do for j, y in segments(b) do m = math.min(m, seg(x[1], x[2], y[1], y[2])) end end return m end
+	local function marche(cf, repete, blessures)
+		local m, s = Demarche.new(Arachnide, Fiche, cf, function() return 0 end), nil
+		for _ = 1, repete do s = m:avancer(cf, 1 / 60, blessures) end
+		return s
+	end
+	local pire = 9
+	for k = 0, 11 do
+		local lacet = k * math.pi / 6
+		local av = Combat.direction(lacet, 0)
+		local dr = Vector3.new(-av.Z, 0, av.X)
+		local a, b = Combat.bras(Equilibre.Pieds, tous, lacet, false), Combat.bras(Equilibre.Pieds, tous, lacet, true)
+		if Equilibre.pied(a):Dot(dr) < Equilibre.pied(b):Dot(dr) then a, b = b, a end
+		for _, replie in { 0, 0.5, 1 } do
+			-- Mêmes valeurs que `gestes` dans AnimationController.
+			local devant, ecart, haut = 5.4 - 1.4 * replie, 1.6 + 0.6 * replie, 4.4 + 0.8 * replie
+			local c = Vector3.new(0, 4.2 + haut, 0) + av * devant
+			local s = marche(CFrame.new(0, 4.2, 0), 20, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Bras = { [a] = { Cible = c + dr * ecart, Part = 1 }, [b] = { Cible = c - dr * ecart, Part = 1 } } })
+			pire = math.min(pire, mini(s.Pattes[a], s.Pattes[b]))
+			for i = 1, 8 do if i ~= a and i ~= b then pire = math.min(pire, mini(s.Pattes[a], s.Pattes[i]), mini(s.Pattes[b], s.Pattes[i])) end end
+		end
+	end
+	print(`garde : plus petit écart entre pattes {math.round(pire * 100) / 100}`)
+	assert(pire > 0.95, "les bras se traversent en garde")
+	for _, distance in { 8.5, 9.5, 12 } do
+		for k = 0, 3 do
+			local ca, cb = CFrame.new(0, 4.2, 0), CFrame.new(0, 4.2, -distance) * CFrame.Angles(0, k * 0.8 + 0.2, 0)
+			local sa = marche(ca, 100, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Voisins = { cb.Position } })
+			local sb = marche(cb, 100, { Absentes = tous, Penche = Vector3.zero, Baisse = 0, Voisins = { ca.Position } })
+			for i = 1, 8 do for j = 1, 8 do assert(mini(sa.Pattes[i], sb.Pattes[j]) > 0.6, `pattes mêlées à {distance} studs`) end end
+		end
+	end
+end
 -- Garde : de face oui, dans le dos non.
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)))
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))

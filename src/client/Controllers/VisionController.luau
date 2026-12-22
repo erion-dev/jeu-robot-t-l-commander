@@ -14,11 +14,23 @@ local trouble = 0
 local flou: BlurEffect
 local couleurs: ColorCorrectionEffect
 local bords: { Frame } = {}
+local secousse = 0
+local poussee = 0 -- élargit la vue pendant un élan
 local champ: number? -- champ de vision normal, pendant un trouble
 
 -- `force` : 0 à 1.
 function VisionController.troubler(force: number)
 	trouble = math.clamp(math.max(trouble, force) + force * 0.25, 0, 1)
+end
+
+-- Fait trembler la caméra un court instant.
+function VisionController.secouer(force: number)
+	secousse = math.clamp(math.max(secousse, force), 0, 1.6)
+end
+
+-- Sensation de vitesse d'un élan.
+function VisionController.elancer()
+	poussee = 1
 end
 
 -- `tete` : part de vie de la tête de son robot, nil quand on ne pilote pas. À appeler caméra placée.
@@ -37,13 +49,20 @@ function VisionController.avancer(tete: number?, dt: number)
 
 	local camera = workspace.CurrentCamera
 	if camera then
-		if force > 0 then
+		poussee *= math.exp(-5 * dt)
+		secousse = math.max(0, secousse - dt * (1 + secousse * 3.5))
+		if tete and secousse > 0.01 then
+			-- Déplacement et roulis seulement : le regard, donc la visée, ne bouge pas.
+			local t, f = os.clock() * 34, secousse * secousse * 0.5 + secousse * 0.12
+			camera.CFrame *= CFrame.new(math.noise(t, 0) * f * 1.6, math.noise(0, t) * f * 1.6, 0) * CFrame.Angles(0, 0, math.noise(t, t) * f * 0.09)
+		end
+		if force > 0 or poussee > 0.02 then
 			-- Balancement lent : la vue tangue, le regard ne bouge pas.
 			local t = os.clock()
 			local normal = champ or camera.FieldOfView
 			champ = normal
 			camera.CFrame *= CFrame.Angles(0, 0, math.sin(t * 6) * 0.07 * force)
-			camera.FieldOfView = normal + math.sin(t * 4.3) * 5 * force
+			camera.FieldOfView = normal + math.sin(t * 4.3) * 5 * force + 14 * poussee
 		elseif champ then
 			camera.FieldOfView = champ
 			champ = nil

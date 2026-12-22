@@ -12,6 +12,8 @@ local Conduite = {}
 
 local PRISE = 0.45 -- allure pendant qu'une pince tient une patte
 local TOMBE = 0.2 -- allure maximum pendant une chute : il rampe
+local ESPACE = 9.5 -- distance gardée entre deux robots : leurs pattes ne se mélangent pas
+local ECARTE = 5 -- studs par seconde, au plus, pour s'écarter
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
 	{ Vector3.zero, Vector3.new(2.6, 0, 2.6), Vector3.new(-2.6, 0, 2.6), Vector3.new(2.6, 0, -2.6), Vector3.new(-2.6, 0, -2.6) }
@@ -48,6 +50,27 @@ local function libre(modele: Instance): boolean
 		or modele:GetAttribute("Bloque")
 		or modele:GetAttribute("Repare")
 	) and Equilibre.etat(modele:GetAttribute("Pattes") :: string?).Restantes > 0
+end
+
+-- Trop près d'un autre robot : la vitesse vers lui s'annule et il s'écarte en douceur, sans rester bloqué.
+local function ecarter(modele: Instance, r: BasePart, vitesse: Vector3): Vector3
+	for _, autre in (modele.Parent :: Instance):GetChildren() do
+		local racine = if autre:IsA("Model") then autre.PrimaryPart else nil
+		if autre ~= modele and racine and not autre:GetAttribute("Detruit") then
+			local vers = racine.Position - r.Position
+			local plat = Vector3.new(vers.X, 0, vers.Z)
+			local distance = plat.Magnitude
+			if math.abs(vers.Y) < 2.5 and distance < ESPACE and distance > 0.1 then
+				local n = plat / distance
+				local eloigne = -vitesse:Dot(n)
+				local voulu = math.min(ECARTE, (ESPACE - distance) * 2.5)
+				if eloigne < voulu then
+					vitesse -= n * (voulu - eloigne)
+				end
+			end
+		end
+	end
+	return vitesse
 end
 
 function Conduite.sauter(c: Conduite, r: BasePart): boolean
@@ -103,6 +126,10 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	end
 	if coince then
 		c.Vitesse += CFrame.Angles(0, c.Lacet, 0).LookVector * 16 -- posé sur un robot : il glisse à côté
+	end
+
+	if not montee and not modele:GetAttribute("Prise") then
+		c.Vitesse = ecarter(modele, r, c.Vitesse)
 	end
 
 	-- Le robot marche tout de suite dans la bonne direction et se tourne en chemin.

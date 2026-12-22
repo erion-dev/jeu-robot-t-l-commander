@@ -695,7 +695,7 @@ local function ecouter()
 			AnimationController.relacher(modele, cible, reussi)
 		end
 		if reussi then
-			EffetsController.impact(position + Vector3.new(0, 2.5, 0), true)
+			EffetsController.arrachage(position + Vector3.new(0, 2.5, 0))
 		end
 		if modele and modele:GetAttribute("Pilote") == joueur.UserId then
 			priseDebut = nil

@@ -57,7 +57,7 @@ function Cerveau.decider(c: Cerveau, moi: Vector3, ennemi: Vector3?, temps: numb
 
 	local voulu
 	if temps < c.FinCharge then
-		voulu = if distance > 8.5 then avant else Vector3.zero
+		voulu = if distance > 9.7 then avant else Vector3.zero
 	else
 		local approche = if distance > LOIN then 1 elseif distance < PRES then -0.9 else 0
 		voulu = avant * approche + Vector3.new(-avant.Z, 0, avant.X) * c.Sens * 0.8

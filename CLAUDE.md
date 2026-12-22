@@ -51,7 +51,10 @@
 - Laser : `Combat.salve` (chauffe, puis rafale ou rayon continu ; C, croix droite pour choisir). L'attribut `Canon` allume les
   voyants du canon chez tout le monde.
 - Clic gauche (R2, COUP) : bref = coup ; maintenu = la pince reste ouverte devant pour saisir (`CombatController.attaquer`). E et X aussi.
-- Effets : peu de particules, textures de `tools/effets.py` envoyées par `tools/envoyer_modele.py --effets`. Pas de textures
+- Pattes qui ne se croisent pas : garde côte à côte (`gestes`), pieds de chaque robot de son côté (`Voisins` dans
+  `Demarche`), robots écartés de 9,5 studs (`Conduite.ecarter`). Mesuré dans `combat.test.luau`.
+- Effets : un éclat bref, une forme nette, un reste qui s'efface. Feu et fumée : planches de 64 images (`Anime`). `LEGER`
+  réduit sur téléphone. Secousse : `VisionController.secouer` (jamais de lacet ni de site). Textures de `tools/effets.py` envoyées par `tools/envoyer_modele.py --effets`. Pas de textures
   de particules de Roblox. Cratère : `EffetsController.atterrir`, visuel seulement (aucun effet sur la marche).
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

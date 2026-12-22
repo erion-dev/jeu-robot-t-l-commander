@@ -64,6 +64,20 @@ function Arene.construire(): { CFrame }
 		barriere.CastShadow = false
 		bloc("Balcon", Vector3.new(largeur + 5, 1, 12), cote * CFrame.new(0, 8.5, RAYON + 8), CLAIR, Enum.Material.Metal)
 		bloc("Garde", Vector3.new(largeur, 2.6, 0.4), cote * CFrame.new(0, 10.3, RAYON + 2.6), SOMBRE, Enum.Material.Metal)
+		if i % 2 == 1 then
+			-- Projecteurs tournés vers le centre : l'arène reste lisible au crépuscule.
+			local phare = bloc("Projecteur", Vector3.new(3, 1.2, 1), cote * CFrame.new(0, 21, RAYON + 5) * CFrame.Angles(math.rad(-20), 0, 0), CLAIR, Enum.Material.Neon)
+			phare.CanCollide = false
+			phare.CanQuery = false
+			bloc("Mat", Vector3.new(0.7, 12, 0.7), cote * CFrame.new(0, 14.7, RAYON + 5.6), SOMBRE, Enum.Material.Metal).CanCollide = false
+			local lampe = Instance.new("SpotLight")
+			lampe.Face = Enum.NormalId.Front
+			lampe.Range = 60
+			lampe.Angle = 85
+			lampe.Brightness = 3
+			lampe.Color = Color3.fromRGB(215, 228, 255)
+			lampe.Parent = phare
+		end
 		if i % 2 == 0 then
 			local depart = Instance.new("SpawnLocation")
 			depart.Name = "Pilote"
