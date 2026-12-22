@@ -2,7 +2,7 @@
 -- Seul juge du combat : tirs, dégâts, pattes arrachées, équilibre, destruction et score.
 -- Les écrans demandent (Tirer, Frapper, Arracher, Bloquer) et montrent ; l'état d'un robot est dans ses attributs :
 --   Tete, Corps, Equilibre (0 à 100), Pattes (un chiffre par patte), PattesPourcent (« 100,65,... »),
---   Chute, Prise, Bloque, Protege, Detruit.
+--   Chute, Prise, Tend (pince tendue), Bloque, Protege, Detruit.
 
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
@@ -27,6 +27,9 @@ type Robot = {
 	Corps: number,
 	VeutBloquer: boolean,
 	Bloque: boolean,
+	VeutTendre: boolean,
+	Tend: boolean,
+	Pleine: boolean, -- sa pince garde une patte arrachée : il doit lâcher avant de recommencer
 	Pattes: { number },
 	Etat: Equilibre.Etat,
 	Jauge: number,
@@ -111,17 +114,18 @@ local function garder(r: Robot)
 	r.Modele:SetAttribute("Bloque", if bloque then true else nil)
 end
 
+-- Où il regarde (radians, dans le monde).
+local function regard(r: Robot): number
+	local _, cap = r.Racine.CFrame:ToOrientation()
+	return (r.Modele:GetAttribute("ViseeLacet") or cap) :: number
+end
+
 -- Ce coup, qui avance vers `attaque`, est-il arrêté par la garde ?
 local function pare(r: Robot, attaque: Vector3): boolean
 	if not enGarde(r) then
 		return false
 	end
-	local lacet = r.Modele:GetAttribute("ViseeLacet") :: number?
-	if not lacet then
-		local _, y = r.Racine.CFrame:ToOrientation()
-		lacet = y
-	end
-	return Combat.pare(Combat.direction(lacet :: number, 0), attaque)
+	return Combat.pare(Combat.direction(regard(r), 0), attaque)
 end
 
 type Zone = "Tete" | "Corps" | "Patte"
@@ -268,7 +272,7 @@ end
 
 function frapper(r: Robot, lacet: number, site: number)
 	local maintenant = os.clock()
-	if not vivant(r) or maintenant < r.Releve or r.Prise or enGarde(r) or r.Etat.Restantes == 0 then
+	if not vivant(r) or maintenant < r.Releve or r.Prise or r.Tend or enGarde(r) or r.Etat.Restantes == 0 then
 		return
 	end
 	local prochain = Combat.recharger(maintenant, r.Coup, Combat.RechargeCoup)
@@ -319,24 +323,43 @@ function frapper(r: Robot, lacet: number, site: number)
 	})
 end
 
--- La pince saisit la patte ennemie la plus proche. Demande un effort d'équilibre.
+-- Tend ou replie la pince. Impossible en garde, en tombant ou sans patte.
+local function tendre(r: Robot)
+	if not r.VeutTendre then
+		r.Pleine = false
+	end
+	local tend: boolean = r.VeutTendre
+		and vivant(r)
+		and not enGarde(r)
+		and os.clock() >= r.Releve
+		and r.Etat.Restantes > 0
+	r.Tend = tend
+	r.Modele:SetAttribute("Tend", if tend then true else nil)
+end
+
+-- La pince tendue se referme sur la patte ennemie qu'elle touche. Demande un effort d'équilibre.
 local function arracher(r: Robot)
 	local maintenant = os.clock()
-	if not vivant(r) or r.Prise or enGarde(r) or maintenant < r.Releve or r.Etat.Restantes == 0 then
+	if not r.Tend or r.Prise or r.Pleine or maintenant < r.Arrache then
 		return
 	end
-	local cible, patte = ennemiProche(r, Combat.PorteeArracher, nil)
-	if not (cible and patte) then
+	local cible: Robot?, patte: number?, record = nil, nil, math.huge
+	for _, autre in robots do
+		if autre ~= r and vivant(autre) and maintenant >= autre.Protege then
+			local i, ecart = Equilibre.saisissable(autre.Racine.CFrame, autre.Etat.Absentes, r.Racine.Position, regard(r))
+			local loin = (autre.Racine.Position - r.Racine.Position).Magnitude > Combat.PorteeRompue
+			if i and not loin and ecart < record then
+				cible, patte, record = autre, i, ecart
+			end
+		end
+	end
+	if cible == nil or patte == nil then
 		return
 	end
-	local prochain = Combat.recharger(maintenant, r.Arrache, Combat.RechargeArracher)
-	if not prochain then
-		return
-	end
-	r.Arrache = prochain
+	r.Arrache = maintenant + Combat.RechargeArracher
 	r.Jauge = math.max(1, r.Jauge - Combat.EquilibreArracher)
 	r.Pousse = maintenant
-	r.Prise = { Cible = cible, Patte = patte, Fin = maintenant + Combat.DureePrise }
+	r.Prise = { Cible = cible, Patte = patte :: number, Fin = maintenant + Combat.DureePrise }
 	retirerProtection(r)
 	ecrire(r)
 	r.Modele:SetAttribute("Prise", true)
@@ -347,14 +370,13 @@ local function arracher(r: Robot)
 	if r.Pousser then
 		r.Pousser(elan)
 	end
-	local bras = Combat.bras(Equilibre.Pieds, r.Etat.Absentes, lacetLocal(r, vers), false)
-	evenements.PriseVue:FireAllClients(r.Modele, bras, cible.Modele, patte, elan)
+	evenements.PriseVue:FireAllClients(r.Modele, cible.Modele, patte, elan)
 end
 
--- Fin d'une prise : la patte part, sauf si la cible s'est dégagée ou si l'attaquant est tombé.
+-- Fin d'une prise : la patte part, sauf si la cible s'est dégagée ou si l'attaquant a lâché ou est tombé.
 local function conclure(r: Robot, prise: Prise)
 	local cible: Robot = prise.Cible
-	local tient = vivant(r) and vivant(cible) and os.clock() >= r.Releve and cible.Pattes[prise.Patte] > 0
+	local tient = vivant(r) and vivant(cible) and r.Tend and cible.Pattes[prise.Patte] > 0
 	if tient then
 		tient = (cible.Racine.Position - r.Racine.Position).Magnitude <= Combat.PorteeRompue
 	end
@@ -364,6 +386,7 @@ local function conclure(r: Robot, prise: Prise)
 		cible.Modele:SetAttribute("Prise", nil)
 		local place = cible.Racine.CFrame * Equilibre.pied(prise.Patte)
 		if tient then
+			r.Pleine = true
 			blesser(cible, r, "Patte", Combat.ViePatte, prise.Patte)
 		end
 		evenements.ArracheVu:FireAllClients(r.Modele, cible.Modele, place, tient)
@@ -373,6 +396,7 @@ end
 local function equilibrer()
 	local maintenant = os.clock()
 	for _, r in robots do
+		tendre(r)
 		if r.Prise then
 			conclure(r, r.Prise)
 		end
@@ -380,6 +404,7 @@ local function equilibrer()
 			continue
 		end
 		garder(r)
+		arracher(r)
 		if r.Protege > 0 and maintenant >= r.Protege then
 			retirerProtection(r)
 		end
@@ -416,6 +441,9 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Corps = Combat.Corps,
 		VeutBloquer = false,
 		Bloque = false,
+		VeutTendre = false,
+		Tend = false,
+		Pleine = false,
 		Pattes = pattes,
 		Etat = Equilibre.etat(nil),
 		Jauge = 100,
@@ -483,11 +511,19 @@ function CombatService.pousse(modele: Model): boolean
 	return r ~= nil and os.clock() - r.Pousse < 1.2
 end
 
-function CombatService.arracher(modele: Model)
+-- Tendre la pince pour arracher une patte, ou la replier.
+function CombatService.tendre(modele: Model, veut: boolean)
 	local r = robots[modele]
 	if r then
-		arracher(r)
+		r.VeutTendre = veut
+		tendre(r)
 	end
+end
+
+-- Il tient encore une patte ennemie, ou vient d'en arracher une.
+function CombatService.occupe(modele: Model): (boolean, boolean)
+	local r = robots[modele]
+	return r ~= nil and r.Prise ~= nil, r ~= nil and r.Pleine
 end
 
 local function angle(x: any): boolean
@@ -534,10 +570,11 @@ function CombatService.demarrer()
 			frapper(r, lacet, site)
 		end
 	end)
-	evenements.Arracher.OnServerEvent:Connect(function(joueur: Player)
+	evenements.Arracher.OnServerEvent:Connect(function(joueur: Player, veut: any)
 		local r = robotDe(joueur)
 		if r then
-			arracher(r)
+			r.VeutTendre = veut == true
+			tendre(r)
 		end
 	end)
 

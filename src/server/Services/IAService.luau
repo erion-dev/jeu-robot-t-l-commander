@@ -31,6 +31,7 @@ type Pilote = {
 	Tir: number,
 	Coup: number,
 	Prise: number,
+	Tend: number, -- pince tendue jusqu'à ce moment
 	Garde: number, -- bloque jusqu'à ce moment
 	Choc: number,
 	Envoi: number,
@@ -72,6 +73,7 @@ local function creer(i: number)
 		Tir = os.clock() + Combat.Protection + 2,
 		Coup = 0,
 		Prise = os.clock() + 5,
+		Tend = 0,
 		Garde = 0,
 		Choc = 0,
 		Envoi = 0,
@@ -129,10 +131,19 @@ local function penser(p: Pilote, dt: number)
 	CombatService.bloquer(p.Modele, maintenant < p.Garde)
 
 	local distance = (but.Position - moi).Magnitude
-	if distance < Combat.PorteeArracher - 1 and maintenant >= p.Prise then
+	-- Pince tendue un moment ; il la garde fermée tant qu'il tient, puis montre un peu sa prise.
+	local tient, pleine = CombatService.occupe(p.Modele)
+	if tient then
+		p.Tend = maintenant + 1
+	elseif pleine then
+		p.Tend = math.min(p.Tend, maintenant + 1)
+	end
+	CombatService.tendre(p.Modele, maintenant < p.Tend)
+	if maintenant < p.Tend then
+		p.Coup = math.max(p.Coup, p.Tend + 0.3)
+	elseif distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
 		p.Prise = maintenant + CADENCE_PRISE * (0.8 + 0.5 * alea())
-		p.Coup = maintenant + 1.5
-		CombatService.arracher(p.Modele)
+		p.Tend = maintenant + 1.4
 	elseif distance < Combat.PorteeCoup - 1 and maintenant >= p.Coup then
 		p.Coup = maintenant + CADENCE_COUP * (0.7 + 0.6 * alea())
 		local tirage = alea()

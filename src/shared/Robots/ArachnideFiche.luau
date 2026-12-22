@@ -16,7 +16,8 @@ return {
 		{ Nom = "D_Tibia_Coque", Segment = "TibiaD", Triangles = 254, Centre = Vector3.new(1.7661, -1.0715, -0.0323), Taille = Vector3.new(3.7135, 2.9624, 0.4285), Envoi = Vector3.new(15.7661, -1.0715, -8.0323) },
 		{ Nom = "D_Tibia_Genou", Segment = "TibiaD", Triangles = 260, Centre = Vector3.new(0.0000, 0.0000, 0.0000), Taille = Vector3.new(0.6140, 0.6140, 0.3658), Envoi = Vector3.new(14.0000, 0.0000, -8.0000) },
 		{ Nom = "D_Tibia_Lumiere", Segment = "TibiaD", Triangles = 220, Centre = Vector3.new(1.8100, -1.1212, 0.1085), Taille = Vector3.new(0.5682, 0.5642, 0.2023), Envoi = Vector3.new(15.8100, -1.1212, -7.8915) },
-		{ Nom = "D_Pince", Segment = "PinceD", Triangles = 272, Centre = Vector3.new(-0.0038, -0.2893, 0.0274), Taille = Vector3.new(0.9075, 0.8098, 0.3282), Envoi = Vector3.new(13.9962, -0.2893, -15.9726) },
+		{ Nom = "D_Pince_Int", Segment = "PinceD", Triangles = 136, Centre = Vector3.new(-0.2412, -0.3921, -0.0034), Taille = Vector3.new(0.4328, 0.6042, 0.2666), Envoi = Vector3.new(13.7588, -0.3921, -16.0034) },
+		{ Nom = "D_Pince_Ext", Segment = "PinceD", Triangles = 136, Centre = Vector3.new(0.3169, -0.2462, 0.0608), Taille = Vector3.new(0.2661, 0.7237, 0.2613), Envoi = Vector3.new(14.3169, -0.2462, -15.9392) },
 		{ Nom = "Corps_Coque", Segment = "Corps", Triangles = 4200, Centre = Vector3.new(0.0000, 4.2025, -0.0000), Taille = Vector3.new(5.9636, 3.0565, 5.0889), Envoi = Vector3.new(0.0000, 4.2025, -0.0000) },
 		{ Nom = "Corps_Cables", Segment = "Corps", Triangles = 1300, Centre = Vector3.new(-0.0591, 3.1896, 0.6285), Taille = Vector3.new(4.0472, 2.2088, 4.7142), Envoi = Vector3.new(-0.0591, 3.1896, 0.6285) },
 		{ Nom = "Tete_Coque", Segment = "Tete", Triangles = 5788, Centre = Vector3.new(0.0000, 7.8430, -0.3485), Taille = Vector3.new(7.2069, 2.8763, 7.1030), Envoi = Vector3.new(0.0000, 7.8430, -0.3485) },
@@ -35,6 +36,7 @@ return {
 		{ Nom = "G_Tibia_Coque", Segment = "TibiaG", Triangles = 254, Centre = Vector3.new(1.7661, -1.0715, 0.0323), Taille = Vector3.new(3.7135, 2.9624, 0.4285), Envoi = Vector3.new(-12.2339, -1.0715, -7.9677) },
 		{ Nom = "G_Tibia_Genou", Segment = "TibiaG", Triangles = 260, Centre = Vector3.new(0.0000, 0.0000, -0.0000), Taille = Vector3.new(0.6140, 0.6140, 0.3658), Envoi = Vector3.new(-14.0000, 0.0000, -8.0000) },
 		{ Nom = "G_Tibia_Lumiere", Segment = "TibiaG", Triangles = 220, Centre = Vector3.new(1.8100, -1.1212, -0.1085), Taille = Vector3.new(0.5682, 0.5642, 0.2023), Envoi = Vector3.new(-12.1900, -1.1212, -8.1085) },
-		{ Nom = "G_Pince", Segment = "PinceG", Triangles = 272, Centre = Vector3.new(-0.0038, -0.2893, -0.0274), Taille = Vector3.new(0.9075, 0.8098, 0.3282), Envoi = Vector3.new(-14.0038, -0.2893, -16.0274) },
+		{ Nom = "G_Pince_Int", Segment = "PinceG", Triangles = 136, Centre = Vector3.new(-0.2412, -0.3921, 0.0034), Taille = Vector3.new(0.4328, 0.6042, 0.2666), Envoi = Vector3.new(-14.2412, -0.3921, -15.9966) },
+		{ Nom = "G_Pince_Ext", Segment = "PinceG", Triangles = 136, Centre = Vector3.new(0.3169, -0.2462, -0.0608), Taille = Vector3.new(0.2661, 0.7237, 0.2613), Envoi = Vector3.new(-13.6831, -0.2462, -16.0608) },
 	},
 }

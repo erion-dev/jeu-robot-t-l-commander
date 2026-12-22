@@ -38,4 +38,10 @@ function Cinematique.patte(corps: CFrame, hanche: Vector3, m: Mesures, pied: Vec
 	}
 end
 
+-- Place d'une mâchoire dans le repère de la pince. `cote` : -1 (Int) ou 1 (Ext) ; `angle` : 0 fermée.
+function Cinematique.machoire(charniere: Vector2, cote: number, angle: number): CFrame
+	local pivot = CFrame.new(charniere.X * cote, charniere.Y, 0)
+	return pivot * CFrame.Angles(0, 0, angle * cote) * pivot:Inverse()
+end
+
 return Cinematique

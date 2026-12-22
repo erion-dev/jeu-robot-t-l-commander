@@ -69,6 +69,9 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		if fichePiece.Segment == "Tete" then
 			taille *= Arachnide.EchelleTete
 			place = place.Rotation + Arachnide.ReduireTete(place.Position)
+		elseif fichePiece.Segment:match("^Pince") then
+			taille *= Arachnide.EchellePince
+			place = place.Rotation + place.Position * Arachnide.EchellePince
 		end
 		piece.Size = taille
 		piece.CFrame = place

@@ -2,7 +2,8 @@
 
   python3 tools/modeles/arachnide.py     écrit assets/models/Arachnide.glb et sa fiche
                                          src/shared/Robots/ArachnideFiche.luau, et peint
-                                         assets/textures (--sans-peinture : garde les textures)
+                                         assets/textures (--sans-peinture : garde les textures, à ne pas
+                                         envoyer : le dépliage peut changer d'une fois à l'autre)
 Dépend de bpy (Blender en module Python).
 
 - Une seule patte est extraite, mise à plat sur l'axe de son genou et coupée en segments
@@ -313,6 +314,27 @@ def tete_ronde(morceau):
     return (tout[0] @ rep + centre, tout[1]), centre, n
 
 
+def machoires(pieces):
+    """Coupe chaque pince en deux mâchoires (Int : côté corps, Ext : dehors) que le jeu ouvre et ferme."""
+    sortie = []
+    for nom, segment, ob in pieces:
+        if not nom.endswith("_Pince"):
+            sortie.append((nom, segment, ob))
+            continue
+        for suffixe, signe in (("Int", -1), ("Ext", 1)):
+            copie = bpy.data.objects.new(f"{nom}_{suffixe}", ob.data.copy())
+            copie.data.name = copie.name
+            bpy.context.collection.objects.link(copie)
+            bm = bmesh.new()
+            bm.from_mesh(copie.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().x * signe < 0], context="FACES")
+            bm.to_mesh(copie.data)
+            bm.free()
+            sortie.append((copie.name, segment, copie))
+        bpy.data.objects.remove(ob)
+    return sortie
+
+
 COU = 4.62
 
 
@@ -353,5 +375,22 @@ def exporter(pieces, articulations):
     bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
 
 
-if __name__ == "__main__":
-    exporter(*texturer(*construire(), peindre="--sans-peinture" not in sys.argv))
+def couper_pinces():
+    """Coupe les pinces du GLB déjà fait, sans toucher à la forme ni au dépliage des autres pièces."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=GLB)
+    pinces = [(o.name, o) for o in bpy.data.objects if o.name.endswith("_Pince")]
+    for nom, ob in pinces:
+        lieu = ob.location.copy()
+        for suffixe, _, moitie in machoires([(nom, "", ob)]):
+            c = Vector(milieu(np.array([x.co[:] for x in moitie.data.vertices])))
+            moitie.data.transform(Matrix.Translation(-c))
+            moitie.location = lieu + c
+    bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
+
+
+if __name__ == "__main__" and "--couper-pinces" in sys.argv:
+    couper_pinces()
+elif __name__ == "__main__":
+    pieces, articulations = texturer(*construire(), peindre="--sans-peinture" not in sys.argv)
+    exporter(machoires(pieces), articulations)

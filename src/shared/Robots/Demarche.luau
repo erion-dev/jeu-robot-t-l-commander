@@ -17,7 +17,8 @@ export type Segments = {
 }
 
 -- Patte qui quitte la marche pour frapper ou saisir : la pince va vers `Cible`, `Part` de 0 à 1.
-export type Geste = { Cible: Vector3, Part: number }
+-- `Bascule` : angle de la pince (sinon tendue) ; `Roule` : mâchoires à l'horizontale.
+export type Geste = { Cible: Vector3, Part: number, Bascule: number?, Roule: boolean? }
 export type Blessures = { Absentes: { boolean }, Penche: Vector3, Baisse: number, Bras: { [number]: Geste }? }
 
 local Demarche = {}
@@ -48,7 +49,11 @@ end
 function Demarche.new(robot: any, mesures: any, racine: CFrame, sol: Sol)
 	local self = setmetatable({
 		robot = robot,
-		mesures = mesures,
+		mesures = {
+			HancheVersGenou = mesures.HancheVersGenou,
+			GenouVersCheville = mesures.GenouVersCheville,
+			HauteurPince = mesures.HauteurPince * robot.EchellePince,
+		},
 		sol = sol,
 		phase = 0,
 		temps = 0,
@@ -246,9 +251,13 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 		if geste then
 			local cheville = geste.Cible - Vector3.new(0, self.mesures.HauteurPince, 0)
 			position = position:Lerp(cheville, geste.Part)
-			bascule += (1.35 - bascule) * geste.Part -- pince tendue vers l'avant
+			bascule += ((geste.Bascule or 1.35) - bascule) * geste.Part -- pince tendue vers l'avant
 		end
-		pattes[i] = Cinematique.patte(corps, robot.Pattes[i].Hanche, self.mesures, position, bascule)
+		local pose = Cinematique.patte(corps, robot.Pattes[i].Hanche, self.mesures, position, bascule)
+		if geste and geste.Roule then
+			pose.Pince *= CFrame.Angles(0, geste.Part * math.pi / 2, 0)
+		end
+		pattes[i] = pose
 	end
 	return { Corps = corps, Tete = tete, Pattes = pattes, Poses = poses }
 end

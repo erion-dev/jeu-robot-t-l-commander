@@ -39,6 +39,9 @@
 - Coup : la partie touchée dépend de la hauteur regardée (`Combat.zone`). Garde (F, L1) : `Combat.pare`, de face seulement.
 - Écran : `EtatRobot` (pourcentages), `VisionController` (vue troublée), `EffetsController` (laser).
 - Pinces : `Combat.bras` choisit la patte qui agit ; `Demarche` reçoit les gestes (`Bras`) ; un coup est jugé tout
-  de suite, une prise dure `DureePrise` et échoue si la cible s'éloigne. Le tir est volontairement rare.
+  de suite. Arracher (maintenir E, X) : l'attribut `Tend` garde la pince ouverte devant ; `Equilibre.saisissable` dit la
+  patte touchée ; la prise dure `DureePrise` et échoue si on lâche ou si la cible s'éloigne. Chaque pince a deux
+  mâchoires (`_Int`, `_Ext`, `Cinematique.machoire`) ; `arachnide.py --couper-pinces` les coupe sans toucher aux textures,
+  puis `envoyer_modele.py Arachnide --forme`. Le tir est volontairement rare.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.

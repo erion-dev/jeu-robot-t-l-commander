@@ -44,6 +44,9 @@ return {
 	end,
 	-- Première personne : œil et canon plus bas, tête et corps cachés, pour voir ses pattes.
 	Cockpit = { Oeil = 7.4, Canon = 6.4, Recul = 1.6, ReculCanon = 1.3 },
+	-- Pinces un peu plus grandes que dans le modèle. Mâchoires : charnière et angle (radians) ouvertes ou serrées.
+	EchellePince = 1.8,
+	Machoire = { Charniere = Vector2.new(0.16, 0.12), Ouverte = 1.05, Serree = 0.12 },
 	Pattes = pattes,
 	HauteurCorps = 0.05, -- de l'origine du modèle au-dessus du sol
 	PivotTete = PIVOT_TETE,

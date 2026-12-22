@@ -68,6 +68,18 @@ function ViseeController.cockpit(r: BasePart): boolean
 	return premiere and r == racine
 end
 
+function ViseeController.pilote(r: BasePart): boolean
+	return r == racine
+end
+
+-- Direction regardée par notre robot, sans le retard du serveur ; nil pour les autres.
+function ViseeController.regard(r: BasePart): (number?, number?)
+	if r ~= racine then
+		return nil, nil
+	end
+	return lacet, site
+end
+
 -- Hauteur visée sur un adversaire : voir Combat.siteRegarde.
 function ViseeController.siteVers(cible: BasePart): number
 	local camera = workspace.CurrentCamera

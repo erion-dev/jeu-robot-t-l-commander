@@ -61,6 +61,7 @@ for n, seg, q, c in montes:
     if seg == "Tete":  # tête réduite comme dans le jeu (Arachnide.EchelleTete)
         k = float(re.search(r"ECHELLE_TETE = ([\d.]+)", open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read())[1])
         cou = Matrix.Translation((0, 0, 5.775)); loc = cou @ Matrix.Scale(k, 4) @ cou.inverted() @ loc
+    if seg[:-1] == "Pince": loc = Matrix.Scale(float(re.search(r"EchellePince = ([\d.]+)", open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read())[1]), 4) @ loc
     objs.append((lien(n, src[n]), seg, q, loc))
 def cf(v): return B @ Matrix(((v[3], v[4], v[5], v[0]), (v[6], v[7], v[8], v[1]), (v[9], v[10], v[11], v[2]), (0, 0, 0, 1))) @ B.inverted()
 
@@ -88,7 +89,10 @@ for i in nums[k::n]:
         if a.vue == "cockpit" and q is None and seg != "Canon": o.hide_render = True; continue
         if q is not None and im["Pattes"][q].get("Absente"): o.hide_render = True; continue
         o.hide_render = False
-        o.matrix_world = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]]) @ loc
+        rep = cf(im[seg] if q is None else im["Pattes"][q][seg[:-1]])
+        m = q is not None and seg[:-1] == "Pince" and im["Pattes"][q].get("Machoires")
+        if m: rep = rep @ cf(m[1 if "Ext" in o.name else 0])
+        o.matrix_world = rep @ loc
     r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + 1.6)); v = Vector(VUES.get(a.vue, (1, 0, 0))).normalized()
     cam.location = cible + v * 80; cam.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
     if a.vue == "cockpit":  # œil du pilote, champ de vision de Roblox (70 degrés en hauteur)

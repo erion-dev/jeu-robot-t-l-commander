@@ -82,6 +82,19 @@ for zone, hauteur in { Tete = 7.6, Corps = 5, Patte = 1.5 } do
 		assert(Combat.zone(Combat.siteRegarde(depart, regard, 0, cible, 10), 10) == zone, `regard vers {zone}`)
 	end
 end
+-- Pince tendue : elle attrape une patte devant, jamais derrière ni de trop loin, et choisit la patte visée.
+do
+	local entier = Equilibre.etat(nil).Absentes
+	local moi = Vector3.new(0, 4.2, 0)
+	for _, d in { 7, 10, 13, 15 } do
+		assert(Equilibre.saisissable(CFrame.new(0, 4.2, -d), entier, moi, 0), `rien à saisir à {d} studs`)
+		assert(not Equilibre.saisissable(CFrame.new(0, 4.2, d + 5), entier, moi, 0), "saisie dans le dos")
+	end
+	assert(not Equilibre.saisissable(CFrame.new(0, 4.2, -20), entier, moi, 0), "saisie de trop loin")
+	local a = Equilibre.saisissable(CFrame.new(0, 4.2, -13), entier, moi, 0.25)
+	local b = Equilibre.saisissable(CFrame.new(0, 4.2, -13), entier, moi, -0.25)
+	assert(a and b and a ~= b, "la visée ne choisit pas la patte")
+end
 -- Garde : de face oui, dans le dos non.
 assert(Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, 1)))
 assert(not Combat.pare(Vector3.new(0, 0, -1), Vector3.new(0, 0, -1)))
@@ -128,7 +141,7 @@ for graine = 1, 12 do
 		pires = math.max(pires, moi.Magnitude)
 		local dist = Vector3.new(cible.X - moi.X, 0, cible.Z - moi.Z).Magnitude
 		dmin = math.min(dmin, dist); sommeD += dist; nD += 1
-		if dist < Combat.PorteeArracher then arrache = true end
+		if dist < 15 then arrache = true end
 	end
 	assert(trajet > 250, `IA trop immobile ({trajet} studs, tirage {graine})`)
 	assert(graine % 3 == 0 or arrache, `l'IA ne vient jamais au contact (tirage {graine})`)

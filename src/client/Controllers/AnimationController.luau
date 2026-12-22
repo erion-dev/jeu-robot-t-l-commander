@@ -9,6 +9,7 @@ local Demarche = require(Robots.Demarche)
 local Visee = require(Robots.Visee)
 local Equilibre = require(Robots.Equilibre)
 local Combat = require(Robots.Combat)
+local Cinematique = require(Robots.Cinematique)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
 local ViseeController = require(script.Parent.ViseeController)
@@ -17,11 +18,10 @@ local TYPES = {
 	Arachnide = { Reglages = require(Robots.Arachnide), Fiche = require(Robots.ArachnideFiche) },
 }
 local DISTANCE_POUSSIERE = 140
-local BRANDIR = 1 -- secondes pendant lesquelles une patte arrachée est brandie
 
-type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number? }
--- Coup, prise ou patte brandie ; `Lacet` dans le monde.
-type Geste = { Genre: "Coup" | "Prise" | "Brandir", Debut: number, Lacet: number, Cible: Model?, Patte: number? }
+type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number? }
+-- Coup de pince ; `Lacet` dans le monde.
+type Geste = { Debut: number, Lacet: number }
 type Visuel = {
 	Modele: Model,
 	Racine: BasePart,
@@ -42,8 +42,13 @@ type Visuel = {
 	BrasGarde: { number },
 	Cockpit: boolean, -- tête et corps cachés : c'est notre robot, à la première personne
 	Gestes: { [number]: Geste },
-	Tenue: { Bras: number, Pieces: { { Part: BasePart, Place: CFrame } }, Fin: number }?, -- patte volée, dans la pince
-	Saisie: { Par: Model, Bras: number, Patte: number }?, -- une pince tient notre patte
+	Tendu: number, -- pince tendue pour arracher : 0 repliée, 1 devant
+	BrasTendu: number?,
+	LacetTendu: number,
+	Ouverture: number, -- angle des mâchoires de ce bras
+	Prise: { Cible: Model, Patte: number, Debut: number }?, -- patte ennemie que notre pince tient
+	Tenue: { Bras: number, Pieces: { { Part: BasePart, Place: CFrame } } }?, -- patte volée, dans la pince
+	Saisie: { Par: Model, Patte: number, Debut: number }?, -- une pince tient notre patte
 	Dernier: any, -- segments de l'image précédente
 }
 
@@ -132,6 +137,7 @@ local function monter(modele: Model)
 			Place = piece:GetAttribute("Place") :: CFrame,
 			Segment = segment,
 			Patte = patte,
+			Machoire = if segment:match("^Pince") then math.sign((piece:GetAttribute("Place") :: CFrame).X) else nil,
 		})
 	end
 	for _, piece in source:GetChildren() do
@@ -180,6 +186,11 @@ local function monter(modele: Model)
 		Etincelles = etincelles,
 		Bulle = bulle(dossier),
 		Gestes = {},
+		Tendu = 0,
+		BrasTendu = nil,
+		LacetTendu = 0,
+		Ouverture = 0,
+		Prise = nil,
 		Tenue = nil,
 		Saisie = nil,
 		Dernier = nil,
@@ -240,9 +251,9 @@ local function perdre(v: Visuel, absentes: { boolean })
 				return piece.Patte == i
 			end
 			local voleur = if v.Saisie and v.Saisie.Patte == i then visuels[v.Saisie.Par] else nil
-			if avant and voleur and voleur.Dernier and not voleur.Tenue then
+			if avant and voleur and voleur.Dernier and voleur.BrasTendu and not voleur.Tenue then
 				-- La patte reste dans la pince de celui qui l'arrache.
-				local bras = (v.Saisie :: any).Bras
+				local bras = voleur.BrasTendu :: number
 				local pince: CFrame = voleur.Dernier.Pattes[bras].Pince
 				local garde, volees = {}, {}
 				for _, piece in v.Pieces do
@@ -254,10 +265,7 @@ local function perdre(v: Visuel, absentes: { boolean })
 					end
 				end
 				v.Pieces = garde
-				voleur.Tenue = { Bras = bras, Pieces = volees, Fin = os.clock() + BRANDIR }
-				local geste = voleur.Gestes[bras]
-				voleur.Gestes[bras] =
-					{ Genre = "Brandir", Debut = os.clock(), Lacet = if geste then geste.Lacet else 0, Cible = nil, Patte = nil }
+				voleur.Tenue = { Bras = bras, Pieces = volees }
 			elseif avant then
 				tomber(v, patte, versDehors(v, i) * 16 + Vector3.new(0, 20, 0), 14)
 			else
@@ -315,44 +323,95 @@ local function doux(x: number): number
 	return x * x * (3 - 2 * x)
 end
 
+-- Notre robot tend sa pince dès l'appui, sans attendre le serveur.
+local tendMoi = false
+function AnimationController.tendre(oui: boolean)
+	tendMoi = oui
+end
+
+local function veutTendre(v: Visuel): boolean
+	if ViseeController.pilote(v.Racine) then
+		return tendMoi
+	end
+	return v.Modele:GetAttribute("Tend") == true
+end
+
+-- Pince tendue devant, ouverte, puis refermée sur la patte ennemie qu'elle tire.
+local HAUT = Vector3.new(0, 1, 0)
+local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { [number]: any })
+	local veut = veutTendre(v)
+	v.Tendu = math.clamp(v.Tendu + (if veut then dt else -dt) / 0.18, 0, 1)
+	local machoire = v.Marche.robot.Machoire
+	local prise = v.Prise
+	local tenu = if prise then os.clock() - prise.Debut else 0
+	local ferme = v.Tenue ~= nil or (prise ~= nil and tenu > 0.16)
+	local angle = if not veut then 0 elseif ferme then machoire.Serree else machoire.Ouverte
+	v.Ouverture += (angle - v.Ouverture) * (1 - math.exp(-(if ferme then 30 else 14) * dt))
+	if v.Tendu <= 0 then
+		v.BrasTendu, v.Ouverture = nil, 0
+		return
+	end
+
+	local lacet, site = ViseeController.regard(v.Racine)
+	lacet = lacet or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
+	site = site or (v.Modele:GetAttribute("ViseeSite") or 0) :: number
+	local _, cap = v.Racine.CFrame:ToOrientation()
+	local bras = v.BrasTendu
+	if bras == nil then
+		v.LacetTendu = lacet :: number
+	end
+	local reste = ((lacet :: number) - v.LacetTendu + math.pi) % (2 * math.pi) - math.pi
+	v.LacetTendu += reste * (1 - math.exp(-20 * dt))
+	local avant = Combat.direction(v.LacetTendu, 0)
+	-- Autre patte si celle-ci manque ou se retrouve dans le dos.
+	local libre = not (prise or v.Tenue)
+	if bras == nil or absentes[bras] or (libre and versDehors(v, bras):Dot(avant) < 0.2) then
+		bras = Combat.bras(Equilibre.Pieds, absentes, v.LacetTendu - cap, false)
+		v.BrasTendu = bras
+	end
+	if not bras then
+		return
+	end
+	local centre = v.Racine.Position
+	-- Un peu de côté et à hauteur des yeux : le pilote voit ses mâchoires, pas seulement sa patte.
+	local droite = Vector3.new(-avant.Z, 0, avant.X)
+	local cote = droite * (if versDehors(v, bras):Dot(droite) < 0 then -2.2 else 2.2)
+	local hauteur = math.clamp(2.9 + math.tan(math.clamp(site :: number, -1, 1)) * 3, -0.5, 3.3)
+	local place = centre + avant * 6.4 + cote + HAUT * hauteur
+	local autre = if prise then visuels[prise.Cible] else nil
+	if prise and autre then
+		-- Va chercher la patte, puis tire vers soi en forçant.
+		local pied = autre.Marche.pieds[prise.Patte].Position + HAUT * 1.6
+		local force = math.clamp(tenu / Combat.DureePrise, 0, 1)
+		local t = os.clock()
+		local tremble = Vector3.new(math.sin(t * 47), math.sin(t * 61), math.sin(t * 53)) * 0.14 * force
+		local tire = centre + avant * (6.4 - 0.6 * force) + cote + HAUT * (2.4 + 0.7 * force) + tremble
+		place = place:Lerp(pied, doux(tenu / 0.16)):Lerp(tire, doux((tenu - 0.16) / 0.3))
+	end
+	resultat[bras] = { Cible = place, Part = doux(v.Tendu), Bascule = 1.8, Roule = true }
+end
+
 -- Où va chaque pince occupée à se battre, pour cette image.
 local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]: any }
 	local maintenant = os.clock()
-	local resultat = {}
+	local resultat: { [number]: any } = {}
 	local centre = v.Racine.Position
 	for i, g in v.Gestes do
 		local t = maintenant - g.Debut
 		local avant = Combat.direction(g.Lacet, 0)
-		if g.Genre == "Coup" then
-			-- Armer en hauteur, frapper d'un coup sec, revenir. Assez haut pour se voir à la première personne.
-			local x = t / Combat.DureeCoup
-			local arme = centre + avant * 4 + Vector3.new(0, 5.2, 0)
-			local touche = centre + avant * 7.8 + Vector3.new(0, 1.4, 0)
-			resultat[i] = {
-				Cible = arme:Lerp(touche, doux((x - 0.25) / 0.2)),
-				Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((x - 0.6) / 0.4),
-			}
-			if x >= 1 then
-				v.Gestes[i] = nil
-			end
-		elseif g.Genre == "Prise" then
-			local autre = if g.Cible then visuels[g.Cible] else nil
-			local place = centre + avant * 7
-			if autre and autre.Dernier and g.Patte then
-				place = autre.Dernier.Pattes[g.Patte].Tibia.Position
-			end
-			resultat[i] = { Cible = place, Part = doux(t / 0.25) }
-			if t > Combat.DureePrise + 0.6 then
-				v.Gestes[i] = nil
-			end
-		else
-			local haut = centre + avant * 4.5 + Vector3.new(0, 4.5 + math.sin(t * 22) * 0.25, 0)
-			resultat[i] = { Cible = haut, Part = 1 - doux((t - BRANDIR) / 0.4) }
-			if t > BRANDIR + 0.4 then
-				v.Gestes[i] = nil
-			end
+		-- Armer en hauteur, frapper d'un coup sec, revenir. Assez haut pour se voir à la première personne.
+		local x = t / Combat.DureeCoup
+		local arme = centre + avant * 4 + Vector3.new(0, 5.2, 0)
+		local touche = centre + avant * 7.8 + Vector3.new(0, 1.4, 0)
+		resultat[i] = {
+			Cible = arme:Lerp(touche, doux((x - 0.25) / 0.2)),
+			Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((x - 0.6) / 0.4),
+		}
+		if x >= 1 then
+			v.Gestes[i] = nil
 		end
 	end
+	tendre(v, absentes, dt, resultat)
 	-- Garde : les deux pattes de devant se lèvent et se croisent devant la tête.
 	v.Garde = math.clamp(v.Garde + (if v.Modele:GetAttribute("Bloque") then dt else -dt) / 0.14, 0, 1)
 	if v.Garde > 0 then
@@ -366,7 +425,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		local avant = Combat.direction(lacet, 0)
 		local droite = Vector3.new(-avant.Z, 0, avant.X)
 		for _, i in v.BrasGarde do
-			if not absentes[i] and not v.Gestes[i] then
+			if not absentes[i] and not v.Gestes[i] and i ~= v.BrasTendu then
 				-- Chaque pince passe du côté opposé : les pattes se croisent.
 				local cote = if (v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i))):Dot(droite) > 0 then -1 else 1
 				local place = centre + avant * 5.4 + droite * cote * 0.7 + Vector3.new(0, 4.4, 0)
@@ -376,16 +435,16 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	else
 		table.clear(v.BrasGarde)
 	end
-	-- Notre patte est tenue : elle se tend vers l'attaquant et tremble.
+	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
-	if saisie then
-		local par = visuels[saisie.Par]
-		if par and par.Dernier and v.Dernier then
-			local pied = v.Dernier.Pattes[saisie.Patte].Pince.Position
-			local vers = par.Dernier.Pattes[saisie.Bras].Pince.Position - pied
-			local tremble = Vector3.new(math.sin(maintenant * 47), math.sin(maintenant * 61), math.sin(maintenant * 53)) * 0.18
-			resultat[saisie.Patte] = { Cible = pied + vers * 0.25 + tremble, Part = 0.7 }
-		end
+	local par = if saisie then visuels[saisie.Par] else nil
+	if saisie and par and par.Dernier and par.BrasTendu then
+		local pince: CFrame = par.Dernier.Pattes[par.BrasTendu].Pince
+		resultat[saisie.Patte] = {
+			Cible = pince * Vector3.new(0, -0.8, 0) - HAUT * 0.35,
+			Part = doux((maintenant - saisie.Debut - 0.1) / 0.12),
+			Bascule = 0.2,
+		}
 	end
 	return resultat
 end
@@ -416,32 +475,26 @@ end
 
 function AnimationController.coup(modele: Model, bras: number?, lacet: number)
 	local v = visuels[modele]
-	if v and bras and not (v.Gestes[bras] and v.Gestes[bras].Genre ~= "Coup") then
-		v.Gestes[bras] = { Genre = "Coup", Debut = os.clock(), Lacet = lacet, Cible = nil, Patte = nil }
+	if v and bras and bras ~= v.BrasTendu then
+		v.Gestes[bras] = { Debut = os.clock(), Lacet = lacet }
 		v.Frappe = 0.7
 		v.CoteFrappe = v.Racine.CFrame:VectorToObjectSpace(Combat.direction(lacet, 0))
 	end
 end
 
-function AnimationController.saisir(modele: Model, bras: number?, cible: Model, patte: number)
+function AnimationController.saisir(modele: Model, cible: Model, patte: number)
 	local v, autre = visuels[modele], visuels[cible]
-	if v and autre and bras then
-		local vers = autre.Racine.Position - v.Racine.Position
-		v.Gestes[bras] =
-			{ Genre = "Prise", Debut = os.clock(), Lacet = math.atan2(-vers.X, -vers.Z), Cible = cible, Patte = patte }
-		autre.Saisie = { Par = modele, Bras = bras, Patte = patte }
+	if v and autre then
+		v.Prise = { Cible = cible, Patte = patte, Debut = os.clock() }
+		autre.Saisie = { Par = modele, Patte = patte, Debut = os.clock() }
 	end
 end
 
 -- Fin de la prise. Laisse le temps à l'état des pattes d'arriver avant d'oublier qui tenait quoi.
 function AnimationController.relacher(modele: Model, cible: Model, reussi: boolean)
 	local v, autre = visuels[modele], visuels[cible]
-	if v and not reussi then
-		for i, g in v.Gestes do
-			if g.Genre == "Prise" then
-				v.Gestes[i] = nil
-			end
-		end
+	if v then
+		v.Prise = nil
 	end
 	if autre then
 		local saisie = autre.Saisie
@@ -507,11 +560,15 @@ local function afficher(dt: number)
 		for _, piece in v.Pieces do
 			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]
 			table.insert(parts, piece.Part)
+			if piece.Machoire and piece.Patte == v.BrasTendu then
+				local m = v.Marche.robot
+				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, v.Ouverture)
+			end
 			table.insert(places, repere * piece.Place)
 		end
 		local tenue = v.Tenue
 		if tenue then
-			if os.clock() > tenue.Fin or etat.Absentes[tenue.Bras] then
+			if not veutTendre(v) or etat.Absentes[tenue.Bras] then
 				lacher(v)
 			else
 				for _, piece in tenue.Pieces do

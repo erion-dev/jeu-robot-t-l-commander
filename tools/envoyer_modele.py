@@ -3,6 +3,7 @@ src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de
 
   python3 tools/envoyer_modele.py Arachnide              (forme et textures)
   python3 tools/envoyer_modele.py Arachnide --textures   (textures seules)
+  python3 tools/envoyer_modele.py Arachnide --forme      (forme seule : dépliage inchangé)
   python3 tools/envoyer_modele.py --sons                 (sons de assets/sons)
 
 Les textures assets/textures/<Nom>_<Jeu>_<Genre>.png donnent assets/Surfaces.model.json
@@ -92,7 +93,8 @@ def main():
     if "--sons" in sys.argv:
         return sons()
     nom = sys.argv[1]
-    textures(nom)
+    if "--forme" not in sys.argv:
+        textures(nom)
     if "--textures" in sys.argv:
         return
     assets = os.path.join(ROOT, "src", "shared", "Assets.luau")

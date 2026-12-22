@@ -28,11 +28,14 @@ local Combat = {
 	Poussee = 13, -- studs par seconde
 	Lourd = 1.8,
 	SerieMax = 1.6, -- secondes entre deux coups d'une même série
-	-- Arracher : la pince saisit une patte, tire, puis l'arrache si la cible ne s'est pas dégagée.
-	PorteeArracher = 15,
-	PorteeRompue = 20,
-	DureePrise = 0.7,
-	RechargeArracher = 4,
+	-- Arracher : tant qu'on appuie, la pince reste tendue et ouverte. Elle se referme sur une patte
+	-- qu'elle touche, tire, puis l'arrache si la cible ne s'est pas dégagée et si on n'a pas lâché.
+	PinceMin = 2.5, -- la pince attrape entre ces deux distances devant le robot...
+	PinceMax = 8,
+	RayonPince = 3, -- ...et jusqu'à cet écart de côté
+	PorteeRompue = 18,
+	DureePrise = 1.1,
+	RechargeArracher = 2.5,
 	EquilibreArracher = 15, -- effort demandé à celui qui arrache
 	Retour = 5, -- secondes avant de réapparaître
 	Protection = 3,
@@ -91,6 +94,13 @@ function Combat.bras(pieds: { Vector3 }, absentes: { boolean }, lacet: number, a
 		end
 	end
 	return if alterne and second and p2 > 0.3 then second else premier
+end
+
+-- Distance entre un point et la pince tendue vers `lacet`, vue de dessus.
+function Combat.ecartPince(moi: Vector3, lacet: number, point: Vector3): number
+	local d = Combat.direction(lacet, 0)
+	local vers = Vector3.new(point.X - moi.X, 0, point.Z - moi.Z)
+	return (vers - d * math.clamp(vers:Dot(d), Combat.PinceMin, Combat.PinceMax)).Magnitude
 end
 
 -- Partie visée par les pinces selon le regard (radians, vers le haut) et la distance de l'adversaire.

@@ -4,6 +4,7 @@
 -- tient plus debout et rampe ; sans aucune patte, il ne bouge plus. Calcul pur, testé hors de Roblox.
 
 local Arachnide = require(script.Parent.Arachnide)
+local Combat = require(script.Parent.Combat)
 
 export type Etat = {
 	Absentes: { boolean },
@@ -69,6 +70,18 @@ function Equilibre.plusProche(racine: CFrame, absentes: { boolean }, point: Vect
 		end
 	end
 	return choix, place
+end
+
+-- Patte que touche la pince tendue de `moi` vers `lacet`, et son écart ; nil : aucune assez près.
+function Equilibre.saisissable(racine: CFrame, absentes: { boolean }, moi: Vector3, lacet: number): (number?, number)
+	local choix: number?, record = nil, Combat.RayonPince
+	for i, p in pieds do
+		local e = if absentes[i] then math.huge else Combat.ecartPince(moi, lacet, racine * p)
+		if e < record then
+			choix, record = i, e
+		end
+	end
+	return choix, record
 end
 
 -- `pattes` : texte de Combat.texte (nil : robot intact).
