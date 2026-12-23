@@ -94,4 +94,4 @@ c.Ambiance = {
 	Eclat = 0.35,
 	Son = "FondArene",
 }
-return c
+return Plan.agrandir(c, 2)

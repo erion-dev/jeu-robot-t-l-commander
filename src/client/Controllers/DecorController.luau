@@ -32,7 +32,7 @@ local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
 
-type Anime = { Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Centre: CFrame, Rayon: number }
+type Anime = { Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Centre: CFrame, Rayon: number }
 type Panneau = { Carte: string, Texte: TextLabel }
 type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number }
 type Prete = {
@@ -242,7 +242,7 @@ local function flotter(c: Plan.Carte, dossier: Folder)
 	p.Transparency = 1
 	local e = Instance.new("ParticleEmitter")
 	e.Texture = `rbxassetid://{Assets.Effets.Halo}`
-	e.Rate = (if braises then 16 else 14) * (if LEGER then 0.5 else 1)
+	e.Rate = (if braises then 34 else 28) * (if LEGER then 0.5 else 1)
 	e.Lifetime = if braises then NumberRange.new(4, 7) else NumberRange.new(7, 11)
 	e.Speed = if braises then NumberRange.new(2.5, 5) else NumberRange.new(0.2, 0.7)
 	e.SpreadAngle = if braises then Vector2.new(18, 18) else Vector2.new(180, 180)
@@ -366,6 +366,27 @@ local function ouvrir(porte: Plan.Porte, centre: Vector3, prete: Prete)
 	table.insert(prete.Panneaux, { Carte = but.Nom, Texte = compte })
 end
 
+-- L'enseigne du garage, au fond, et sa plaque au sol : on marche dessus pour l'ouvrir (GarageController).
+local function garage(g: { Cadre: CFrame, Zone: CFrame }, centre: Vector3, prete: Prete)
+	local cadre = g.Cadre + centre
+	local panneau = forme(Vector3.new(20, 4.6, 0.6), cadre * CFrame.new(0, 21, 15.2), NOIR, Enum.Material.Metal, prete.Dossier)
+	panneau.Name = "Enseigne"
+	local plaque = forme(Vector3.new(10, 0.05, 5.6), g.Zone + centre + Vector3.new(0, 0.19, 0), NOIR, Enum.Material.Metal, prete.Dossier)
+	plaque.Name = "Plaque"
+	for i, support in { panneau, plaque } do
+		local ecran = Instance.new("SurfaceGui")
+		ecran.Face = if i == 1 then Enum.NormalId.Front else Enum.NormalId.Top
+		ecran.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		ecran.PixelsPerStud = 30
+		ecran.LightInfluence = 0
+		ecran.Brightness = 1.4
+		ecran.Parent = support
+		Habillage.danger(ecran, UDim2.new(), UDim2.new(1, 0, 0, 12), Accent, 24)
+		Habillage.icone(ecran, "Garage", UDim2.fromScale(0.17, 0.54), 92, Accent)
+		ecrire(ecran, "GARAGE", UDim2.fromScale(0.3, 0.2), UDim2.fromScale(0.64, 0.66), Accent)
+	end
+end
+
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
@@ -397,6 +418,7 @@ local function construire(c: Plan.Carte): Prete
 		for i, p in c.Pieces do
 			local cadre = p.Cadre + c.Centre
 			local anime: Anime? = if p.Anime then {
+				Haut = p.Taille.Y / 1.1, -- course du marteau-pilon
 				Parts = {},
 				Cadre = cadre,
 				Genre = p.Anime,
@@ -455,6 +477,9 @@ local function construire(c: Plan.Carte): Prete
 	fondre(c, prete)
 	for _, porte in c.Portes do
 		ouvrir(porte, c.Centre, prete)
+	end
+	if c.Garage then
+		garage(c.Garage, c.Centre, prete)
 	end
 	return prete
 end
@@ -619,7 +644,7 @@ local function animer()
 		local tour
 		if a.Genre == "Ronde" or a.Genre == "Queue" then
 			-- Il nage en rond autour du centre de la carte, le nez en avant. La queue de la baleine bat à sa suite.
-			local grand = a.Rayon > 80
+			local grand = a.Rayon > 160
 			local angle = CFrame.Angles(0, t * (if grand then 9 else 7) / a.Rayon, 0)
 			local nage = if a.Genre == "Queue" then CFrame.Angles(math.sin(t * 1.15) * 0.3, 0, 0) else CFrame.new(0, math.sin(t * 0.8 + a.Phase) * 0.6, 0) * CFrame.Angles(0, math.sin(t * 5 + a.Phase) * (if grand and #a.Parts > 0 and a.Parts[1].Part.Size.Magnitude > 20 then 0 else 0.14), 0)
 			local cadre = a.Centre * angle * a.Centre:ToObjectSpace(a.Cadre) * nage
@@ -636,7 +661,7 @@ local function animer()
 			-- Il monte lentement, attend, et tombe d'un coup.
 			local u = (t + a.Phase * 1.9) % PILON
 			local haut = if u < 0.5 then 0 elseif u < 3.6 then ((u - 0.5) / 3.1) ^ 1.3 elseif u < PILON - 0.24 then 1 else 1 - ((u - PILON + 0.24) / 0.24) ^ 2
-			tour = CFrame.new(0, haut * 10, 0)
+			tour = CFrame.new(0, haut * 10 * a.Haut, 0)
 			if u < 0.5 and not a.Pose then
 				frapper(prete, a.Cadre.Position)
 			end

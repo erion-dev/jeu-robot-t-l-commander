@@ -596,6 +596,12 @@ local function arbitrer(joueur: Player): RobotService.Ordre?
 	return { Equipe = x.Camp, Depart = depart }
 end
 
+-- Dans la partie en cours, un robot détruit en retrouve-t-il un autre ?
+local function revient(joueur: Player): boolean
+	local p = parties[CarteService.carteDe(joueur).Nom]
+	return not p or p.Etat == "Attente" or (p.Mode.Retour and p.Etat ~= "Fin")
+end
+
 local function detruit(modele: Model, auteur: Model?)
 	local p = parties[(modele:GetAttribute("Carte") or "") :: string]
 	if not p or (p.Etat ~= "Jeu" and p.Etat ~= "Pause") then
@@ -702,7 +708,7 @@ function PartieService.demarrer()
 	end
 	dossier.Parent = ReplicatedStorage
 
-	RobotService.arbitrer(arbitrer)
+	RobotService.arbitrer(arbitrer, revient)
 	CombatService.surDestruction(detruit)
 	IAService.guider(guider, function(nom)
 		return parties[nom] ~= nil

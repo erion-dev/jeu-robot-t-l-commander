@@ -241,7 +241,7 @@ for _, nom in Liste.Ordre do
 			local p = r.Position - c.Centre
 			hautMax = math.max(hautMax, p.Y)
 			assert(Plan.dedans(c, p, Murs.Robot.Bord - 0.1), `{nom} : robot dehors, en {p}`)
-			assert(p.Y > 2 and p.Y < 48, `{nom} : robot à la hauteur {p.Y}, en {p}`)
+			assert(p.Y > 2 and p.Y < 88, `{nom} : robot à la hauteur {p.Y}, en {p}`)
 			assert(murs:libre(p - Vector3.new(0, 4.2, 0), { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 }), `{nom} : robot dans un mur en {p}`)
 			-- Physique : le moteur accélère de 700 studs/s² au plus.
 			local v = r.AssemblyLinearVelocity

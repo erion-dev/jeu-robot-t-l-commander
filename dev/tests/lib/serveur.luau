@@ -9,6 +9,7 @@
 	  serveur.avancer(5)                            cinq secondes passent ; `serveur.image` est appelé à chaque pas
 	  serveur.repond = false                        les joueurs regardent la scène d'entrée de leur robot (sinon, ils la refusent)
 	  serveur.erreurs                               tout ce qui a mal tourné
+	  serveur.annonce = function(evenement, ...)    ce que le serveur dit à tous les écrans
 ]]
 
 local fs = require("@lune/fs")
@@ -16,7 +17,7 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local Vector3, CFrame = roblox.Vector3, roblox.CFrame
 
-local serveur = { erreurs = {} :: { string }, temps = 1000, image = nil :: ((number) -> ())?, PAS = 1 / 20, repond = true }
+local serveur = { erreurs = {} :: { string }, temps = 1000, image = nil :: ((number) -> ())?, annonce = nil :: any, PAS = 1 / 20, repond = true }
 
 -- ---- Le temps
 
@@ -152,7 +153,14 @@ function methodes.GetNetworkPing()
 	return 0.05
 end
 function methodes.SetNetworkOwner() end
-function methodes.FireAllClients() end
+function methodes.FireAllClients(o, ...)
+	if serveur.annonce then
+		serveur.annonce(o.Name, ...)
+	end
+end
+function methodes.PivotTo(o, place)
+	o.PrimaryPart.CFrame = place
+end
 function methodes.FireClient() end
 
 local DEFAUTS = { AssemblyLinearVelocity = Vector3.zero, AssemblyAngularVelocity = Vector3.zero, CFrame = CFrame.identity, CanQuery = true, Anchored = false, Value = 0 }
@@ -279,6 +287,7 @@ serveur.commun = commun
 local services = {
 	Players = joueurs, RunService = horloge, ReplicatedStorage = commun,
 	PhysicsService = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = function() end },
+	DataStoreService = {},
 }
 
 local function noeud(chemin: string): any
@@ -347,7 +356,9 @@ function serveur.lancer()
 	end
 	local S = "src/server/Services/"
 	serveur.charger(S .. "CombatService.luau").demarrer()
+	serveur.charger(S .. "PiloteService.luau").demarrer()
 	serveur.charger(S .. "RobotService.luau").demarrer()
+	serveur.charger(S .. "EmoteService.luau").demarrer(serveur.charger(S .. "RobotService.luau").robotDe)
 	serveur.charger(S .. "IAService.luau").demarrer()
 	serveur.charger(S .. "PartieService.luau").demarrer()
 	serveur.charger(S .. "CarteService.luau").demarrer()
@@ -360,10 +371,26 @@ function serveur.entrer(nom: string): any
 	j.Name, j.DisplayName, j.UserId = nom, nom, ids
 	j.Parent = joueurs
 	joueurs.PlayerAdded:Tirer(j)
+	serveur.habiller(j)
 	return j
+end
+-- Un personnage neuf pour ce joueur, dans le hangar.
+function serveur.habiller(j: any)
+	if j.Character then
+		j.Character:Destroy()
+	end
+	local personnage, racine, h = serveur.creer("Model"), serveur.creer("Part"), serveur.creer("Humanoid")
+	racine.Name, racine.Size, racine.Parent = "HumanoidRootPart", Vector3.new(2, 2, 1), personnage
+	h.HipHeight, h.Health, h.RigType, h.Parent = 2, 100, roblox.Enum.HumanoidRigType.R15, personnage
+	local hangar = Liste.Cartes[Liste.Accueil]
+	racine.CFrame = hangar.Pilotes[1] + hangar.Centre + Vector3.new(0, 3, 0)
+	personnage.PrimaryPart, personnage.Parent = racine, monde
+	j.Character = personnage
+	j.CharacterAdded:Tirer(personnage)
 end
 function serveur.sortir(j: any)
 	joueurs.PlayerRemoving:Tirer(j)
+	j.Character:Destroy()
 	j.Parent = nil
 end
 function serveur.envoyer(j: any, evenement: string, ...: any)
@@ -380,6 +407,27 @@ local function bouger(dt: number)
 		if r and not r.Anchored then
 			local v = methodes.FindFirstChild(r, "Moteur").VectorVelocity
 			r.CFrame = methodes.FindFirstChild(r, "Cap").CFrame.Rotation + r.Position + v * dt
+			r.AssemblyLinearVelocity = v
+		end
+	end
+end
+
+-- Ceux qui sont à pied volent, puis s'arrêtent au sol ou devant un mur.
+local DEBOUT = { Rayon = 0.7, Bas = 2.4, Haut = 4.6, Bord = 0.9 }
+local function tomber(dt: number)
+	for _, j in methodes.GetPlayers() do
+		local r = if j.Character then j.Character.PrimaryPart else nil
+		if r and not r.Anchored then
+			local carte = Liste.ici(r.Position)
+			local m = murs[carte.Nom]
+			local v = r.AssemblyLinearVelocity - Vector3.new(0, 196 * dt, 0)
+			local pieds = r.Position - carte.Centre - Vector3.new(0, 3, 0)
+			local apres = m:aller(pieds, pieds + v * dt, DEBOUT)
+			local sol = m:sol(apres.X, apres.Z, math.max(pieds.Y, apres.Y) + 1) or 0
+			if apres.Y <= sol then
+				apres, v = Vector3.new(apres.X, sol, apres.Z), Vector3.zero
+			end
+			r.CFrame = r.CFrame.Rotation + apres + carte.Centre + Vector3.new(0, 3, 0)
 			r.AssemblyLinearVelocity = v
 		end
 	end
@@ -411,6 +459,7 @@ function serveur.avancer(duree: number)
 			serveur.image(dt)
 		end
 		bouger(dt)
+		tomber(dt)
 		horloge.Heartbeat:Tirer(dt)
 	end
 end

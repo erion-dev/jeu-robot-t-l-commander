@@ -200,4 +200,4 @@ c.Ambiance = {
 	Poussiere = "Braises",
 	Son = "FondFonderie",
 }
-return c
+return Plan.agrandir(c, 2, 2, 4.8) -- les terrasses gardent leurs marches

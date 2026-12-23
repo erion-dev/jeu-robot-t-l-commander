@@ -1,7 +1,7 @@
 --!strict
 -- Dans le hangar, on marche avec son personnage. Dans une arène, télécommande : les commandes habituelles de Roblox
--- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra ; le personnage reste dans le public et on ne lâche
--- jamais la télécommande : pour partir, retour au hangar. Les autres touches sont celles des paramètres : retour au hangar, sauter
+-- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra ; le personnage est assis dedans (PosteController).
+-- Robot détruit, on marche dans l'arène jusqu'au suivant (SortieController). Pour partir, retour au hangar. Les autres touches sont celles des paramètres : retour au hangar, sauter
 -- (encore en l'air : double saut ; maintenir : voler), élan et course (à pied aussi).
 
 local Players = game:GetService("Players")
@@ -21,6 +21,7 @@ local MenuController = require(script.Parent.MenuController)
 local PartieController = require(script.Parent.PartieController)
 local PreferencesController = require(script.Parent.PreferencesController)
 local SonController = require(script.Parent.SonController)
+local SortieController = require(script.Parent.SortieController)
 local ViseeController = require(script.Parent.ViseeController)
 local VisionController = require(script.Parent.VisionController)
 
@@ -29,7 +30,7 @@ local PilotageController = {}
 local joueur = Players.LocalPlayer
 local commandes: any
 local racine: BasePart?
-local pilote = false -- dans une arène ; dans le hangar, on marche
+local pilote = false -- dans une arène, aux commandes ou dans le public ; sinon on marche
 local conduite: Conduite.Conduite?
 local boutonHangar: Habillage.Bouton
 local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
@@ -50,7 +51,7 @@ end
 local function appliquer()
 	local camera = workspace.CurrentCamera
 	local h = humanoide()
-	pilote = DecorController.arene()
+	pilote = DecorController.arene() and not SortieController.aPied()
 	local enPilotage = pilote and racine ~= nil
 	MarcheController.marcher(not pilote) -- d'abord : il rend sa vitesse normale à celui qui courait
 	if h then
@@ -79,7 +80,7 @@ local function appliquer()
 		joueur.CameraMaxZoomDistance = 30
 	end
 	boutonHangar.Texte.Text = "Hangar" .. PreferencesController.indice("Hangar")
-	boutonHangar.Objet.Visible = pilote
+	boutonHangar.Objet.Visible = DecorController.arene()
 end
 
 -- Coup reçu par notre robot. `haut` : rebond, après avoir écrasé quelqu'un.
@@ -160,7 +161,7 @@ function PilotageController.turbo(): (number, number)
 	if not conduite then
 		return 1, 1
 	end
-	return conduite.Turbo.Carburant, 1 - conduite.Turbo.Repos / Turbo.ReposDash
+	return conduite.Turbo.Carburant, 1 - conduite.Turbo.Repos / conduite.Turbo.Reglage.Repos
 end
 
 local function conduire(dt: number)
@@ -211,6 +212,7 @@ function PilotageController.demarrer()
 		doigt = false
 		appliquer()
 	end)
+	joueur:GetAttributeChangedSignal("APied"):Connect(appliquer)
 	PreferencesController.surChangement(appliquer)
 	PartieController.surVu(appliquer)
 	-- Avant les commandes de Roblox, qui gardent le bouton A pour elles.
@@ -219,7 +221,7 @@ function PilotageController.demarrer()
 		PilotageController.sauter("touche", etat == Enum.UserInputState.Begin)
 		-- À pied aussi, même si le joueur a choisi une autre touche que celle de Roblox.
 		local h = humanoide()
-		if etat == Enum.UserInputState.Begin and h and not pilote then
+		if etat == Enum.UserInputState.Begin and h and not pilote and not SortieController.debattre() then
 			h.Jump = true
 		end
 		return Enum.ContextActionResult.Pass

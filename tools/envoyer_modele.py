@@ -4,6 +4,7 @@ src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de
   python3 tools/envoyer_modele.py Arachnide              (forme et textures)
   python3 tools/envoyer_modele.py Arachnide --textures   (textures seules)
   python3 tools/envoyer_modele.py Arachnide --forme      (forme seule : dépliage inchangé)
+  python3 tools/envoyer_modele.py --nues                 (peintures claires de tools/modeles/peintures.py ; le reste vient du jeu d'origine)
   python3 tools/envoyer_modele.py --effets               (textures de assets/effets, pareil)
   python3 tools/envoyer_modele.py --interface            (images de assets/interface, pareil)
   python3 tools/envoyer_modele.py --matieres             (matières de assets/matieres, pareil ; donne assets/variantes)
@@ -83,12 +84,15 @@ def matieres(choisies):
             json.dump({"ClassName": "MaterialVariant", "Properties": {"BaseMaterial": base, "StudsPerTile": studs, **cartes}}, f, indent=2)
 
 
-def textures(nom):
+def textures(motif):
     dossier = os.path.join(ROOT, "assets", "textures")
-    jeux = images(dossier, rf"{nom}_\w+")
+    jeux = images(dossier, motif)
     surfaces = os.path.join(ROOT, "assets", "Surfaces.model.json")
     with open(surfaces, encoding="utf-8") as f:
         arbre = json.load(f)
+    connus = {c["Name"]: c["Properties"] for c in arbre["Children"]} | jeux
+    for k in jeux:
+        jeux[k] = {**connus.get(k.removesuffix("_Nue"), {}), **jeux[k]}
     autres = [c for c in arbre["Children"] if c["Name"] not in jeux]
     arbre["Children"] = autres + [{"Name": k, "ClassName": "SurfaceAppearance", "Properties": v} for k, v in jeux.items()]
     with open(surfaces, "w", encoding="utf-8") as f:
@@ -122,9 +126,11 @@ def main():
         return lot("--interface", "interface", "Image", "image/png")
     if "--matieres" in sys.argv:
         return matieres(sys.argv[sys.argv.index("--matieres") + 1:])
+    if "--nues" in sys.argv:
+        return textures(r"\w+_Nue")
     nom = sys.argv[1]
     if "--forme" not in sys.argv:
-        textures(nom)
+        textures(rf"{nom}_\w+(?<!_Nue)")
     if "--textures" in sys.argv:
         return
     assets = os.path.join(ROOT, "src", "shared", "Assets.luau")

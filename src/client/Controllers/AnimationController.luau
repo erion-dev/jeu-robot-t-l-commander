@@ -15,6 +15,8 @@ local Combat = require(Robots.Combat)
 local Cinematique = require(Robots.Cinematique)
 local Gestes = require(Robots.Gestes)
 local Membre = require(Robots.Membre)
+local Modifs = require(Robots.Modifs)
+local Pilote = require(Robots.Pilote)
 local Turbo = require(Robots.Turbo)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
@@ -22,22 +24,26 @@ local PartieController = require(script.Parent.PartieController)
 local MembreController = require(script.Parent.MembreController)
 local OmbreController = require(script.Parent.OmbreController)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Emotes = require(ReplicatedStorage.Shared.Robots.Emotes)
 local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
 local ViseeController = require(script.Parent.ViseeController)
 local VisionController = require(script.Parent.VisionController)
 
 local DISTANCE_POUSSIERE = 140
+local SERRE_CORPS = 0.5 -- ouverture des mâchoires autour d'un pilote
 
 type Piece = RobotPieces.Piece
 -- Coup de pince ; `Lacet` dans le monde.
-type Geste = { Debut: number, Lacet: number, Place: Vector3?, Part: number? }
+type Geste = { Debut: number, Lacet: number, Place: Vector3?, Part: number?, Outil: string? }
 type Visuel = {
 	Modele: Model,
 	Racine: BasePart,
 	Marche: any,
 	Visee: any,
 	Pieces: { Piece },
+	Habit: RobotPieces.Habit, -- modifications et couleurs
+	Couleurs: { Accent: Color3, Noyau: Color3 },
 	Dossier: Folder,
 	Ombres: OmbreController.Ombres,
 	Poussiere: { ParticleEmitter },
@@ -75,11 +81,23 @@ type Visuel = {
 	Duo: { number },
 	Epave: CFrame?, -- et sa place voulue
 	Porte: number, -- 0 bras au sol, 1 bras levé
+	BrasCaptif: number?, -- pince qui tient un pilote à pied
+	PartCaptif: number, -- 0 bras au sol, 1 bras qui le tient
+	MainCaptif: Vector3?, -- place de cette pince, vue du centre du robot
+	MancheG: Vector2, -- les manches du poste, de -1 à 1
+	MancheD: Vector2,
 	Tenue: Gestes.Pose?, -- posture de l'arme, vue du robot
 	Assaut: { Coup: Gestes.Coup, Debut: number, Lacet: number, Cote: number }?, -- coup en cours avec ce qu'il porte
 	Bond: number, -- hauteur sautée pour ce coup
 	Pivote: number, -- angle dont le corps a tourné sur lui-même
 	Appui: number,
+	EmoteVu: string?, -- la dernière demandée (attribut du robot)
+	Emote: string?, -- celle qu'il joue
+	EmoteDebut: number,
+	EmotePart: number, -- 1 ; baisse dès qu'il fait autre chose
+	EmoteStop: boolean,
+	EmoteChocs: number,
+	Salut: number, -- 1 : son pilote fait signe
 	Fend: boolean, -- l'arme laisse sa traînée
 	DirVue: Vector3?, -- vers où pointe l'arme, et où regarde son tranchant
 	FilVue: Vector3?,
@@ -183,6 +201,7 @@ end
 local CYAN = Color3.fromRGB(40, 190, 255)
 local BLANC = Color3.fromRGB(225, 250, 255)
 local CLAIR = Color3.fromRGB(255, 205, 150)
+local GIVRE = Color3.fromRGB(150, 236, 255)
 local AMBRE = Color3.fromRGB(255, 140, 30)
 local ORANGE_VIF = Color3.fromRGB(255, 120, 40)
 local BRAISE = Color3.fromRGB(150, 52, 8)
@@ -214,11 +233,13 @@ local function monter(modele: Model)
 	local coque = Instance.new("Model") -- un Highlight entoure un Model, pas un Folder
 	coque.Name = "Coque"
 	coque.Parent = dossier
-	local assemblage = RobotPieces.assembler(coque, source, nom)
+	local habit = RobotPieces.habit(modele)
+	local assemblage = RobotPieces.assembler(coque, source, nom, habit)
 	local pieces = assemblage.Pieces
 	-- Une patte est remise : elle glisse de la pince (ou du sol) jusqu'à sa hanche.
 	local function remettre(v: Visuel, i: number)
-		RobotPieces.patte(coque, source, nom, i, v.Pieces)
+		v.Habit = RobotPieces.habit(modele) -- cette patte vient avec son outil
+		RobotPieces.patte(coque, source, nom, i, v.Habit, v.Pieces)
 		local marche: any = v.Marche
 		local place = marche:place(i, marche.position, marche.lacet)
 		marche.pieds[i] = { Position = place, Depart = place, Arrivee = place, Avance = nil }
@@ -236,7 +257,7 @@ local function monter(modele: Model)
 	local function bouche(taille: number, matiere: Enum.Material): BasePart
 		local part = RobotPieces.forme(dossier, Enum.PartType.Ball, Vector3.one * taille, BLANC, matiere)
 		part.Transparency = 1
-		table.insert(pieces, { Part = part, Place = CFrame.new(0, 0, -genre.Reglages.LongueurCanon - 0.1), Segment = "Canon" })
+		table.insert(pieces, { Part = part, Place = CFrame.new(0, 0, -genre.Reglages.LongueurCanon - 0.1), Segment = "Canon", Patte = nil, Machoire = nil, Rotor = nil })
 		return part
 	end
 	local contour = Instance.new("Highlight")
@@ -277,6 +298,8 @@ local function monter(modele: Model)
 		GardeHaute = 0,
 		BrasGarde = {},
 		Pieces = pieces,
+		Habit = habit,
+		Couleurs = { Accent = Modifs.couleur(habit.Equipement, "Lumiere"), Noyau = Modifs.couleur(habit.Equipement, "Noyau") },
 		Dossier = dossier,
 		Ombres = OmbreController.creer(dossier, #genre.Reglages.Pattes),
 		Poussiere = poussiere,
@@ -309,11 +332,23 @@ local function monter(modele: Model)
 		Duo = {},
 		Epave = nil,
 		Porte = 0,
+		BrasCaptif = nil,
+		PartCaptif = 0,
+		MainCaptif = nil,
+		MancheG = Vector2.zero,
+		MancheD = Vector2.zero,
 		Tenue = nil,
 		Assaut = nil,
 		Bond = 0,
 		Pivote = 0,
 		Appui = 0,
+		EmoteVu = nil,
+		Emote = nil,
+		EmoteDebut = 0,
+		EmotePart = 0,
+		EmoteStop = false,
+		EmoteChocs = 0,
+		Salut = 0,
 		Fend = false,
 		DirVue = nil,
 		FilVue = nil,
@@ -422,7 +457,7 @@ end
 
 -- Le robot de la cinématique s'allume peu à peu.
 local function allumer(v: Visuel, film: Film)
-	local couleurs = v.Marche.robot.Couleurs
+	local couleurs = v.Couleurs
 	local neons = v.Neons
 	if not neons then
 		local liste: { [BasePart]: Color3 } = {}
@@ -477,15 +512,15 @@ local function eclairer(v: Visuel)
 	end
 	local t = maintenant - v.CanonQuand
 	local chauffe = if etat == "Chauffe" then math.clamp(t / Combat.Chauffe, 0, 1) elseif etat == "Tir" then 1 else 0
-	local part = if etat == "Vide" then t / Combat.Recharge elseif etat == "Chauffe" then chauffe else 1
+	local part = if etat == "Vide" then t / Modifs.canon(v.Habit.Equipement).Recharge elseif etat == "Chauffe" then chauffe else 1
 	local allumes = math.clamp(math.floor(part * VOYANTS + 0.01), 0, VOYANTS)
 	local vu = etat .. allumes
 	if vu ~= v.CanonVu then
 		v.CanonVu = vu
-		local couleur = if etat == "Vide" then BRAISE elseif etat == "Pret" then v.Marche.robot.Couleurs.Accent else BLANC
+		local couleur = if etat == "Vide" then BRAISE elseif etat == "Pret" then v.Couleurs.Accent else BLANC
 		for n, voyant in v.Voyants do
 			local allume = n <= allumes
-			voyant.Color = if allume then couleur else v.Marche.robot.Couleurs.Noyau
+			voyant.Color = if allume then couleur else v.Couleurs.Noyau
 			voyant.Material = if allume then Enum.Material.Neon else Enum.Material.Metal
 		end
 		v.Lampe.Color = if chauffe > 0 then CYAN else AMBRE
@@ -623,10 +658,15 @@ local function veutTendre(v: Visuel): boolean
 	return v.Modele:GetAttribute("Tend") == true
 end
 
+-- Pince la mieux placée pour saisir ou tenir. Les outils ne saisissent rien ; s'il ne reste qu'eux, ils portent quand même.
+local function pinceVers(v: Visuel, absentes: { boolean }, lacet: number, alterne: boolean): number?
+	return Combat.bras(Equilibre.Pieds, absentes, lacet, alterne, v.Habit.Outils, true) or Combat.bras(Equilibre.Pieds, absentes, lacet, alterne)
+end
+
 -- Pince tendue devant, ouverte, puis refermée sur la patte ennemie qu'elle tire.
 local HAUT = Vector3.new(0, 1, 0)
 local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { [number]: any })
-	if v.Membre then
+	if v.Membre or v.Modele:GetAttribute("Captif") then
 		v.Tendu, v.BrasTendu, v.Ouverture, v.Relais = 0, nil, 0, nil -- cette pince est prise
 		return
 	end
@@ -655,7 +695,7 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 		v.LacetTendu = lacet :: number
 		-- La patte qui vient de frapper reste devant et s'ouvre, sans revenir au sol.
 		for i, g in v.Gestes do
-			if g.Place and not absentes[i] then
+			if g.Place and not absentes[i] and not g.Outil then
 				bras, v.BrasTendu = i, i
 				v.Relais = { Place = g.Place, Debut = os.clock() }
 				v.Tendu = math.max(v.Tendu, g.Part or 0)
@@ -670,7 +710,7 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	-- Autre patte si celle-ci manque ou se retrouve dans le dos.
 	local libre = not prise
 	if bras == nil or absentes[bras] or (libre and versDehors(v, bras):Dot(avant) < 0.2) then
-		bras = Combat.bras(Equilibre.Pieds, absentes, v.LacetTendu - cap, false)
+		bras = Combat.bras(Equilibre.Pieds, absentes, v.LacetTendu - cap, false, v.Habit.Outils, true)
 		v.BrasTendu = bras
 		if bras then
 			SonController.jouer("Geste", v.Boule, 1.1)
@@ -748,7 +788,7 @@ local function porter(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	-- La pince se retrouve dans le dos : une autre prend le relais.
 	if membre and not epave and (bras == nil or absentes[bras] or (not v.Assaut and versDehors(v, bras):Dot(avant) < -0.1)) then
 		local _, cap = v.Racine.CFrame:ToOrientation()
-		bras = Combat.bras(Equilibre.Pieds, absentes, lacet - cap, false)
+		bras = pinceVers(v, absentes, lacet - cap, false)
 		v.BrasPorte = bras
 	end
 	if not epave and (not bras or absentes[bras]) then
@@ -800,6 +840,38 @@ local function porter(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	resultat[bras] = { Cible = centre + main, Part = doux(v.Porte), Bascule = 1.8, Roule = true }
 end
 
+-- Un pilote à pied dans la pince : elle le promène partout où le robot regarde.
+local function captiver(v: Visuel, absentes: { boolean }, dt: number, resultat: { [number]: any })
+	local tient = v.Modele:GetAttribute("Captif") ~= nil
+	local bras = v.BrasCaptif
+	if tient and not bras then
+		bras = v.BrasTendu
+		v.PartCaptif = if bras then v.Tendu else 0
+	end
+	v.PartCaptif = math.clamp(v.PartCaptif + (if tient then dt / 0.2 else -dt / 0.35), 0, 1)
+	if v.PartCaptif <= 0 and not tient then
+		v.BrasCaptif, v.MainCaptif = nil, nil
+		return
+	end
+	local lacet, site = ViseeController.regard(v.Racine)
+	lacet = lacet or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
+	site = site or (v.Modele:GetAttribute("ViseeSite") or 0) :: number
+	local avant = Combat.direction(lacet :: number, 0)
+	if tient and (bras == nil or absentes[bras] or versDehors(v, bras):Dot(avant) < -0.2) then
+		local _, cap = v.Racine.CFrame:ToOrientation()
+		bras = pinceVers(v, absentes, (lacet :: number) - cap, false)
+	end
+	v.BrasCaptif = bras
+	if not bras or absentes[bras] then
+		return
+	end
+	-- Lâché, le bras finit son geste devant lui.
+	local but = if tient then Pilote.tenu(lacet :: number, site :: number, v.Modele:GetAttribute("CaptifArme") == true) else avant * 8 + HAUT * 3.4
+	local main = (v.MainCaptif or but):Lerp(but, 1 - math.exp(-(if tient then 11 else 24) * dt))
+	v.MainCaptif = main
+	resultat[bras] = { Cible = v.Racine.Position + main, Part = doux(v.PartCaptif), Bascule = 1.8, Roule = true }
+end
+
 -- Un robot détruit se porte à deux pinces, une sur chaque turbo. Quand le regard tourne, les pattes se relaient.
 -- Avec une ou deux pattes seulement, une pince suffit : il garde l'autre au sol.
 local function porterADeux(v: Visuel, absentes: { boolean }, dt: number, resultat: { [number]: any })
@@ -815,8 +887,8 @@ local function porterADeux(v: Visuel, absentes: { boolean }, dt: number, resulta
 		end
 		if not garde then
 			local _, cap = v.Racine.CFrame:ToOrientation()
-			local un = Combat.bras(Equilibre.Pieds, absentes, lacet - cap, false)
-			local deux = Combat.bras(Equilibre.Pieds, absentes, lacet - cap, true)
+			local un = pinceVers(v, absentes, lacet - cap, false)
+			local deux = pinceVers(v, absentes, lacet - cap, true)
 			local reste = 0
 			for i in Equilibre.Pieds do
 				reste += if absentes[i] then 0 else 1
@@ -848,6 +920,17 @@ local function porterADeux(v: Visuel, absentes: { boolean }, dt: number, resulta
 	end
 end
 
+-- Coup de chaque outil : où il s'arme, où il touche (vus du robot : côté du bras, haut, devant), et combien de temps il y reste.
+type Style = { Arme: Vector3, Touche: Vector3, Reste: number, Duree: number }
+local STYLES: { [string]: Style } = {
+	Pince = { Arme = Vector3.new(0, 5.2, 4), Touche = Vector3.new(0, 1.4, 7.8), Reste = 0.6, Duree = 1 },
+	Marteau = { Arme = Vector3.new(0.8, 8.4, 2.6), Touche = Vector3.new(0, 0.9, 7.6), Reste = 0.62, Duree = 1.5 }, -- s'abat de très haut
+	Scie = { Arme = Vector3.new(4.6, 2.6, 5), Touche = Vector3.new(-2.6, 2, 7.8), Reste = 0.6, Duree = 1.1 }, -- fauche de côté
+	Foreuse = { Arme = Vector3.new(1.4, 3.2, 3), Touche = Vector3.new(0, 2.8, 8.4), Reste = 0.78, Duree = 1.35 }, -- s'enfonce et insiste
+	Poing = { Arme = Vector3.new(1.8, 3, 2.2), Touche = Vector3.new(0, 3, 9.2), Reste = 0.55, Duree = 1.2 }, -- tout droit
+	Fourche = { Arme = Vector3.new(1, 4, 3), Touche = Vector3.new(0, 2.4, 8.4), Reste = 0.68, Duree = 1.1 },
+}
+
 -- Où va chaque pince occupée à se battre, pour cette image.
 local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]: any }
 	local maintenant = os.clock()
@@ -855,17 +938,28 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	local centre = v.Racine.Position
 	porter(v, absentes, dt, resultat)
 	porterADeux(v, absentes, dt, resultat)
+	captiver(v, absentes, dt, resultat)
 	for i, g in v.Gestes do
 		local t = maintenant - g.Debut
 		local avant = Combat.direction(g.Lacet, 0)
 		-- Armer en hauteur, frapper d'un coup sec, revenir.
+		local style = STYLES[g.Outil or "Pince"]
+		local cote = if g.Outil then coteDe(v, i, avant) else avant:Cross(HAUT)
+		local arme = centre + versMonde(style.Arme, cote, avant)
+		local touche = centre + versMonde(style.Touche, cote, avant)
+		-- Il touche toujours au même instant ; seul le retour dure plus ou moins.
 		local x = t / Combat.DureeCoup
-		local arme = centre + avant * 4 + Vector3.new(0, 5.2, 0)
-		local touche = centre + avant * 7.8 + Vector3.new(0, 1.4, 0)
+		local fin = (t / Combat.DureeCoup - 0.45) / style.Duree + 0.45
+		local cible = arme:Lerp(touche, doux((x - 0.25) / 0.2))
+		if g.Outil == "Foreuse" and x > 0.4 and fin < style.Reste then
+			cible += Vector3.new(math.sin(maintenant * 90), math.sin(maintenant * 77), math.sin(maintenant * 83)) * 0.12
+		end
 		resultat[i] = {
-			Cible = arme:Lerp(touche, doux((x - 0.25) / 0.2)),
-			Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((x - 0.6) / 0.4),
+			Cible = cible,
+			Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((fin - style.Reste) / (1 - style.Reste)),
+			Bascule = if g.Outil and g.Outil ~= "Marteau" then 1.5 else nil,
 		}
+		x = if x < 0.45 then x else fin
 		g.Place, g.Part = resultat[i].Cible - centre, resultat[i].Part
 		if x >= 1 then
 			v.Gestes[i] = nil
@@ -907,7 +1001,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 			return v.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i)):Dot(droite)
 		end
 		for n, i in v.BrasGarde do
-			if not absentes[i] and not v.Gestes[i] and i ~= v.BrasTendu and i ~= v.BrasPorte and not v.Mains[i] then
+			if not absentes[i] and not v.Gestes[i] and i ~= v.BrasTendu and i ~= v.BrasPorte and i ~= v.BrasCaptif and not v.Mains[i] then
 				-- Chaque bras reste de son côté : côte à côte, ils ne se traversent jamais.
 				local autreBras = v.BrasGarde[3 - n]
 				local cote = if autreBras then (if versDroite(i) > versDroite(autreBras) then ecartement else -ecartement) else 0
@@ -983,7 +1077,7 @@ function AnimationController.coup(modele: Model, bras: number?, lacet: number, r
 			end
 		end)
 	elseif bras and bras ~= v.BrasTendu then
-		v.Gestes[bras] = { Debut = os.clock(), Lacet = lacet }
+		v.Gestes[bras] = { Debut = os.clock(), Lacet = lacet, Outil = Modifs.outil(v.Habit.Outils, bras) }
 		SonController.jouer("Geste", v.Boule)
 		task.delay(contact, function()
 			if visuels[modele] == v then
@@ -1035,7 +1129,7 @@ function AnimationController.encaisser(modele: Model, position: Vector3, directi
 	end
 	if marque and #v.Marques < 8 then
 		local part = RobotPieces.forme(v.Dossier, Enum.PartType.Ball, Vector3.one * (0.3 + 0.25 * force), BLANC, Enum.Material.Neon)
-		local piece: Piece = { Part = part, Place = choix.Place * CFrame.new(place), Segment = choix.Segment, Patte = choix.Patte, Machoire = nil }
+		local piece: Piece = { Part = part, Place = choix.Place * CFrame.new(place), Segment = choix.Segment, Patte = choix.Patte, Machoire = nil, Rotor = nil }
 		table.insert(v.Pieces, piece)
 		table.insert(v.Marques, { Piece = piece, Fin = os.clock() + EffetsController.refroidir(part) })
 	end
@@ -1089,6 +1183,15 @@ local function oublier(v: Visuel, maintenant: number)
 	end
 end
 
+-- Les manches du poste suivent ce que fait le robot : à gauche où il va, à droite s'il tourne, saute ou frappe.
+local function gouverner(v: Visuel, vitesse: Vector3, dt: number)
+	local ici = v.Racine.CFrame:VectorToObjectSpace(vitesse) / v.Marche.robot.Vitesse
+	local gauche = Vector2.new(math.clamp(ici.X, -1, 1), math.clamp(-ici.Z, -1, 1))
+	local droite = Vector2.new(math.clamp(-v.Racine.AssemblyAngularVelocity.Y * 0.6, -1, 1), math.clamp(ici.Y + v.Frappe, -1, 1))
+	local vite = 1 - math.exp(-14 * dt)
+	v.MancheG, v.MancheD = v.MancheG:Lerp(gauche, vite), v.MancheD:Lerp(droite, vite)
+end
+
 -- Bond et tour complet : tout le robot bouge d'un bloc. La tête ne tourne pas, elle garde sa cible.
 local function lancerCorps(v: Visuel, s: any): CFrame
 	local centre = v.Racine.Position
@@ -1099,6 +1202,36 @@ local function lancerCorps(v: Visuel, s: any): CFrame
 		patte.Cuisse, patte.Tibia, patte.Pince = t * patte.Cuisse, t * patte.Tibia, t * patte.Pince
 	end
 	return t
+end
+
+-- Pose de son émote, et la part à en montrer ; nil : il n'en joue pas. Elle s'efface dès qu'il fait autre chose.
+local function emoter(v: Visuel, dt: number): (Emotes.Pose?, number)
+	local texte = v.Modele:GetAttribute("Emote") :: string?
+	local maintenant = os.clock()
+	if texte and texte ~= v.EmoteVu and not v.Emote then
+		v.EmoteVu, v.Emote = texte, texte:match("^%a+")
+		v.EmoteDebut, v.EmotePart, v.EmoteStop, v.EmoteChocs = maintenant, 1, false, 0
+	end
+	local cle = v.Emote
+	v.Salut = 0
+	if not cle then
+		return nil, 0
+	end
+	v.EmoteStop = v.EmoteStop or texte ~= v.EmoteVu or v.Vol or v.Racine.AssemblyLinearVelocity.Magnitude > Emotes.Immobile
+	if v.EmoteStop then
+		v.EmotePart -= dt / 0.2
+	end
+	local pose = if v.EmotePart > 0 then Emotes.pose(cle, maintenant - v.EmoteDebut) else nil
+	if not pose then
+		v.Emote = nil
+		return nil, 0
+	end
+	if pose.Chocs > v.EmoteChocs then
+		v.EmoteChocs = pose.Chocs
+		SonController.jouer("Pas", v.Boule)
+	end
+	v.Salut = pose.Salut * v.EmotePart
+	return pose, doux(v.EmotePart)
 end
 
 local REMISE = 0.32 -- secondes pour remonter une patte
@@ -1136,8 +1269,10 @@ local function afficher(image: number)
 		v.Flash *= math.exp(-7 * dt)
 		v.Secousse *= math.exp(-7 * dt)
 		v.Hoche *= math.exp(-9 * dt)
-		v.Contour.Enabled = v.Flash > 0.04
-		v.Contour.FillTransparency = 1 - 0.45 * v.Flash
+		local givre = v.Modele:GetAttribute("Ralenti") == true -- touché par un canon cryo : il givre
+		v.Contour.Enabled = v.Flash > 0.04 or givre
+		v.Contour.FillColor = if givre then GIVRE else CLAIR
+		v.Contour.FillTransparency = math.min(1 - 0.45 * v.Flash, if givre then 0.7 else 1)
 		v.Frappe *= math.exp(-5 * dt)
 		-- En tombant, il bascule plus fort du côté où il lui manque des pattes.
 		local penche = etat.Penche * (if chute then 1.5 else 1) + v.CoteFrappe * 0.2 * v.Frappe + v.Secousse
@@ -1160,20 +1295,40 @@ local function afficher(image: number)
 			end
 		end
 		v.Fend = false
+		if v.Modele:GetAttribute("Socle") then
+			v.Marche:tourner(v.Racine.CFrame)
+		end
 		local bras = if film then brasDuFilm(v, film) else gestes(v, etat.Absentes, dt)
+		local emote: Emotes.Pose?, part = nil, 0
+		if not film then
+			emote, part = emoter(v, dt)
+		end
+		local baisse = if film then film.Baisse elseif chute or not etat.Debout then 1.9 else math.max(v.Appui, 1.1 * mou)
+		if emote then
+			penche += emote.Penche * part
+			baisse += emote.Baisse * part
+			v.Bond += emote.Bond * part
+			v.Pivote += ((emote.Pivote + math.pi) % (2 * math.pi) - math.pi) * part
+			for i, g in emote.Bras do
+				if not etat.Absentes[i] and not bras[i] then
+					bras[i] = { Cible = v.Racine.CFrame * g.Place, Part = g.Part * part, Bascule = g.Bascule }
+				end
+			end
+		end
 		local s = v.Marche:avancer(v.Racine.CFrame, dt, {
 			Voisins = v.Voisins,
 			Vol = v.Vol,
 			Absentes = etat.Absentes,
 			Penche = penche,
-			Baisse = if film then film.Baisse elseif chute or not etat.Debout then 1.9 else math.max(v.Appui, 1.1 * mou),
+			Baisse = baisse,
 			Bras = bras,
 			Nerf = if film then 12 elseif math.abs(v.Frappe) > 0.1 or v.Secousse.Magnitude > 0.02 then 15 else nil,
 		})
 		local lance = lancerCorps(v, s)
 		local cou = v.Marche.robot.PivotTete
-		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z - 0.3 * mou, 0, -v.Hoche.X) * (if film then film.Tete else CFrame.identity) * CFrame.new(-cou)
+		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z - 0.3 * mou, 0, -v.Hoche.X) * (if film then film.Tete elseif emote then CFrame.identity:Lerp(emote.Tete, part) else CFrame.identity) * CFrame.new(-cou)
 		v.Dernier = s
+		gouverner(v, if film then film.Vitesse else v.Racine.AssemblyLinearVelocity, dt)
 		-- Ses pas : huit pattes se posent vite, on n'en fait entendre que quelques-unes, plus fort quand il court.
 		if #s.Poses > 0 and not film and maintenant > v.Prochain.Pas then
 			v.Prochain.Pas = maintenant + 0.12
@@ -1209,7 +1364,13 @@ local function afficher(image: number)
 			v.Sortie = vise.Sortie
 			RobotPieces.sortir(v.Rails, v.Sortie)
 		end
+		local tire = v.CanonEtat == "Chauffe" or v.CanonEtat == "Tir"
 		for _, piece in v.Pieces do
+			if piece.Rotor then
+				RobotPieces.tourner(piece, if piece.Patte then v.Gestes[piece.Patte] ~= nil else tire, dt)
+			elseif piece.Manche then
+				RobotPieces.pencher(piece, v.MancheG, v.MancheD)
+			end
 			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]
 			table.insert(parts, piece.Part)
 			local porte = v.Membre ~= nil and piece.Patte ~= nil and (piece.Patte == v.BrasPorte or v.Mains[piece.Patte] ~= nil)
@@ -1217,10 +1378,15 @@ local function afficher(image: number)
 				local m = v.Marche.robot
 				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, if porte then m.Machoire.Serree else v.Ouverture)
 			end
-			local geste = if film and piece.Machoire and piece.Patte then film.Bras[piece.Patte] else nil
-			if film and geste and piece.Machoire then
+			if piece.Machoire and piece.Patte and piece.Patte == v.BrasCaptif then
 				local m = v.Marche.robot
-				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, film.Ouverture * geste.Part)
+				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, if v.Modele:GetAttribute("Captif") then SERRE_CORPS else m.Machoire.Ouverte)
+			end
+			local pose: { Bras: { [number]: { Part: number } }, Ouverture: number }? = (film or emote) :: any
+			local geste = if pose and piece.Machoire and piece.Patte and not porte then pose.Bras[piece.Patte] else nil
+			if pose and geste and piece.Machoire then
+				local m = v.Marche.robot
+				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, pose.Ouverture * geste.Part * (if film then 1 else part))
 			end
 			local remise = if piece.Patte then v.Remises[piece.Patte] else nil
 			if remise and piece.Patte then
@@ -1265,6 +1431,37 @@ local function afficher(image: number)
 	MembreController.avancer(parts, places, mains, frappes)
 	if #parts > 0 then
 		workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+end
+
+-- Le poste de pilotage à la dernière image : corps du robot et manches ; nil : ce robot n'est pas affiché.
+function AnimationController.poste(modele: Model): (CFrame?, Vector2, Vector2)
+	local v = visuels[modele]
+	if v and v.Dernier then
+		return v.Dernier.Corps, v.MancheG, v.MancheD
+	end
+	return nil, Vector2.zero, Vector2.zero
+end
+
+-- Son pilote fait-il signe ? De 0, les mains sur les manches, à 1.
+function AnimationController.salut(modele: Model): number
+	local v = visuels[modele]
+	return if v then v.Salut else 0
+end
+
+-- Entre les mâchoires qui tiennent un pilote, à la dernière image.
+function AnimationController.prise(modele: Model): CFrame?
+	local v = visuels[modele]
+	return if v and v.Dernier and v.BrasCaptif then v.Dernier.Pattes[v.BrasCaptif].Pince * CFrame.new(0, -1.25, 0) else nil
+end
+
+-- Ses pièces ou ses couleurs ont changé : on le remonte (garage).
+function AnimationController.rhabiller(modele: Model)
+	local v = visuels[modele]
+	visuels[modele] = nil
+	monter(modele)
+	if v then
+		v.Dossier:Destroy()
 	end
 end
 

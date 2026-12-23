@@ -130,6 +130,28 @@ for _, VITE in { Arachnide.Vitesse, Arachnide.Vitesse * Arachnide.Course } do
 	assert(croise == 0, "deux pieds se marchent dessus")
 	assert(fin == 8, "le robot ne se pose pas à l'arrêt")
 end
+-- Au garage, son plateau le fait tourner d'un bloc : aucune patte ne se lève.
+do
+	local fiche = load("src/shared/Robots/ArachnideFiche.luau")
+	local m = Demarche.new(Arachnide, fiche, CFrame.new(3, 4.2, 5), function()
+		return 0
+	end)
+	local s
+	for _ = 1, 120 do
+		s = m:avancer(CFrame.new(3, 4.2, 5), 1 / 60)
+	end
+	local avant = (CFrame.new(3, 0, 5):Inverse() * s.Pattes[2].Pince).Position
+	for n = 1, 240 do
+		local cadre = CFrame.new(3, 4.2, 5) * CFrame.Angles(0, n / 60 * 1.5, 0)
+		m:tourner(cadre)
+		s = m:avancer(cadre, 1 / 60)
+		for _, pied in m.pieds do
+			assert(pied.Avance == nil, "une patte se lève sur le plateau")
+		end
+	end
+	local apres = (CFrame.new(3, 0, 5) * CFrame.Angles(0, 6, 0)):Inverse() * s.Pattes[2].Pince
+	assert((apres.Position - avant).Magnitude < 0.15, `le robot ne tourne pas d'un bloc : {(apres.Position - avant).Magnitude}`)
+end
 print(`écart maximum du canon avec la visée : {math.round(erreurVisee * 10) / 10} degrés`)
 assert(erreurVisee < 8, "le canon ne suit pas la visée")
 print("démarche : OK")

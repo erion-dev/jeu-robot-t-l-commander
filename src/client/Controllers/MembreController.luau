@@ -57,7 +57,7 @@ local function monterEpave(fiche: Instance, dossier: Instance): { Piece }?
 		return nil
 	end
 	local pattes = (fiche:GetAttribute("Pattes") or "99999999") :: string
-	local assemblage = RobotPieces.assembler(dossier, source, "Arachnide", pattes)
+	local assemblage = RobotPieces.assembler(dossier, source, "Arachnide", RobotPieces.habit(fiche), pattes)
 	local pose: any = Epave.pose(pattes)
 	RobotPieces.sortir(assemblage.Rails, pose.Sortie)
 	local pieces = {}
@@ -126,20 +126,24 @@ local function dessiner(fiche: Instance)
 		if not (source and fiche.Parent) then
 			return
 		end
-		for _, piece in source:GetChildren() do
-			local segment = piece:GetAttribute("Segment") :: string
-			local repere: CFrame? = if segment == genre then CFrame.identity
-				elseif cote and segment:sub(-1) == cote then segments[segment:sub(1, -2)]
-				else nil
-			if repere then
+		if cote then
+			local membre: { RobotPieces.Piece } = {}
+			RobotPieces.membre(dossier, source, cote, nil, fiche:GetAttribute("Outil") :: string?, RobotPieces.habit(fiche), membre)
+			for _, p in membre do
+				p.Part.CFrame = CFrame.new(0, -100, 0)
+				table.insert(pieces, { Part = p.Part, Place = segments[p.Segment] * p.Place })
+			end
+		end
+		for _, piece in if cote then {} else source:GetChildren() do
+			if piece:GetAttribute("Segment") == genre then
 				local copie = piece:Clone() :: BasePart
 				copie.CFrame = CFrame.new(0, -100, 0)
 				copie.Parent = dossier
-				if segment == genre and copie.Material == Enum.Material.Neon then
+				if copie.Material == Enum.Material.Neon then
 					lumiere = copie
 					EffetsController.animer(copie, genre, arme.Couleur)
 				end
-				table.insert(pieces, { Part = copie, Place = repere * (piece:GetAttribute("Place") :: CFrame) })
+				table.insert(pieces, { Part = copie, Place = piece:GetAttribute("Place") :: CFrame })
 			end
 		end
 	end

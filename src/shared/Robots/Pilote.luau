@@ -1,0 +1,113 @@
+--!strict
+-- Le pilote dans son robot : où il s'assoit, où sont les manches et le repose-pieds (mesurés sur le poste de pilotage de
+-- tools/modeles/modifs.py), et comment son corps suit ce qu'il fait. Aussi les règles du pilote sorti d'un robot détruit : retour,
+-- prise par une pince, lancer. Calcul pur, testé hors de Roblox ; repère du corps du robot (avant : -Z).
+
+local Posture = require(script.Parent.Parent.Film.Posture)
+local ModifsFiche = require(script.Parent.ModifsFiche)
+
+local Pilote = {
+	Siege = CFrame.new(0, 5.875, 3.9), -- milieu de l'assise, contre le dossier
+	Manche = (ModifsFiche.Axes :: any).PosteManche :: Vector3, -- pied du manche droit
+	Poignee = Vector3.new(0, 0.62, 0.06), -- paume, depuis le pied du manche
+	Pieds = Vector3.new(0.42, -0.97, -1.98), -- semelle droite sur le repose-pieds, vue du siège
+	Course = Vector2.new(0.34, 0.42), -- radians, manche poussé à fond de côté et vers l'avant
+
+	Retour = 8, -- secondes à pied avant un robot neuf
+	Sortie = { Haut = 4.5, Vitesse = Vector3.new(0, 62, 15) }, -- éjecté par-dessus le dossier, vu du robot
+	Prise = {
+		Duree = 10, -- secondes tenu au plus
+		Efforts = 9, -- appuis pour se dégager
+		Cadence = 0.07, -- secondes entre deux appuis qui comptent
+		Repit = 2, -- secondes sans pouvoir être repris
+		Portee = 10.5, -- jusqu'où la pince tendue attrape quelqu'un, devant elle
+		Large = 3.6, -- et de chaque côté
+		Bras = 5.2, -- longueur du bras qui le tient
+	},
+	Lancer = 78, -- studs par seconde
+}
+
+-- Ce que fait le pilote. Manches de -1 à 1 : X à droite, Y vers l'avant. `Lacet`, `Site` : regard, vus du corps du robot.
+export type Geste = { MancheG: Vector2, MancheD: Vector2, Lacet: number, Site: number, Penche: number, Roule: number, Salut: number, Temps: number? }
+
+function Pilote.manche(pousse: Vector2): CFrame
+	return CFrame.Angles(-Pilote.Course.Y * pousse.Y, 0, -Pilote.Course.X * pousse.X)
+end
+
+-- Une pince tendue vers `lacet` attrape-t-elle quelqu'un qui se tient à `ecart` du centre du robot ? Plus la note est basse, mieux il est
+-- placé ; nil : trop loin.
+function Pilote.saisissable(ecart: Vector3, lacet: number): number?
+	local avant = Vector3.new(-math.sin(lacet), 0, -math.cos(lacet))
+	local devant = ecart:Dot(avant)
+	local cote = math.abs(ecart.X * avant.Z - ecart.Z * avant.X)
+	-- « not (a <= b) » refuse aussi les places NaN.
+	if not (devant >= 1.5 and devant <= Pilote.Prise.Portee and cote <= Pilote.Prise.Large and ecart.Y > -6 and ecart.Y < 7) then
+		return nil
+	end
+	return math.abs(devant - 6.5) + cote
+end
+
+-- Où la pince tient quelqu'un, depuis le centre du robot : elle suit tout le regard, du sol jusqu'au-dessus de la tête. `arme` : le bras
+-- part en arrière, prêt à lancer.
+function Pilote.tenu(lacet: number, site: number, arme: boolean): Vector3
+	local s = math.clamp(site, -0.75, 1.35)
+	local avant = Vector3.new(-math.sin(lacet), 0, -math.cos(lacet))
+	if arme then
+		s = 1.45
+	end
+	-- Le bras tourne autour de sa hanche, un peu en avant du centre.
+	return avant * (2.3 + Pilote.Prise.Bras * math.cos(s)) + Vector3.new(0, math.max(1.4 + Pilote.Prise.Bras * math.sin(s), -1.2), 0)
+end
+
+-- Son corps pend dans une pince, ou vole : tout ce qui n'est pas tenu traîne derrière le mouvement. `vitesse` : vue de son bassin, en studs
+-- par seconde ; `effort` : 0 il se laisse faire, 1 il gesticule. Rend l'angle de chaque articulation (Posture.articuler).
+function Pilote.pendre(r6: boolean, vitesse: Vector3, temps: number, effort: number): { [string]: CFrame }
+	local v = if vitesse.Magnitude > 45 then vitesse.Unit * 45 else vitesse
+	local arriere, cote, leve = v.Z * 0.028, -v.X * 0.028, math.clamp(-v.Y * 0.05, 0, 2.3)
+	local function onde(rang: number, vite: number): number
+		return math.sin(temps * vite + rang * 2.1) * effort
+	end
+	local angles: { [string]: CFrame } = {}
+	for n, nom in { "Left", "Right" } do
+		local sens = if n == 1 then -1 else 1
+		local bras = CFrame.Angles(arriere * 1.2 + 0.7 * onde(n, 11), 0, cote * 1.2 + sens * (0.25 + leve + 0.5 * math.abs(onde(n, 9))))
+		local jambe = CFrame.Angles(arriere * 0.9 + 0.6 * onde(n * 1.5, 12), 0, cote * 0.8 + sens * 0.1)
+		if r6 then
+			angles[`{nom} Arm`], angles[`{nom} Leg`] = bras, jambe
+		else
+			angles[`{nom}UpperArm`], angles[`{nom}UpperLeg`] = bras, jambe
+			angles[`{nom}LowerArm`] = CFrame.Angles(0.35 + 0.35 * math.abs(onde(n + 1, 13)), 0, 0)
+			angles[`{nom}LowerLeg`] = CFrame.Angles(-0.4 - 0.5 * math.abs(onde(n + 2, 12)), 0, 0)
+			angles[`{nom}Foot`] = CFrame.Angles(-0.35, 0, 0)
+		end
+	end
+	angles.UpperTorso = CFrame.Angles(arriere * 0.35, 0, cote * 0.35 + 0.12 * onde(5, 10))
+	angles.Head = CFrame.Angles(math.clamp(-arriere * 0.5, -0.5, 0.5), 0.4 * onde(3, 7), math.clamp(-cote * 0.5, -0.5, 0.5))
+	return angles
+end
+
+-- `corps` : corps du robot affiché. Rend la place de chaque morceau du personnage.
+function Pilote.asseoir(g: Posture.Gabarit, corps: CFrame, x: Geste): { [string]: CFrame }
+	local function paume(cote: number, pousse: Vector2): Vector3
+		return corps * (CFrame.new(Pilote.Manche.X * cote, Pilote.Manche.Y, Pilote.Manche.Z) * Pilote.manche(pousse) * Pilote.Poignee)
+	end
+	local droite = paume(1, x.MancheD)
+	if x.Salut > 0 then
+		-- Il lève le bras droit et fait signe.
+		local signe = corps * Vector3.new(1.9 + 0.35 * math.sin((x.Temps or 0) * 9), 9.6, 3)
+		droite = droite:Lerp(signe, math.min(x.Salut, 1))
+	end
+	-- Un petit pilote s'avance sur le siège pour atteindre les manches.
+	local petit = math.max(1 - Posture.echelle(g), 0)
+	return Posture.asseoir(g, corps * Pilote.Siege * CFrame.new(0, 0, -petit * 1.3), {
+		MainG = paume(-1, x.MancheG),
+		MainD = droite,
+		Pieds = Pilote.Pieds + Vector3.new(0, 0, petit * 1.3),
+		Penche = x.Penche + petit * 0.5,
+		Roule = x.Roule,
+		Lacet = math.clamp(x.Lacet, -1.25, 1.25),
+		Site = math.clamp(x.Site, -0.7, 0.7),
+	})
+end
+
+return Pilote

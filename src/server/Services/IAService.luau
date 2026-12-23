@@ -15,6 +15,8 @@ local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
 local Membre = require(Robots.Membre)
+local Modifs = require(Robots.Modifs)
+local Prise = require(Robots.Pilote).Prise
 local Turbo = require(Robots.Turbo)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
@@ -23,6 +25,8 @@ local Relief = require(ReplicatedStorage.Shared.Cartes.Relief)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
 local MembreService = require(script.Parent.MembreService)
+local EmoteService = require(script.Parent.EmoteService)
+local PiloteService = require(script.Parent.PiloteService)
 local RobotService = require(script.Parent.RobotService)
 
 local IAService = {}
@@ -35,6 +39,9 @@ local SEUL = 20 -- secondes dans une arène vide avant de disparaître
 local CHEMIN = 0.8 -- secondes entre deux calculs de chemin
 local CHOIX = 1.2 -- secondes entre deux choix d'adversaire
 local PARTAGE = 14 -- un adversaire déjà pris par un autre robot IA paraît plus loin d'autant
+local FETE = 4 -- secondes où un robot IA fête sa victoire, le temps que le pilote éjecté s'éloigne
+local FETES = { "Victoire", "Muscles", "Danse", "Toupie" }
+local CHASSE = 45 -- studs : jusqu'où il va chercher un pilote à pied, quand il n'a personne à combattre
 local DEVANT, COTE = 8, 3.3 -- place qu'il lui faut devant lui, et de chaque côté
 
 type Pilote = {
@@ -67,6 +74,7 @@ type Pilote = {
 	Ramasse: number, -- prochain regard aux armes par terre
 	Dessus: boolean, -- sa cible vole au-dessus de lui
 	Vise: Vector2, -- écart de visée du rayon continu
+	Fete: number, -- il vient de gagner : il fête ça jusqu'à cet instant, s'il n'a plus personne à combattre
 }
 
 local pilotes: { [string]: Pilote } = {} -- par nom de robot
@@ -107,7 +115,7 @@ function IAService.creer(carte: Plan.Carte, numeroNiveau: number, options: Optio
 	local niveau = Difficultes[numeroNiveau]
 	local equipe = if options then options.Equipe else nil
 	local depart = if options and options.Depart then options.Depart else RobotService.depart(carte, equipe)
-	local modele, racine = RobotService.fabriquer(nom, if options then options.Titre else `Robot IA ({niveau.Nom})`, 0, depart, equipe)
+	local modele, racine = RobotService.fabriquer(nom, if options then options.Titre else `Robot IA ({niveau.Nom})`, 0, depart, equipe, Modifs.ecrire(Modifs.hasard(niveau.Modifs, alea)))
 	CombatService.inscrire(modele, nil, function()
 		-- Détruit : la place est libre, au joueur d'en invoquer un autre. Dans une partie, c'est elle qui décide.
 		local p = pilotes[nom]
@@ -159,6 +167,7 @@ function IAService.creer(carte: Plan.Carte, numeroNiveau: number, options: Optio
 		Ramasse = 0,
 		Dessus = false,
 		Vise = Vector2.zero,
+		Fete = 0,
 	}
 	if not options then
 		evenement:SetAttribute(`Niveau_{carte.Nom}`, numeroNiveau)
@@ -224,11 +233,16 @@ local function cible(p: Pilote): BasePart?
 end
 
 -- Chemin vers ce point, calculé une fois pour tous ceux qui y vont. nil : pas encore.
-local function chemin(p: Pilote, relief: any, but: Vector3): Relief.Champ?
+local function chemin(p: Pilote, relief: any, but: Vector3, moi: Vector3): Relief.Champ?
+	if not relief:proche(moi) then
+		return p.Champ -- en l'air, au-dessus d'un mur : il garde celui qu'il avait
+	end
 	local maintenant = os.clock()
-	local cle = `{p.Carte.Nom} {math.round(but.X / 4)} {math.round(but.Z / 4)}`
+	-- De loin, un chemin vers ses environs suffit : il sert plus longtemps.
+	local grain = if (but - moi).Magnitude > 90 then 16 else 4
+	local cle = `{p.Carte.Nom} {grain} {math.round(but.X / grain)} {math.round(but.Z / grain)}`
 	local x = champs[cle]
-	if not x then
+	if not x or not relief:suivant(x.Champ or {}, moi) then
 		if calcule then
 			return p.Champ
 		end
@@ -238,7 +252,7 @@ local function chemin(p: Pilote, relief: any, but: Vector3): Relief.Champ?
 				champs[vieux] = nil
 			end
 		end
-		x = { Champ = relief:champ(but), Quand = maintenant }
+		x = { Champ = relief:champ(but, moi), Quand = maintenant }
 		champs[cle] = x
 	end
 	x.Quand = maintenant
@@ -251,6 +265,43 @@ local function dasher(p: Pilote, vers: Vector3): boolean
 		return false
 	end
 	CombatService.elancer(p.Modele, vers)
+	return true
+end
+
+-- Un pilote à pied est à portée : la pince se tend vers lui.
+local function attraper(p: Pilote, moi: Vector3, pieton: Vector3?)
+	local maintenant = os.clock()
+	if pieton and (pieton - moi).Magnitude < Prise.Portee and maintenant >= p.Prise then
+		local a = pieton - moi
+		p.Lacet = math.atan2(-a.X, -a.Z)
+		p.Modele:SetAttribute("ViseeLacet", p.Lacet % (2 * math.pi))
+		p.Envoi, p.Tend = maintenant + 0.5, maintenant + 0.5
+		p.Prise = maintenant + 1.5 + p.Niveau.Prise * 0.3 * alea()
+	end
+	CombatService.tendre(p.Modele, maintenant < p.Tend)
+end
+
+-- Quelqu'un dans sa pince : il le balade de tous les côtés, puis le lance. Faux s'il ne tient personne.
+local function secouer(p: Pilote, dt: number): boolean
+	if not PiloteService.captif(p.Modele) then
+		return false
+	end
+	local maintenant = os.clock()
+	if not p.Porte then
+		p.Jet = maintenant + 1.6 + 1.8 * alea()
+	end
+	p.Porte, p.Tend = true, 0
+	p.Lacet += 3.4 * dt
+	p.Site = 0.35 + 0.75 * math.sin(maintenant * 5)
+	if maintenant >= p.Envoi then
+		p.Envoi = maintenant + ENVOI
+		p.Modele:SetAttribute("ViseeLacet", p.Lacet % (2 * math.pi))
+		p.Modele:SetAttribute("ViseeSite", p.Site)
+	end
+	CombatService.tendre(p.Modele, false)
+	if maintenant >= p.Jet then
+		CombatService.jeter(p.Modele, Combat.direction(p.Lacet, 0.5))
+	end
 	return true
 end
 
@@ -282,10 +333,20 @@ local function penser(p: Pilote, dt: number)
 		else
 			-- Un obstacle entre eux : il passe par où l'on peut passer.
 			if maintenant - p.ChampQuand > CHEMIN then
-				p.Champ = chemin(p, relief, vers3 - centre)
+				p.Champ = chemin(p, relief, vers3 - centre, moi - centre)
 			end
 			voulu = (if p.Champ then Cerveau.rejoindre(relief, p.Champ, moi - centre, vers3 - centre) else nil) or voulu
 		end
+	end
+	-- Personne à combattre : il va voir le pilote qui marche par là, sans se presser.
+	local pieton = if not but and not envoi and n.Modifs > 0 then PiloteService.proche(p.Carte.Nom, moi, CHASSE) else nil
+	if pieton and (not relief or relief:degage(moi - centre, pieton - centre)) then
+		local ecart = (pieton - moi) * Vector3.new(1, 0, 1)
+		voulu = if ecart.Magnitude > 5 then ecart.Unit * 0.75 else Vector3.zero
+	end
+	local fete = not but and not envoi and maintenant < p.Fete
+	if fete then
+		voulu = Vector3.zero
 	end
 	voulu = (voulu :: Vector3) * n.Allure
 	local vole = false
@@ -300,7 +361,7 @@ local function penser(p: Pilote, dt: number)
 		elseif envoi then
 			-- Pressé : il s'élance vers là où on l'envoie, seulement s'il est loin.
 			if maintenant >= p.Dash and direct and (envoi - moi).Magnitude > 24 and voulu.Magnitude > 0.5 and dasher(p, voulu.Unit) then
-				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
+				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), p.Conduite.Turbo.Reglage.Repos)
 			end
 		elseif maintenant >= p.Saut and loin > 8 and loin < 26 and maintenant >= p.Tend then
 			if Conduite.sauter(p.Conduite, p.Racine) then
@@ -310,7 +371,7 @@ local function penser(p: Pilote, dt: number)
 			-- Assez près et rien entre eux, il fonce droit sur sa cible pour la percuter.
 			local vers = if loin < 20 and direct then ecart.Unit else voulu.Unit
 			if dasher(p, vers) then
-				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
+				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), p.Conduite.Turbo.Reglage.Repos)
 			end
 		end
 	end
@@ -318,8 +379,17 @@ local function penser(p: Pilote, dt: number)
 	local reste = if vers3 then ((vers3 - moi) * Vector3.new(1, 0, 1)).Magnitude else 0
 	local court = n.Allure >= 1 and reste > (if p.Conduite.Court then 16 else 26)
 	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, lieux[p.Carte.Nom], vole, court)
-	if not but or p.Modele:GetAttribute("Etourdi") or p.Modele:GetAttribute("Gele") then
-		return -- seul, sonné (son bouclier vient de se briser), ou la partie n'a pas commencé
+	if p.Modele:GetAttribute("Etourdi") or p.Modele:GetAttribute("Gele") then
+		return -- sonné (son bouclier vient de se briser), ou la partie n'a pas commencé
+	elseif CombatService.vivant(p.Modele) and secouer(p, dt) then
+		return
+	elseif not but then
+		if fete and p.Fete - maintenant < FETE - 0.7 and not p.Modele:GetAttribute("Emote") then
+			EmoteService.jouer(p.Modele, FETES[math.floor(alea() * #FETES) + 1])
+		elseif not fete then
+			attraper(p, moi, pieton)
+		end
+		return
 	end
 
 	-- La tourelle suit la cible à vitesse limitée.
@@ -371,6 +441,9 @@ local function penser(p: Pilote, dt: number)
 	end
 	if not porte and not tient and distance > 18 and maintenant >= p.Ramasse then
 		p.Ramasse = maintenant + 0.5
+		if n.Modifs > 0 and alea() < 0.4 then
+			attraper(p, moi, PiloteService.proche(p.Carte.Nom, moi, Prise.Portee))
+		end
 		for _, place in MembreService.armes(p.Carte) do
 			local a = (place - moi) * Vector3.new(1, 0, 1)
 			if a.Magnitude < RAMASSE then
@@ -385,7 +458,7 @@ local function penser(p: Pilote, dt: number)
 		-- Il arrache parfois d'un coup, en s'élançant en arrière.
 		local recul = (moi - but.Position) * Vector3.new(1, 0, 1)
 		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and dasher(p, recul.Unit) then
-			p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
+			p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), p.Conduite.Turbo.Reglage.Repos)
 		end
 	elseif porte then
 		p.Tend = 0
@@ -407,7 +480,7 @@ local function penser(p: Pilote, dt: number)
 	end
 	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
-			p.Tir = maintenant + math.max(n.Tir * (0.8 + 0.4 * alea()), Combat.Recharge + 2.5)
+			p.Tir = maintenant + math.max(n.Tir * (0.8 + 0.4 * alea()), Modifs.canon(Modifs.lire(p.Modele:GetAttribute("Equipement"))).Recharge + 2.5)
 			p.Vise = Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * n.Erreur * 0.6
 			CombatService.chauffer(p.Modele, if alea() < 0.6 then "Rafale" else "Continu")
 		else
@@ -455,6 +528,12 @@ function IAService.demarrer()
 		derniers[joueur] = nil
 	end)
 	evenement.Parent = ReplicatedStorage
+	CombatService.surDestruction(function(_, auteur)
+		local p = if auteur then pilotes[auteur.Name] else nil
+		if p and p.Modele == auteur then
+			p.Fete = os.clock() + FETE
+		end
+	end)
 	task.spawn(function()
 		-- Un peu à chaque image, en commençant par les arènes où il y a du monde.
 		local reste = table.clone(Liste.Ordre)

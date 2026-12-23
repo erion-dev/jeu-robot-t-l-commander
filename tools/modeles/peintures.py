@@ -1,0 +1,74 @@
+"""Peintures claires et sans couleur du robot et de ses modifications : le jeu les teinte avec la couleur choisie au garage
+(SurfaceAppearance.Color multiplie l'image, donc une peinture sombre ou orange donnerait une couleur sale).
+
+  python3 tools/modeles/peintures.py          écrit assets/textures/*_Nue_Couleur.png
+  python3 tools/envoyer_modele.py --nues      les envoie sur Roblox
+"""
+import json, os, struct
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TEXTURES = os.path.join(ROOT, "assets", "textures")
+
+
+def triangles(nom):
+    """Triangles dépliés de chaque pièce du modèle : [(nom de la pièce, uv (n, 3, 2))]."""
+    with open(os.path.join(ROOT, "assets", "models", f"{nom}.glb"), "rb") as f:
+        f.read(12)
+        n, _ = struct.unpack("<II", f.read(8))
+        g = json.loads(f.read(n))
+        n, _ = struct.unpack("<II", f.read(8))
+        donnees = f.read(n)
+    types = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+
+    def lire(i):
+        a = g["accessors"][i]
+        v = g["bufferViews"][a["bufferView"]]
+        large = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
+        debut = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+        t = np.frombuffer(donnees, types[a["componentType"]], a["count"] * large, debut)
+        return t.reshape(-1, large)
+
+    sortie = []
+    for noeud in g["nodes"]:
+        if "mesh" in noeud:
+            for p in g["meshes"][noeud["mesh"]]["primitives"]:
+                if "TEXCOORD_0" in p["attributes"]:
+                    sortie.append((noeud["name"], lire(p["attributes"]["TEXCOORD_0"])[lire(p["indices"])[:, 0]].reshape(-1, 3, 2)))
+    return sortie
+
+
+def nue(nom, jeu, garde, clair, mecaniques):
+    """`garde` : ces pièces sont-elles dans cette image ? `clair` : gain des coques. `mecaniques` : éclaircir aussi les pièces sombres."""
+    image = Image.open(os.path.join(TEXTURES, f"{nom}_{jeu}_Couleur.png")).convert("RGB")
+    large = image.size[0]
+    x = np.asarray(image, np.float32)
+    # Les accents orange deviennent du gris clair, comme le métal autour.
+    gris = x.max(axis=2) * 0.5 + x.mean(axis=2) * 0.5
+    mecanique = Image.new("L", image.size, 0)
+    dessin = ImageDraw.Draw(mecanique)
+    if mecaniques:
+        for piece, uv in triangles(nom):
+            if garde(piece) and not piece.endswith(("_Coque", "_Lumiere")):
+                for t in uv * large:
+                    dessin.polygon([tuple(p) for p in t], fill=255, outline=255)
+        mecanique = mecanique.filter(ImageFilter.MaxFilter(9))
+    m = np.asarray(mecanique, np.float32) / 255
+    # Sur une coque, ce qui est sombre (joints, creux) le reste ; entre les deux, le gain monte doucement.
+    flou = np.asarray(Image.fromarray(np.clip(gris, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3)), np.float32)
+    part = np.clip((flou - 62) / 45, 0, 1)
+    gain = 1.1 + (clair - 1.1) * part
+    coque = gris * gain
+    coque = np.where(coque > 180, 180 + 60 * (1 - np.exp(-(coque - 180) / 60)), coque)  # jamais tout blanc : les rayures restent
+    sortie = (coque * (1 - m) + 225 * (gris / 200) ** 0.55 * m).clip(0, 245).astype(np.uint8)
+    Image.fromarray(np.stack([sortie] * 3, axis=2)).save(os.path.join(TEXTURES, f"{nom}_{jeu}_Nue_Couleur.png"))
+    print(f"{nom}_{jeu} : coques {np.median(sortie[(part > 0.9) & (m < 0.5)]):.0f}", f"mécanique {np.median(sortie[m > 0.5]):.0f}" if mecaniques else "")
+
+
+if __name__ == "__main__":
+    def patte(p):
+        return p.startswith(("D_", "G_"))
+    nue("Arachnide", "Tronc", lambda p: not patte(p), 1.45, True)
+    nue("Arachnide", "Pattes", patte, 1.45, True)
+    nue("Modifs", "Tout", lambda p: True, 1.6, False)

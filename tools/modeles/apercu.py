@@ -17,7 +17,10 @@ a = argparse.ArgumentParser()
 for x in ("poses", "dossier"): a.add_argument(x)
 a.add_argument("--images"); a.add_argument("--vue", default="persp"); a.add_argument("--res", type=int, default=700)
 a.add_argument("--qualite", type=int, default=16); a.add_argument("--cadre", type=float, default=17); a.add_argument("--part", default="0/1"); a.add_argument("--schema", action="store_true")
+a.add_argument("--modifs", default="", help="pièces de Modifs.glb à monter : Marteau:1,Scie:2,Obusier,Epaule,Poste")
+a.add_argument("--teintes", default="", help="couleurs du garage, 0 à 255 : Coque=40/92/196,Noyau=38/52/96,Lumiere=40/215/255")
 a = a.parse_args()
+TEINTES = {c: [(int(v) / 255) ** 2.2 for v in t.split("/")] for c, t in (x.split("=") for x in a.teintes.split(",") if x)}
 
 def mat(nom, c, rough=.45, metal=0., emit=0.):
     m = bpy.data.materials.new(nom); m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
@@ -28,18 +31,22 @@ def mat(nom, c, rough=.45, metal=0., emit=0.):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Arachnide.glb"))
 M = {"Coque": mat("c", (.30, .32, .355)), "Noyau": mat("n", (.035, .038, .05), .4, .6), "Accent": mat("a", (1, .19, .01), .5, 0, 1.6)}
-def texture(jeu):
-    base = os.path.join(ROOT, "assets", "textures", f"Arachnide_{jeu}_")
+if "Lumiere" in TEINTES: M["Accent"] = mat("a", TEINTES["Lumiere"], .5, 0, 1.6)
+def texture(jeu, teinte=None):
+    base = os.path.join(ROOT, "assets", "textures", (jeu.replace("/", "_") if "/" in jeu else f"Arachnide_{jeu}") + "_")
     if not os.path.exists(base + "Couleur.png"): return None
     m = mat(jeu, (1, 1, 1)); nt = m.node_tree; b = nt.nodes["Principled BSDF"]
     for genre, prise in (("Couleur", "Base Color"), ("Rugosite", "Roughness"), ("Metal", "Metallic"), ("Relief", None)):
-        n = nt.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(base + genre + ".png")
+        n = nt.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(base + ("Nue_" if teinte and genre == "Couleur" else "") + genre + ".png")
         if genre != "Couleur": n.image.colorspace_settings.name = "Non-Color"
-        if prise: nt.links.new(n.outputs[0], b.inputs[prise])
+        if teinte and genre == "Couleur":
+            x = nt.nodes.new("ShaderNodeMix"); x.data_type = "RGBA"; x.blend_type = "MULTIPLY"; x.inputs[0].default_value = 1
+            nt.links.new(n.outputs[0], x.inputs[6]); x.inputs[7].default_value = (*teinte, 1); nt.links.new(x.outputs[2], b.inputs[prise])
+        elif prise: nt.links.new(n.outputs[0], b.inputs[prise])
         else:
             nm = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(n.outputs[0], nm.inputs["Color"]); nt.links.new(nm.outputs[0], b.inputs["Normal"])
     return m
-T = {"Tronc": texture("Tronc"), "Pattes": texture("Pattes")}
+T = {(j, z): texture(j, TEINTES.get(z)) for j in ("Tronc", "Pattes") for z in ("Coque", "Noyau")}
 def couleur(n): return "Accent" if n.endswith("Lumiere") else "Coque" if n.endswith("Coque") else "Noyau"
 fiche = {}
 for l in open(os.path.join(ROOT, "src/shared/Robots/ArachnideFiche.luau"), encoding="utf-8"):
@@ -52,7 +59,7 @@ def lien(n, data):
     o = bpy.data.objects.new(n, data); s.collection.objects.link(o); return o
 montes = []  # (objet, chemin, décalage)
 for n, (seg, c) in fiche.items():
-    src[n].materials.clear(); src[n].materials.append((None if n.endswith('Lumiere') else T['Pattes' if seg[-1] in 'DG' else 'Tronc']) or M[couleur(n)])
+    src[n].materials.clear(); src[n].materials.append((None if n.endswith('Lumiere') else T['Pattes' if seg[-1] in 'DG' else 'Tronc', 'Coque' if n.endswith('Coque') else 'Noyau']) or M[couleur(n)])
     for q in ([None] if seg[-1] not in "DG" else [i for i in range(8)]):
         montes.append((n, seg, q, c))
 images = json.load(open(a.poses))
@@ -77,6 +84,28 @@ if any("Arme" in im for im in images):
         c = Vector([float(x) for x in centre[n].split(",")])
         armes.append((lien("arme", d), n.split("_")[0], B @ Matrix.Translation(c) @ B.inverted()))
     for o in neufs: bpy.data.objects.remove(o)
+# modifications : mêmes places que dans RobotPieces
+SUR = {"Obusier": "Canon", "Mitrailleur": "Canon", "Cryo": "Canon", "Verins": "Tibia", "Epaule": "Cuisse", "Pointes": "Cuisse", "Marteau": "Pince", "Scie": "Pince", "Foreuse": "Pince", "Poing": "Pince", "Fourche": "Pince"}
+if a.modifs:
+    avant = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Modifs.glb"))
+    neufs = {o.name: o for o in bpy.data.objects if o not in avant}
+    texte = open(os.path.join(ROOT, "src/shared/Robots/ModifsFiche.luau"), encoding="utf-8").read()
+    axes = {n: Vector([float(x) for x in v.split(",")]) for n, v in re.findall(r"(\w+) = Vector3.new\(([^)]*)\),\n", texte[:texte.index("Pieces")])}
+    choix = dict((x.split(":") + [""])[:2] for x in a.modifs.split(","))
+    mm = texture("Modifs/Tout", TEINTES.get("Coque")) or M["Coque"]
+    for n, seg, c in re.findall(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', texte):
+        base = next((k for k in sorted(choix, key=len, reverse=True) if seg.startswith(k)), None)
+        if not base: continue
+        sur = SUR.get(base, "Corps"); d = neufs[n].data; d.materials.clear(); d.materials.append(M["Accent"] if n.endswith("Lumiere") else mm)
+        pattes = [int(choix[base]) - 1] if choix[base] else range(8) if sur in ("Cuisse", "Tibia") else [None]
+        for q in pattes:
+            for cote in (1, -1) if seg == "PosteManche" else (1,):
+                axe = axes.get(seg, Vector()) * 1; axe = Vector((axe.x * cote, axe.y, axe.z))
+                objs.append((lien(n, d), sur + ("D" if q is not None else ""), q, B @ Matrix.Translation(axe + Vector([float(x) for x in c.split(",")])) @ B.inverted()))
+        if sur == "Pince":  # l'outil remplace les mâchoires
+            for o in [o for o, s2, q, _ in objs if q == pattes[0] and re.search("_Pince_(Int|Ext)", o.name)]:
+                objs = [x for x in objs if x[0] is not o]; bpy.data.objects.remove(o)
+    for o in neufs.values(): bpy.data.objects.remove(o)
 # turbos et voyants du canon : mêmes places que dans RobotPieces
 import bmesh
 for noms, seg, axe, places, taille in (
@@ -97,6 +126,16 @@ for x, l, h, n in ((.24, .1, .16, "Noyau"), (.3, .03, .05, "Accent")):
         me = bpy.data.meshes.new("rail"); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bm.to_mesh(me); bm.free(); me.materials.append(M[n])
         rails.append((lien("rail", me), c * x, l, h))
 autres = [(lien(o.name, o.data), seg, q, loc) for o, seg, q, loc in objs] if any("Autre" in im for im in images) else []
+# pilote : blocs de la taille d'un personnage ordinaire (dev/tests/pilote.test.luau ajoute sa pose)
+pilote = {}
+if any("Pilote" in im for im in images):
+    peau, haut, bas = mat("peau", (.8, .55, .38), .6), mat("haut", (.05, .25, .75), .7), mat("bas", (.03, .05, .1), .7)
+    for nom, taille, m in [("LowerTorso", (2, .4, 1), bas), ("UpperTorso", (2, 1.6, 1), haut), ("Head", (1.2, 1.2, 1.2), peau), ("Torso", (2, 2, 1), haut)] + [
+        (c + n, t, m) for c in ("Left", "Right") for n, t, m in (("UpperArm", (1, 1.17, 1), haut), ("LowerArm", (1, 1.05, 1), peau), ("Hand", (1, .3, 1), peau),
+            ("UpperLeg", (1, 1.22, 1), bas), ("LowerLeg", (1, 1.19, 1), bas), ("Foot", (1, .3, 1), peau), (" Arm", (1, 2, 1), peau), (" Leg", (1, 2, 1), bas))]:
+        me = bpy.data.meshes.new(nom); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
+        bmesh.ops.scale(bm, verts=bm.verts, vec=(taille[0] * .98, taille[2] * .98, taille[1])); bm.to_mesh(me); bm.free(); me.materials.append(m)
+        pilote[nom] = lien(nom, me)
 def cf(v): return B @ Matrix(((v[3], v[4], v[5], v[0]), (v[6], v[7], v[8], v[1]), (v[9], v[10], v[11], v[2]), (0, 0, 0, 1))) @ B.inverted()
 
 # sol : même relief que le test
@@ -127,6 +166,9 @@ for i in nums[k::n]:
             m = q is not None and seg[:-1] == "Pince" and r["Pattes"][q].get("Machoires")
             if m: rep = rep @ cf(m[1 if "Ext" in o.name else 0])
             o.matrix_world = rep @ loc
+    for nom, o in pilote.items():
+        o.hide_render = nom not in im.get("Pilote", {})
+        if not o.hide_render: o.matrix_world = cf(im["Pilote"][nom])
     for o, nom, loc in armes:
         o.hide_render = im.get("Arme", {}).get("Nom") != nom
         if not o.hide_render: o.matrix_world = cf(im["Arme"]["Place"]) @ loc

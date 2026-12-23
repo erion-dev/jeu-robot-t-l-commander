@@ -3,7 +3,7 @@
 	se bat vraiment et des robots IA. Chaque partie doit commencer, se jouer sans erreur, donner un gagnant, puis rendre l'arène libre.
 	  lune run dev/tests/partie.test.luau                     les règles, puis tous les modes sur l'arène
 	  lune run dev/tests/partie.test.luau Royale Abysses 2    un mode, une carte, deux joueurs ; Passages : arrivées, départs, demandes absurdes ;
-	                                                       Elans : le dash d'un joueur, vu par le serveur
+	                                                       Elans : le dash d'un joueur, vu par le serveur ; Pilotes : éjectés, attrapés, lancés
 ]]
 
 local process = require("@lune/process")
@@ -143,6 +143,11 @@ serveur.lancer()
 serveur.avancer(1)
 local Conduite = serveur.charger("src/shared/Robots/Conduite.luau")
 local CombatService = serveur.charger("src/server/Services/CombatService.luau")
+-- Chaque robot de joueur a des modifications tirées au hasard, comme au garage.
+local Modifs = serveur.charger("src/shared/Robots/Modifs.luau")
+serveur.charger("src/server/Services/PreferencesService.luau").robot = function()
+	return Modifs.ecrire(Modifs.hasard(0.7, math.random))
+end
 local carte = Liste.Cartes[nomCarte]
 local lieu = { Murs = Murs.nouveau(carte), Rayon = { FilterDescendantsInstances = { serveur.monde:FindFirstChild("Arene") } } }
 local Relief = serveur.charger("src/shared/Cartes/Relief.luau")
@@ -198,6 +203,33 @@ serveur.image = function(dt: number)
 				coups[j] = serveur.temps + 0.75
 				serveur.envoyer(j, "Frapper", math.atan2(-vers.X, -vers.Z), 0)
 			end
+		end
+	end
+end
+
+-- Chaque joueur : dans son robot (son personnage attend, ancré, dans le public), à pied entre les murs, ou dans une seule pince.
+local function pilotes(quand: string)
+	local tenus = {}
+	for _, m in serveur.robots() do
+		local id = m:GetAttribute("Captif")
+		if id then
+			assert(not tenus[id] and not m:GetAttribute("Detruit"), `{quand} : captif de deux robots, ou d'une épave`)
+			tenus[id] = m.Name
+		end
+	end
+	for _, j in joueurs do
+		local r = j.Character.PrimaryPart
+		local carte2 = Liste.Cartes[j:GetAttribute("Carte") or Liste.Accueil]
+		local robot = serveur.monde:FindFirstChild("Robots"):FindFirstChild(`Robot_{j.UserId}`)
+		assert(j:GetAttribute("Captif") == tenus[j.UserId], `{quand} : {j.Name} captif de {j:GetAttribute("Captif")}, mais {tenus[j.UserId]} le tient`)
+		if carte2.Nom == Liste.Accueil then
+			assert(not r.Anchored and not j:GetAttribute("APied"), `{quand} : bloqué dans le hangar`)
+		elseif j:GetAttribute("APied") then
+			assert(not robot or robot:GetAttribute("Detruit"), `{quand} : à pied avec un robot`)
+			assert(r.Anchored == (j:GetAttribute("Captif") ~= nil), `{quand} : ancré à pied`)
+			assert(Plan.dedans(carte2, r.Position - carte2.Centre, 0), `{quand} : {j.Name} à pied hors de la carte`)
+		else
+			assert(r.Anchored and (not robot or not robot:GetAttribute("Detruit")), `{quand} : toujours aux commandes d'une épave`)
 		end
 	end
 end
@@ -267,10 +299,11 @@ for _, mode in Modes.Liste do
 		end
 	end
 	regarder()
-	while etat() ~= "Fin" and serveur.temps - depart < 900 do
+	while etat() ~= "Fin" and serveur.temps - depart < 1300 do
 		serveur.avancer(0.5)
 		sain(`{mode.Nom} à {math.round(serveur.temps - depart)} s`)
 		etats[etat() or "rien"] = true
+		pilotes(mode.Nom)
 		regarder()
 		plus = math.max(plus, #serveur.robots())
 		for _, m in serveur.robots() do
@@ -437,6 +470,199 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 	serveur.image = memoire
 	RobotService.refaire(un)
 	print(`élans : OK, {math.round(longs / nombre * 10) / 10} studs en moyenne ; course : {math.round(courses["course"] * 10) / 10} studs/s`)
+end
+
+-- Le pilote d'un robot détruit : éjecté, attrapé par une pince, secoué, lancé, qui se débat, qui s'en va, puis de retour aux commandes.
+if not choisi or choisi == "Tous" or choisi == "Pilotes" then
+	local CFrame = roblox.CFrame
+	local RobotService = serveur.charger("src/server/Services/RobotService.luau")
+	local PiloteService = serveur.charger("src/server/Services/PiloteService.luau")
+	local Cartes = serveur.charger("src/server/Services/CarteService.luau")
+	local Pilote = serveur.charger("src/shared/Robots/Pilote.luau")
+	local memoire = serveur.image
+	serveur.image = nil
+	serveur.envoyer(joueurs[1], "Invoquer", 0)
+	local un = joueurs[1]
+	local deux = serveur.entrer("Costaud")
+	table.insert(joueurs, deux)
+	serveur.avancer(0.5)
+	Cartes.aller(deux, nomCarte)
+	serveur.avancer(1)
+	local vus = {}
+	serveur.annonce = function(nom, action)
+		if nom == "PiloteVu" then
+			vus[action] = (vus[action] or 0) + 1
+		end
+	end
+	local function robotDe(j: any): any
+		return serveur.monde:FindFirstChild("Robots"):FindFirstChild(`Robot_{j.UserId}`)
+	end
+	-- Détruit le robot de `un`, le met devant celui de `deux`, qui referme sa pince dessus.
+	local function prendre(): (any, any)
+		RobotService.refaire(un)
+		RobotService.refaire(deux)
+		serveur.avancer(3.5)
+		pilotes("aux commandes")
+		CombatService.user(robotDe(un), 1e4)
+		assert(un:GetAttribute("APied") and not un.Character.PrimaryPart.Anchored and un:GetAttribute("Revient"), "il n'est pas sorti de son robot")
+		pilotes("éjecté")
+		serveur.avancer(0.2)
+		assert((un.Character.PrimaryPart.Position - robotDe(un).PrimaryPart.Position).Magnitude < 20, "il est sorti loin de son robot")
+		serveur.avancer(Pilote.Prise.Repit)
+		local modele = robotDe(deux)
+		local r = modele.PrimaryPart
+		un.Character:PivotTo(CFrame.new(r.Position + Vector3.new(6, 0, 1)))
+		modele:SetAttribute("ViseeLacet", -math.pi / 2 % (2 * math.pi)) -- il regarde vers +X
+		serveur.envoyer(deux, "Arracher", true, 0, 0)
+		serveur.avancer(0.15)
+		assert(un:GetAttribute("Captif") == modele.Name and modele:GetAttribute("Captif") == un.UserId, "la pince ne l'a pas attrapé")
+		serveur.envoyer(deux, "Arracher", false, 0, 0)
+		serveur.avancer(0.3)
+		assert(un:GetAttribute("Captif"), "lâcher la touche après l'avoir pris ne le lance pas")
+		pilotes("pris")
+		return modele, r
+	end
+	-- Émotes : le serveur les donne à un robot tranquille, et les arrête dès qu'il bouge, agit ou est touché.
+	RobotService.refaire(un)
+	RobotService.refaire(deux)
+	serveur.avancer(3.5)
+	local danseur = robotDe(un)
+	local function demander(cle: any): string?
+		serveur.envoyer(un, "Emote", cle)
+		serveur.avancer(0.7)
+		return danseur:GetAttribute("Emote")
+	end
+	for _, x in { "Rien", 3, {}, 0 / 0, "", true } :: { any } do
+		assert(not demander(x), "une émote qui n'existe pas")
+	end
+	assert(demander("Danse"):match("^Danse#%d+$") and danseur:GetAttribute("Emote"), "il ne danse pas")
+	serveur.avancer(8)
+	assert(danseur:GetAttribute("Emote"), "la danse s'arrête toute seule")
+	assert(demander("Salut"):match("^Salut#"), "il ne passe pas à une autre émote")
+	serveur.avancer(3)
+	assert(not danseur:GetAttribute("Emote"), "le salut ne finit pas")
+	for cas, faire in {
+		coup = function()
+			serveur.envoyer(un, "Frapper", 0, 0)
+		end,
+		garde = function()
+			serveur.envoyer(un, "Bloquer", true)
+		end,
+		blessure = function()
+			CombatService.user(danseur, 3)
+		end,
+		marche = function()
+			for _ = 1, 20 do
+				danseur.PrimaryPart.CFrame += Vector3.new(0, 0, 11 * serveur.PAS)
+				serveur.avancer(serveur.PAS)
+			end
+		end,
+	} do
+		assert(demander("Pompes"), `{cas} : l'émote ne part pas`)
+		faire()
+		serveur.avancer(0.1)
+		assert(not danseur:GetAttribute("Emote"), `{cas} n'arrête pas l'émote`)
+		serveur.envoyer(un, "Bloquer", false)
+		serveur.avancer(1.5)
+	end
+	print("émotes : OK")
+	-- Lancé.
+	local modele, r = prendre()
+	local ancien = robotDe(un)
+	serveur.envoyer(deux, "Arracher", true, 0, 0)
+	serveur.avancer(0.2)
+	assert(modele:GetAttribute("CaptifArme"), "le bras ne se prépare pas")
+	serveur.envoyer(deux, "Arracher", false, -math.pi / 2, 0.4)
+	serveur.avancer(0.1)
+	assert(not un:GetAttribute("Captif") and not modele:GetAttribute("Captif") and not modele:GetAttribute("CaptifArme"), "toujours tenu")
+	serveur.avancer(1)
+	pilotes("lancé")
+	assert((un.Character.PrimaryPart.Position - r.Position).Magnitude > 9, "il n'est pas parti")
+	assert(robotDe(un) == ancien, "son robot neuf arrive trop tôt")
+	serveur.avancer(Pilote.Retour)
+	pilotes("de retour")
+	assert(robotDe(un) ~= ancien and not un:GetAttribute("APied") and not un:GetAttribute("Revient"), "pas de robot neuf")
+	-- Il se débat ; la même pince ne le reprend pas aussitôt.
+	prendre()
+	for i = 1, 40 do
+		serveur.envoyer(un, "Debattre") -- deux fois d'un coup : une seule compte
+		serveur.envoyer(un, "Debattre")
+		if i < Pilote.Prise.Efforts then
+			assert(un:GetAttribute("Captif"), `dégagé après {i} appuis`)
+		end
+		serveur.avancer(0.1)
+	end
+	assert(not un:GetAttribute("Captif"), "il ne se dégage pas")
+	pilotes("dégagé")
+	-- Tenu longtemps : son robot neuf attend, puis vient.
+	modele = prendre()
+	serveur.avancer(Pilote.Retour - Pilote.Prise.Repit + 0.6)
+	assert(un:GetAttribute("Captif") and robotDe(un):GetAttribute("Detruit"), "le robot neuf n'a pas attendu")
+	serveur.avancer(Pilote.Prise.Duree)
+	pilotes("relâché")
+	assert(not un:GetAttribute("APied") and not robotDe(un):GetAttribute("Detruit"), "le robot neuf n'est pas venu")
+	-- Celui qui le tient est détruit ; il s'en va ; il réinitialise son personnage ; l'autre s'en va.
+	prendre()
+	CombatService.user(robotDe(deux), 1e4)
+	serveur.avancer(0.2)
+	assert(not un:GetAttribute("Captif") and un:GetAttribute("APied"), "tenu par une épave")
+	pilotes("porteur détruit")
+	modele = prendre()
+	Cartes.aller(un, Liste.Accueil)
+	serveur.avancer(0.3)
+	assert(not modele:GetAttribute("Captif"), "il tient quelqu'un qui est au hangar")
+	pilotes("parti")
+	serveur.avancer(1) -- entre deux voyages
+	Cartes.aller(un, nomCarte)
+	serveur.avancer(1)
+	assert(robotDe(un), "pas de robot en revenant")
+	pilotes("revenu")
+	modele = prendre()
+	serveur.habiller(un)
+	serveur.avancer(0.3)
+	assert(not modele:GetAttribute("Captif") and not un:GetAttribute("APied") and un.Character.PrimaryPart.Anchored, "personnage neuf mal placé")
+	prendre()
+	serveur.sortir(deux)
+	table.remove(joueurs, table.find(joueurs, deux))
+	serveur.avancer(0.3)
+	assert(un:GetAttribute("APied") and not un:GetAttribute("Captif"), "tenu par un joueur parti")
+	-- Tricheur : hors de la carte, il est ramené. Et quelqu'un qui n'est pas pris ne se débat de rien.
+	un.Character:PivotTo(CFrame.new(carte.Centre + Vector3.new(0, 5, 900)))
+	serveur.envoyer(un, "Debattre")
+	serveur.avancer(0.2)
+	pilotes("ramené")
+	-- Un robot IA l'attrape et le lance, tout seul.
+	RobotService.refaire(un)
+	serveur.avancer(3.5)
+	serveur.envoyer(un, "Invoquer", 4)
+	serveur.avancer(5)
+	local pris, lances = vus.Prend, vus.Lance
+	for _ = 1, 400 do
+		if vus.Lance > lances then
+			break
+		end
+		local ia = nil
+		for _, m in serveur.robots() do
+			ia = if m:GetAttribute("Pilote") == 0 then m else ia
+		end
+		if not un:GetAttribute("APied") and robotDe(un) then
+			CombatService.user(robotDe(un), 1e4)
+		elseif ia and not un:GetAttribute("Captif") then
+			un.Character:PivotTo(ia.PrimaryPart.CFrame * CFrame.new(0, 0, -6))
+		end
+		serveur.avancer(0.25)
+		pilotes("avec un robot IA")
+	end
+	assert(vus.Prend > pris and vus.Lance > lances, "le robot IA ne l'attrape jamais, ou ne le lance pas")
+	assert(vus.Sort >= 8, `{vus.Sort} éjections annoncées`)
+	serveur.envoyer(un, "Invoquer", 0)
+	serveur.annonce = nil
+	serveur.image = memoire
+	RobotService.refaire(un)
+	serveur.avancer(1)
+	sain("pilotes")
+	assert(PiloteService.captif(robotDe(un)) == nil)
+	print(`pilotes : OK, {vus.Sort} éjections, {vus.Prend} prises, {vus.Lance} fois relâchés`)
 end
 
 -- Ceux qui arrivent, partent, arrêtent, ou demandent n'importe quoi.

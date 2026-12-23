@@ -113,19 +113,34 @@ Plan.piece(c, "Conteneur", C(70, 0, -64) * A(0, 0.05, 0), 1.15, { Teinte = Color
 Plan.piece(c, "Caisse", C(60, 0, -74) * A(0, 0.5, 0))
 Plan.piece(c, "Tuyaux", C(LARGE - 0.6, 13, 30) * A(0, math.pi / 2, 0))
 
--- Côté gauche : robot prêt à partir, réserve.
-local pret = C(-66, 0, 10) * A(0, -math.pi / 2, 0)
-baie(pret, nil, -0.25)
-Plan.piece(c, "Console", pret * C(0, 0, -10.5))
-Plan.lampe(c, (pret * C(0, 15, -3)).Position, Plan.Chaud, 26, 2.2)
+-- Côté gauche : le garage. Chacun y voit son propre robot, sur un plateau qui tourne (GarageController), et change ses pièces et ses couleurs.
+local garage = C(-62, 0, 10) * A(0, -math.pi / 2, 0)
+Plan.cylindre(c, 21, 0.5, garage * C(0, -0.17, 0), "Neon", ORANGE, true)
+Plan.cylindre(c, 20, 0.5, garage * C(0, -0.12, 0), "Pont", SOMBRE, true)
+Plan.piece(c, "Socle", garage)
+Plan.bloc(c, V(9, 8, 9), garage * C(0, 5, 0), "SmoothPlastic", SOMBRE).Barriere = true
+for _, x in { -1, 1 } do
+	Plan.piece(c, "Bras", garage * C(x * 10.5, 0, 7) * A(0, rad(x * 58), 0), 1.05)
+	Plan.piece(c, "Console", garage * C(x * 12.5, 0, -5) * A(0, rad(x * 50), 0))
+	-- Le fond : un grand panneau sombre entre deux rampes de lumière.
+	Plan.bloc(c, V(0.7, 21, 0.5), garage * C(x * 15.4, 12.6, 15.6), "Neon", ORANGE, true)
+	Plan.bloc(c, V(1.6, 23, 1.6), garage * C(x * 16.6, 12.4, 15.6), "Blindage", SOMBRE, true)
+	Plan.bloc(c, V(0.4, 14, 0.4), garage * C(x * 10.4, 10.5, 15.5), "Neon", Plan.Bleu, true)
+end
+Plan.bloc(c, V(32, 23, 0.6), garage * C(0, 12.4, 16), "Pont", Color3.fromRGB(70, 74, 86), true)
+Plan.lampe(c, (garage * C(-9, 17, -14)).Position, Plan.Chaud, 44, 10, { Vers = (garage * C(0, 4, 0)).Position, Ombre = true, Angle = 62 })
+Plan.lampe(c, (garage * C(9, 12, -13)).Position, Plan.Froid, 40, 5, { Vers = (garage * C(0, 5, 0)).Position, Angle = 70 })
+Plan.lampe(c, (garage * C(0, 16, 11)).Position, Plan.Bleu, 26, 1.6)
+local zone = garage * C(0, 0, -15.5)
+Plan.bloc(c, V(11, 0.5, 6.6), zone * C(0, -0.14, 0), "Neon", ORANGE, true)
+Plan.bloc(c, V(10.4, 0.5, 6), zone * C(0, -0.09, 0), "Pont", SOMBRE, true)
+c.Garage = { Cadre = garage, Zone = zone }
 Plan.piece(c, "Conteneur", C(-69, 0, 41) * A(0, 0.06, 0), 1.15, { Teinte = Color3.fromRGB(255, 190, 150) })
 Plan.piece(c, "Caisse", C(-57, 0, 46) * A(0, -0.25, 0))
 Plan.piece(c, "Caisse", C(-56.4, 0, 40) * A(0, 0.12, 0), 0.8)
 Plan.piece(c, "Citerne", C(-69, 0, -68) * A(0, 1, 0), 1.15)
 Plan.piece(c, "Caisse", C(-59, 0, -76) * A(0, 0.2, 0))
 Plan.piece(c, "Caisse", C(-56.8, 4.95, 45.8) * A(0, 0.3, 0), 0.62)
-Plan.piece(c, "Rambarde", pret * C(-9.5, 0, -4) * A(0, math.pi / 2, 0))
-Plan.piece(c, "Rambarde", pret * C(9.5, 0, -4) * A(0, math.pi / 2, 0))
 
 -- Grands ventilateurs au-dessus de l'entrée et sur les côtés, piliers autour de la statue.
 for _, x in { -36, 36 } do

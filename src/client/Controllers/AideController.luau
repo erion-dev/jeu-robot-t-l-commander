@@ -18,7 +18,7 @@ local Accent, BLANC = C.Accent, C.Blanc
 -- Au clavier et à la manette, les touches sont celles des paramètres. Au doigt : le nom des boutons à l'écran.
 local TACTILE: { [string]: string } = {
 	Bouger = "Manche", Frapper = "COUP", Saisir = "ARRACHER", Lancer = "LANCER", Laser = "TIR", Mode = "RAFALE", Bloquer = "BLOQUER",
-	Sauter = "SAUT", Dash = "DASH", Sprint = "SPRINT", Grenade = "GRENADE", Remettre = "REMETTRE", Invoquer = "En haut",
+	Sauter = "SAUT", Dash = "DASH", Sprint = "SPRINT", Grenade = "GRENADE", Remettre = "REMETTRE", Emote = "En haut", Invoquer = "En haut",
 	Hangar = "En haut", Reglages = "En haut", Cacher = "?",
 }
 -- Ordre de la liste. Le texte de certaines lignes change en jeu (voir `montrer`).
@@ -34,6 +34,7 @@ local LISTE = {
 	{ "Sprint", "Maintenir : courir" },
 	{ "Grenade", "Grenade" },
 	{ "Remettre", "Se remettre une patte" },
+	{ "Emote", "Émotes" },
 	{ "Invoquer", "Modes de jeu" },
 	{ "Hangar", "Retour au hangar" },
 	{ "Reglages", "Paramètres" },

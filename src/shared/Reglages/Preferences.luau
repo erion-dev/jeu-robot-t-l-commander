@@ -2,6 +2,8 @@
 -- Réglages de chaque joueur : touches, sensibilité, viseur, son. Aucun accès au jeu ici : le même code sert à l'écran, au serveur
 -- (qui ne garde que ce qui passe par `valider`) et aux tests.
 
+local Modifs = require(script.Parent.Parent.Robots.Modifs)
+
 local Preferences = {}
 
 export type Appareil = "Clavier" | "Manette"
@@ -42,6 +44,7 @@ export type Valeurs = {
 	ListeTouches: boolean,
 	BoutonsTactiles: number,
 	Film: boolean,
+	Robot: string, -- ses modifications et ses couleurs (texte de Modifs.ecrire), choisies au garage
 }
 
 -- Dans l'ordre du menu. Se déplacer reste aux touches de Roblox.
@@ -56,6 +59,7 @@ Preferences.Actions = {
 	{ Cle = "Mode", Texte = "Changer de laser", Clavier = "C", Manette = "DPadRight" },
 	{ Cle = "Grenade", Texte = "Grenade", Clavier = "T", Manette = "DPadUp" },
 	{ Cle = "Remettre", Texte = "Se remettre une patte", Clavier = "G", Manette = "DPadDown" },
+	{ Cle = "Emote", Texte = "Émotes", Clavier = "V", Manette = "ButtonY" },
 	{ Cle = "Invoquer", Texte = "Menu des modes de jeu", Clavier = "B", Manette = "DPadLeft" },
 	{ Cle = "Hangar", Texte = "Retour au hangar", Clavier = "L", Manette = "" },
 	{ Cle = "Cacher", Texte = "Montrer ou cacher les touches", Clavier = "H", Manette = "ButtonL3" },
@@ -210,6 +214,7 @@ function Preferences.valider(x: any): Valeurs
 	local image = source.ViseurImage
 	v.ViseurImage = if type(image) == "number" and image >= 1 and image < Preferences.ImageMax and image % 1 == 0 then image else 0
 	v.ViseurAvecImage = v.ViseurAvecImage and v.ViseurImage > 0
+	v.Robot = Modifs.ecrire(Modifs.lire(source.Robot))
 	local touches: any = actuelles(if type(source.Touches) == "table" then source.Touches else {})
 	for _, appareil in { "Clavier", "Manette" } :: { Appareil } do
 		local prises: { [string]: boolean } = {}

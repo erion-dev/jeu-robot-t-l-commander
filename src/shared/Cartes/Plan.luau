@@ -63,8 +63,9 @@ export type Carte = {
 	Gerbes: { Gerbe },
 	Departs: { CFrame }, -- places de départ des robots, au sol, tournées vers le centre
 	Pilotes: { CFrame }, -- où se tiennent les joueurs
+	Garage: { Cadre: CFrame, Zone: CFrame }?, -- où l'on change son robot : le plateau, et la plaque au sol qui ouvre le garage
 	Largages: { Vector3 }, -- où tombent les armes
-	Zone: Vector3, -- milieu de la zone à tenir (mode Roi de la zone) : dégagé sur 10 studs autour
+	Zone: Vector3, -- milieu de la zone à tenir (mode Roi de la zone) : dégagé sur 14 studs autour
 	Ambiance: any,
 	Plafond: number?, -- hauteur du plafond ; nil : à ciel ouvert
 	Eau: boolean?, -- sous l'eau : on retombe lentement (Turbo)
@@ -139,6 +140,9 @@ local CONTOURS: { [string]: { { any } } } = {
 	Eventail = {},
 	Algue = {},
 }
+
+-- D'où vient chaque contour, pour le refaire quand la carte grandit : une pièce et son rang dans CONTOURS, ou un robot.
+local sources: { [Bloc]: { Piece: Piece?, Rang: number?, Robot: Robot? } } = {}
 
 function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, enclos: Enclos, limite: number, bord: number): Carte
 	return {
@@ -217,9 +221,10 @@ function Plan.piece(c: Carte, nom: string, cadre: CFrame, taille: (number | Vect
 	local p: Piece = { Nom = nom, Cadre = cadre, Taille = k, Teinte = o.Teinte, Lueur = o.Lueur, Anime = o.Anime }
 	table.insert(c.Pieces, p)
 	if not o.Leger then
-		for _, x in CONTOURS[nom] do
+		for rang, x in CONTOURS[nom] do
 			local b = Plan.bloc(c, x[2] * k, cadre * C(x[3] * k) * CFrame.Angles(0, x[4] or 0, 0), "Blindage", Plan.Acier)
 			b.Forme, b.Contour = x[1], true
+			sources[b] = { Piece = p, Rang = rang }
 		end
 	end
 	return p
@@ -274,13 +279,16 @@ local function agrandir(cf: CFrame, k: number): CFrame
 end
 
 -- Contour solide d'une patte géante : la cuisse et le tibia.
-local function contourPatte(c: Carte, cadre: CFrame, k: number, pose: any)
+local function contourPatte(c: Carte, r: Robot, k: number, pose: any)
+	local cadre = r.Cadre
 	for _, x in { { pose.Cuisse, mesures.HancheVersGenou, 0.75 }, { pose.Tibia, mesures.GenouVersCheville, 0.62 } } do
 		local os2: Vector2 = x[2]
 		local axe = V(os2.X, os2.Y, 0)
 		local base: CFrame = cadre * agrandir(x[1], k)
 		local milieu = base * CFrame.Angles(0, 0, math.atan2(axe.Y, axe.X)) * C(axe.Magnitude * k / 2, 0, 0)
-		Plan.bloc(c, V(axe.Magnitude * k, x[3] * k, x[3] * 0.62 * k), milieu, "Blindage", Plan.Acier).Contour = true
+		local b = Plan.bloc(c, V(axe.Magnitude * k, x[3] * k, x[3] * 0.62 * k), milieu, "Blindage", Plan.Acier)
+		b.Contour = true
+		sources[b] = { Robot = r }
 	end
 end
 
@@ -295,9 +303,10 @@ function Plan.patte(c: Carte, hanche: Vector3, pied: Vector3, k: number, solide:
 	local pose = Cinematique.patte(CFrame.identity, V(0, 0, 0), mesures, (pied - hanche) / k, ouverture or 0)
 	local liste = {}
 	ajouterPatte(liste, "D", pose)
-	table.insert(c.Robots, { Cadre = C(hanche), Echelle = k, Segments = liste, Genre = "Patte" })
+	local r: Robot = { Cadre = C(hanche), Echelle = k, Segments = liste, Genre = "Patte" }
+	table.insert(c.Robots, r)
 	if solide then
-		contourPatte(c, C(hanche), k, pose)
+		contourPatte(c, r, k, pose)
 	end
 end
 
@@ -328,6 +337,7 @@ function Plan.robot(c: Carte, cadre: CFrame, k: number, x: Pose?, solide: boolea
 		{ Segment = "Tourelle", Cadre = vise.Tourelle },
 		{ Segment = "Canon", Cadre = vise.Canon },
 	}
+	local robot: Robot = { Cadre = cadre, Echelle = k, Segments = liste, Genre = "Robot" }
 	local r = p.Rayon or Arachnide.RayonPied
 	for i, patte in Arachnide.Pattes do
 		if (p.Pattes or "99999999"):sub(i, i) ~= "0" then
@@ -335,7 +345,7 @@ function Plan.robot(c: Carte, cadre: CFrame, k: number, x: Pose?, solide: boolea
 			local pose = Cinematique.patte(corps, patte.Hanche, mesures, pied, 0)
 			ajouterPatte(liste, patte.Cote, pose)
 			if solide then
-				contourPatte(c, cadre, k, pose)
+				contourPatte(c, robot, k, pose)
 			end
 		end
 	end
@@ -344,9 +354,119 @@ function Plan.robot(c: Carte, cadre: CFrame, k: number, x: Pose?, solide: boolea
 		for _, d in { { 5.6, 2.6, 4.7 }, { 5.6, 2, 7.6 } } do
 			local b = Plan.cylindre(c, d[1] * k, d[2] * k, cadre * agrandir((if d[3] > 6 then tete else corps) * C(0, d[3], 0), k), "Blindage", Plan.Acier)
 			b.Contour = true
+			sources[b] = { Robot = robot }
 		end
 	end
-	table.insert(c.Robots, { Cadre = cadre, Echelle = k, Segments = liste, Genre = "Robot" })
+	table.insert(c.Robots, robot)
+end
+
+-- Pièces à étages qu'on enjambe : leur bas doit rester sous `Marche`, elles grandissent donc moins vers le haut.
+local SAGES: { [string]: number } = { Moule = 1, Fourneau = 1.5, Ferraille = 1.28 }
+
+-- Haut d'une pièce posée sur sa base, d'après ses contours ; nil si elle n'est pas posée (roue, tuyau, poisson...).
+local function dessus(nom: string): number?
+	local haut: number? = nil
+	for _, x in CONTOURS[nom] do
+		local demi, y = x[2].Y / 2, x[3].Y
+		if y - demi < -0.5 then
+			return nil
+		end
+		haut = math.max(haut or 0, y + demi)
+	end
+	return haut
+end
+
+-- Agrandit une carte finie : `k` fois plus large et plus longue. En hauteur, ce qu'on enjambe ou gravit (jusqu'à `seuil`, d'habitude
+-- `Marche`) ne change pas ; au-dessus, tout grandit `h` fois (`k` si on ne dit rien : mêmes proportions). Ce qui se touchait se touche encore.
+function Plan.agrandir(c: Carte, k: number, hautes: number?, seuil: number?): Carte
+	local h: number, bas0: number = hautes or k, seuil or Plan.Marche
+	local function monter(y: number): number
+		return if y <= bas0 then y else bas0 + (y - bas0) * h
+	end
+	local function place(p: Vector3): Vector3
+		return V(p.X * k, monter(p.Y), p.Z * k)
+	end
+	local function cadrer(cf: CFrame): CFrame
+		return cf.Rotation + place(cf.Position)
+	end
+
+	for _, p in c.Pieces do
+		local haut = dessus(p.Nom)
+		local y = p.Cadre.Position.Y
+		local fois = k
+		if SAGES[p.Nom] then
+			fois = SAGES[p.Nom]
+		elseif haut and p.Cadre.UpVector.Y > 0.999 then
+			fois = (monter(y + haut * p.Taille.Y) - monter(y)) / (haut * p.Taille.Y)
+		end
+		p.Cadre, p.Taille = cadrer(p.Cadre), p.Taille * V(k, fois, k)
+	end
+	local avant: { [Robot]: CFrame } = {}
+	for _, r in c.Robots do
+		avant[r] = r.Cadre
+		r.Cadre, r.Echelle = cadrer(r.Cadre), r.Echelle * k
+	end
+	for _, b in c.Blocs do
+		local source = sources[b]
+		if source and source.Piece then
+			local p, x = source.Piece, CONTOURS[source.Piece.Nom][source.Rang :: number]
+			b.Taille, b.Cadre = x[2] * p.Taille, p.Cadre * C(x[3] * p.Taille) * CFrame.Angles(0, x[4] or 0, 0)
+		elseif source and source.Robot then
+			local r = source.Robot
+			local vu = avant[r]:ToObjectSpace(b.Cadre)
+			b.Taille, b.Cadre = b.Taille * k, r.Cadre * (vu.Rotation + vu.Position * k)
+		else
+			local cf, t = b.Cadre, b.Taille
+			local debout = V(math.abs(cf.RightVector.Y), math.abs(cf.UpVector.Y), math.abs(cf.LookVector.Y))
+			local axe = if debout.Y > 0.999 then "Y" elseif debout.X > 0.999 then "X" elseif debout.Z > 0.999 then "Z" else nil
+			if axe then
+				-- Un de ses côtés est vertical : son bas et son haut montent chacun à leur place.
+				local demi: number = (t :: any)[axe] / 2
+				local bas, haut = monter(cf.Y - demi), monter(cf.Y + demi)
+				local v = haut - bas
+				b.Taille = V(if axe == "X" then v else t.X * k, if axe == "Y" then v else t.Y * k, if axe == "Z" then v else t.Z * k)
+				b.Cadre = cf.Rotation + V(cf.X * k, (bas + haut) / 2, cf.Z * k)
+			else
+				b.Taille, b.Cadre = t * k, cadrer(cf)
+			end
+		end
+	end
+	for _, l in c.Lampes do
+		l.Place, l.Portee = place(l.Place), l.Portee * k
+		if l.Vers then
+			l.Vers = place(l.Vers)
+		end
+		if l.Tube then
+			l.Tube = l.Tube * V(k, 1, k)
+		end
+	end
+	for _, x in c.Coulees do
+		if x.Chute then
+			local y = x.Cadre.Position.Y
+			local bas, haut = monter(y - x.Taille.Y / 2), monter(y + x.Taille.Y / 2)
+			x.Cadre = x.Cadre.Rotation + V(x.Cadre.X * k, (bas + haut) / 2, x.Cadre.Z * k)
+			x.Taille = V(x.Taille.X * k, haut - bas, x.Taille.Z * k)
+		else
+			x.Cadre, x.Taille = cadrer(x.Cadre), x.Taille * V(k, 1, k)
+		end
+	end
+	for _, g in c.Gerbes do
+		g.Place, g.Large = place(g.Place), g.Large * k
+	end
+	for _, liste in { c.Departs, c.Pilotes } do
+		for i, cf in liste do
+			liste[i] = cadrer(cf)
+		end
+	end
+	for i, p in c.Largages do
+		c.Largages[i] = place(p)
+	end
+	local e: any = c.Enclos
+	c.Enclos = if e.Rayon then { Rayon = e.Rayon * k } else { Min = e.Min * k, Max = e.Max * k }
+	c.Zone, c.Limite, c.Bord = place(c.Zone), c.Limite * k, c.Bord * k
+	c.Plafond = if c.Plafond then monter(c.Plafond) else nil
+	c.Ambiance.Air.Densite *= 0.7 -- on doit encore se voir d'un bout à l'autre
+	return c
 end
 
 return Plan

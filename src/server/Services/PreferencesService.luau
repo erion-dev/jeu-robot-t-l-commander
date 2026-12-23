@@ -66,6 +66,12 @@ local function accueillir(joueur: Player, evenement: RemoteEvent)
 	end
 end
 
+-- Modifications et couleurs choisies par ce joueur (texte de Modifs.ecrire).
+function PreferencesService.robot(joueur: Player): string?
+	local e = etats[joueur]
+	return if e then e.Valeurs.Robot else nil
+end
+
 function PreferencesService.demarrer()
 	local ok, m = pcall(function()
 		return DataStoreService:GetDataStore("Preferences_v1")

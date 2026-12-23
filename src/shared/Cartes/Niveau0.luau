@@ -189,4 +189,4 @@ c.Ambiance = {
 	Poussiere = "Poussiere",
 	Son = "FondNiveau0",
 }
-return c
+return Plan.agrandir(c, 2, 1.5)

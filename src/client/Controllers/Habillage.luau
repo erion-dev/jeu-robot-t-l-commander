@@ -44,7 +44,8 @@ local COUPES: { [string]: { number } } = {
 local ICONES = {
 	"Coup", "Arracher", "Ramasser", "Lancer", "Tir", "Rafale", "Rayon", "Bloquer", "Saut", "Dash", "Sprint", "Grenade", "Remettre", "Hangar", "Reglages",
 	"Araignee", "Libre", "Duel", "Equipes", "Royale", "Roi", "Chacun", "Survie", "Touches", "Camera", "Viseur", "Son", "Equilibre", "Turbo", "Robot", "Serie",
-	"Fermer", "Aide", "Choisi", "Retour",
+	"Fermer", "Aide", "Choisi", "Retour", "Emote", "Garage", "Peinture", "Pince", "Marteau", "Scie", "Foreuse", "Poing", "Fourche", "Main", "Musique", "Coupe",
+	"Tour", "Haltere", "Colere", "Dodo", "Montrer", "Assis", "Flocon", "Plume", "Pointes", "Verin",
 }
 local ARENES = { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0" }
 
@@ -300,8 +301,8 @@ end
 
 -- Les boutons du haut de l'écran, chacun à sa place : { milieu, largeur }. Un seul endroit, pour qu'aucun n'en cache un autre.
 Habillage.Rangee = {
-	Hangar = { Jouer = { 0, 210 }, Reglages = { 134, 46 } },
-	Arene = { Jouer = { -88, 170 }, Hangar = { 88, 170 }, Reglages = { 202, 46 }, Aide = { 254, 46 } },
+	Hangar = { Garage = { -186, 150 }, Jouer = { 0, 210 }, Reglages = { 134, 46 }, Emote = { 186, 46 } },
+	Arene = { Jouer = { -88, 170 }, Hangar = { 88, 170 }, Reglages = { 202, 46 }, Aide = { 254, 46 }, Emote = { 306, 46 } },
 } :: { [string]: { [string]: { number } } }
 function Habillage.ranger(b: Bouton, nom: string, arene: boolean)
 	local x = Habillage.Rangee[if arene then "Arene" else "Hangar"][nom]

@@ -15,6 +15,7 @@ local Textures = Assets.Effets
 local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
+local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
 
 local EffetsController = {}
 
@@ -516,6 +517,33 @@ function EffetsController.coupArme(genre: string, position: Vector3, lourd: bool
 		secousse(position, 0.7)
 	else
 		EffetsController.griffe(position, ORANGE, 1.1)
+	end
+end
+
+-- Un outil monté au bout d'une patte touche. `vers` : sens du coup.
+function EffetsController.coupOutil(nom: string, position: Vector3, vers: Vector3, lourd: boolean)
+	local p = support(position, 1.6)
+	local couleur = Modifs.Outils[nom].Couleur or ORANGE
+	if nom == "Marteau" then
+		anneau(position, vers, if lourd then 13 else 9, 0.26, couleur, "Souffle")
+		eclats(position, HAUT, if LEGER then 2 else 4)
+		secousse(position, if lourd then 0.6 else 0.35)
+		SonController.jouer("Ferraille", p, 0.6)
+	elseif nom == "Scie" then
+		EffetsController.griffe(position, couleur, 1.2)
+		etincelles(p, if LEGER then 14 else 30, couleur, 28)
+		SonController.jouer("Lame", p, 1.35, 0.7)
+	elseif nom == "Foreuse" then
+		etincelles(p, if LEGER then 12 else 24, couleur, 55)
+		feu(p, 1, 1.8, 0.3, 4)
+		SonController.jouer("Lame", p, 0.7, 0.7)
+	elseif nom == "Poing" then
+		anneau(position, vers, 8, 0.22, couleur, "Souffle")
+		feu(p, 3, 2.6, 0.3, 9)
+		SonController.jouer("Dash", p, 1.3, 0.6)
+	elseif nom == "Fourche" then
+		crepiter(position, if lourd then 4.5 else 3, if lourd then 0.6 else 0.3, couleur)
+		etincelles(p, 12, couleur)
 	end
 end
 
@@ -1387,14 +1415,15 @@ local COUCHES_CONTINU: { Couche } = {
 local LONGUEUR_TRAIT = 11 -- un tir de rafale est un trait court, pas une corde tendue depuis le canon
 
 -- `continu` : pleine force dès la bouche ; sinon, le trait s'efface vers l'arrière.
-local function laser(origine: Vector3, duree: number, continu: boolean): Laser
+-- `gros` et `teinte` : selon le canon.
+local function laser(origine: Vector3, duree: number, continu: boolean, gros: number, teinte: Color3): Laser
 	local depart = support(origine, duree)
 	local tete = support(origine, duree)
-	eclair(tete, 12, duree, LASER)
+	eclair(tete, 12, duree, teinte)
 	emetteur(tete, {
 		Texture = "Halo",
-		Couleur = LASER,
-		Taille = { 1.2, 1.2 },
+		Couleur = teinte,
+		Taille = { 1.2 * gros, 1.2 * gros },
 		Transparence = { 0.2, 0.2 },
 		Vie = { duree, duree },
 	}).LockedToPart = true
@@ -1409,8 +1438,8 @@ local function laser(origine: Vector3, duree: number, continu: boolean): Laser
 		b.TextureMode = if couche.Vitesse then Enum.TextureMode.Static else Enum.TextureMode.Stretch
 		b.TextureLength = couche.Longueur or 1
 		b.TextureSpeed = couche.Vitesse or 0
-		b.Width0, b.Width1 = couche.Largeur * (if continu then 1 else 0.3), couche.Largeur
-		b.Color = ColorSequence.new(couche.Couleur)
+		b.Width0, b.Width1 = couche.Largeur * gros * (if continu then 1 else 0.3), couche.Largeur * gros
+		b.Color = ColorSequence.new(if couche.Couleur == LASER then teinte else couche.Couleur)
 		b.Transparency = if continu then NumberSequence.new(couche.Transparence) else NumberSequence.new(1, couche.Transparence)
 		b.LightEmission = 1
 		b.LightInfluence = 0
@@ -1519,15 +1548,26 @@ local function obstacles(ignorer: Model): RaycastParams
 	return rayon
 end
 
+-- Grosseur et couleur des tirs de ce robot.
+local GIVRE = Color3.fromRGB(150, 236, 255)
+local function calibre(modele: Model): (number, Color3)
+	local canon = Modifs.canon(Modifs.lire(modele:GetAttribute("Equipement")))
+	return canon.Gros, if canon.Ralentit then GIVRE else LASER
+end
+
 -- Départ d'un tir de rafale : éclat à la bouche et trait laser. `ignorer` : robot du tireur.
 function EffetsController.tir(cle: string, origine: Vector3, direction: Vector3, ignorer: Model)
+	local gros, teinte = calibre(ignorer)
 	local bouche = support(origine, 1)
-	eclair(bouche, 14, 0.06, LASER)
-	eclat(bouche, 3, LASER, 0.09)
-	anneau(origine, direction, 3.6, 0.2, LASER, "Souffle")
-	SonController.jouer("Rafale", bouche)
+	eclair(bouche, 14, 0.06, teinte)
+	eclat(bouche, 3 * gros, teinte, 0.09)
+	anneau(origine, direction, 3.6 * gros, 0.2, teinte, "Souffle")
+	if gros > 1.5 then
+		feu(bouche, 2, 2.4, 0.3, 5)
+	end
+	SonController.jouer("Rafale", bouche, 1.25 - 0.25 * gros, if gros < 1 then 0.7 else nil)
 	projectiles[cle] = {
-		Laser = laser(origine, Combat.Duree + 1, false),
+		Laser = laser(origine, Combat.Duree + 1, false, gros, teinte),
 		Origine = origine,
 		Position = origine,
 		Direction = direction,
@@ -1543,13 +1583,14 @@ local rayons: { [Model]: Rayon } = {}
 function EffetsController.rayon(modele: Model, origine: Vector3, but: Vector3)
 	local x = rayons[modele]
 	if not x then
-		local trait = laser(origine, 5, true)
+		local _, teinte = calibre(modele)
+		local trait = laser(origine, 5, true, 1, teinte)
 		local etincelle = table.clone(TRAITS)
-		etincelle.Couleur = ColorSequence.new(BLANC, LASER)
+		etincelle.Couleur = ColorSequence.new(BLANC, teinte)
 		etincelle.Debit = if LEGER then 25 else 60
 		local gerbe = emetteur(trait.Tete, etincelle)
 		gerbe.Enabled = true
-		eclair(trait.Depart, 14, 5, LASER)
+		eclair(trait.Depart, 14, 5, teinte)
 		SonController.jouer("Rayon", trait.Depart)
 		x = { Laser = trait, But = but, Point = but, Fin = 0, Gerbe = gerbe, Obstacles = obstacles(modele), Marque = 0 }
 		rayons[modele] = x

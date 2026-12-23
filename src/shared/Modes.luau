@@ -74,16 +74,24 @@ function Modes.camp(mode: Mode, i: number): number
 	return if mode.Cle == "Survie" then 1 else (i - 1) % 2 + 1
 end
 
--- Places de départ. `places` : toutes celles de la carte ; `camps` : le camp de chaque robot. Deux camps partent des deux bouts ;
+-- Écart voulu entre deux adversaires au départ, en studs : assez pour s'élancer, pas au point de se chercher.
+Modes.Ecart = 190
+
+-- Note d'une place à cette distance des adversaires : le plus loin possible jusqu'à `Ecart`, puis le moins loin.
+function Modes.noter(distance: number): number
+	return if distance <= Modes.Ecart then distance else Modes.Ecart - (distance - Modes.Ecart) * 0.5
+end
+
+-- Places de départ. `places` : toutes celles de la carte ; `camps` : le camp de chaque robot. Deux camps partent de deux bouts ;
 -- chacun pour soi, ils sont le plus loin possible les uns des autres. Rend l'indice d'une place par robot.
 function Modes.placer(places: { Vector3 }, camps: { number }): { number }
 	local n = #places
 	local choix: { number } = {}
 	local pris: { [number]: boolean } = {}
-	local a, b, record = 1, math.min(2, n), -1
+	local a, b, record = 1, math.min(2, n), -math.huge
 	for i = 1, n do
 		for j = i + 1, n do
-			local d = (places[i] - places[j]).Magnitude
+			local d = Modes.noter((places[i] - places[j]).Magnitude)
 			if d > record + 1 then
 				a, b, record = i, j, d
 			end
@@ -151,7 +159,7 @@ end
 
 -- ---- Roi de la zone
 
-Modes.RayonRoi = 10
+Modes.RayonRoi = 14
 
 -- Camp qui tient la zone d'après le nombre de robots de chaque camp dedans : 0 personne, 3 disputée.
 function Modes.tient(un: number, deux: number): number

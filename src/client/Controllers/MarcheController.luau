@@ -1,5 +1,5 @@
 --!strict
--- Le joueur à pied, dans le hangar : sa course, son dash (Eclair : il s'arrête net devant un mur), le trait de lumière que tout
+-- Le joueur à pied, dans le hangar, ou dans une arène quand son robot est détruit : sa course, son dash (Eclair : il s'arrête net devant un mur), le trait de lumière que tout
 -- le monde voit derrière quelqu'un qui dashe, et la sensibilité de la vue de Roblox à la manette et au doigt.
 
 local Players = game:GetService("Players")
@@ -11,6 +11,7 @@ local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Eclair = require(ReplicatedStorage.Shared.Robots.Eclair)
 local Regard = require(ReplicatedStorage.Shared.Reglages.Regard)
+local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
 local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
@@ -18,7 +19,6 @@ local VisionController = require(script.Parent.VisionController)
 
 local MarcheController = {}
 
-local HANGAR = Liste.Cartes[Liste.Accueil]
 local SERRE: Murs.Corps = { Rayon = 0.7, Bas = 2.4, Haut = 4.6, Bord = 0.9 } -- en marchant : Roblox l'arrête avant, ceci n'est qu'une sécurité
 local PLAT = Vector3.new(1, 0, 1)
 local REPOS = 1.1 -- secondes entre deux dashs
@@ -33,8 +33,8 @@ local boutonCourse: Habillage.Bouton
 local tenue = false -- touche de course enfoncée
 local doigt = false -- course lancée au doigt : elle dure jusqu'à l'arrêt, ou un second appui
 local bouge = 0 -- dernière fois qu'il a bougé
-local murs = Murs.nouveau(HANGAR)
-local bon: Vector3? -- dernière place sûre dans le hangar, au niveau des pieds
+local murs = Murs.nouveau(Liste.Cartes[Liste.Accueil]) -- ceux de la carte où l'on est
+local bon: Vector3? -- dernière place sûre, au niveau des pieds
 local avant: Vector3? -- direction regardée à l'image d'avant
 local aPied = false
 local traines: { [Player]: number } = {} -- dernier dash vu de chacun
@@ -48,10 +48,10 @@ local function racineDe(j: Player): (BasePart?, Humanoid?)
 	return p:FindFirstChild("HumanoidRootPart") :: BasePart?, p:FindFirstChildOfClass("Humanoid")
 end
 
--- Ses pieds, vus du centre du hangar.
+-- Ses pieds, vus du centre de la carte.
 local function pieds(racine: BasePart, h: Humanoid): Vector3
 	local haut = if h.RigType == Enum.HumanoidRigType.R15 then h.HipHeight + racine.Size.Y / 2 else 3
-	return racine.Position - HANGAR.Centre - Vector3.new(0, haut, 0)
+	return racine.Position - murs.Carte.Centre - Vector3.new(0, haut, 0)
 end
 
 -- `oui` : le joueur dirige son personnage, pas un robot.
@@ -133,10 +133,14 @@ function MarcheController.dash()
 	VisionController.elancer()
 end
 
--- Après chaque image de physique : les murs du hangar tiennent, même si l'image saccade.
+-- Après chaque image de physique : les murs tiennent, même si l'image saccade.
 local function garder(dt: number)
 	local racine, h = racineDe(joueur)
-	if not (aPied and racine and h) or racine.Anchored or h.Health <= 0 or (racine.Position - HANGAR.Centre).Magnitude > 400 then
+	local carte = DecorController.carte()
+	if murs.Carte ~= carte then
+		murs, bon = Murs.nouveau(carte), nil
+	end
+	if not (aPied and racine and h) or racine.Anchored or h.Health <= 0 or (racine.Position - carte.Centre).Magnitude > 700 then
 		bon = nil
 		return
 	end
@@ -164,7 +168,8 @@ local function trainer(dt: number)
 		vus[j] = if racine then racine.Position else nil
 		if j ~= joueur and racine and personnage and camera and ancienne and not racine.Anchored then
 			local fait = (racine.Position - ancienne) * PLAT
-			local vite = fait.Magnitude > math.max(RAPIDE * dt, 1.2) and fait.Magnitude < 20
+			-- Un dash le déplace d'un coup sans lui donner de vitesse ; lancé par un robot, il en a.
+			local vite = racine.AssemblyLinearVelocity.Magnitude < 45 and fait.Magnitude > math.max(RAPIDE * dt, 1.2) and fait.Magnitude < 20
 			if vite and maintenant - (traines[j] or 0) > 0.6 and (camera.CFrame.Position - racine.Position).Magnitude < 160 then
 				traines[j] = maintenant
 				-- Il n'est encore qu'au début de son trajet : le trait part de là où on l'a vu en dernier.

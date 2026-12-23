@@ -134,6 +134,16 @@ function Demarche.emmener(self: any, delta: Vector3)
 	end
 end
 
+-- Il est sur un plateau qui tourne : le robot tourne d'un bloc avec lui, sans lever une patte.
+function Demarche.tourner(self: any, racine: CFrame)
+	local lacet = lacetDe(racine)
+	local t = CFrame.new(self.position) * CFrame.Angles(0, lacet - self.lacet, 0) * CFrame.new(-self.position)
+	for _, pied in self.pieds do
+		pied.Position, pied.Depart, pied.Arrivee = t * pied.Position, t * pied.Depart, t * pied.Arrivee
+	end
+	self.lacet = lacet
+end
+
 -- `blessures` (facultatif) : pattes arrachées, côté où le robot penche (radians, repère du robot) et
 -- hauteur perdue quand il est à terre.
 function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Blessures?): Segments

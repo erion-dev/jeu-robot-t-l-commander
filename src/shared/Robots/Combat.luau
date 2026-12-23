@@ -1,5 +1,8 @@
 --!strict
 -- Règles du combat, communes au serveur (qui décide) et aux écrans (qui montrent). Calcul pur, testé hors de Roblox.
+-- Ce que chaque modification y change est dans Modifs.
+
+local Modifs = require(script.Parent.Modifs)
 
 local Combat = {
 	-- Vie de chaque partie. Le robot n'est détruit que quand sa tête est cassée ; corps cassé, la tête
@@ -10,7 +13,7 @@ local Combat = {
 	TeteExposee = 1.5,
 	-- Laser : il chauffe (lumière sur le canon), puis tire une salve, au choix du pilote.
 	Chauffe = 0.45,
-	Rafale = { Coups = 6, Ecart = 0.1, Degats = { Tete = 6, Corps = 7, Patte = 7 }, Poussee = 2.6 }, -- `Poussee` : le robot touché recule à chaque tir
+	Rafale = { Degats = { Tete = 6, Corps = 7, Patte = 7 }, Poussee = 2.6 }, -- `Poussee` : le robot touché recule à chaque tir
 	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2 }, Poussee = 0.8 }, -- 1,8 seconde
 	PorteeContinu = 140,
 	-- Écraser un robot en retombant : `Direct` dessus, `Onde` autour du point de chute.
@@ -34,7 +37,6 @@ local Combat = {
 		Etourdi = 2.2, -- secondes sans pouvoir bouger ni frapper
 		Reste = 45, -- équilibre rendu : un robot sonné ne tombe pas en plus
 	},
-	Recharge = 6, -- secondes entre deux salves : l'arme principale, ce sont les pinces
 	Vitesse = 450, -- studs par seconde
 	Rayon = 0.5,
 	Duree = 2.5,
@@ -152,11 +154,13 @@ end
 
 -- Salve de laser. Le nombre de coups et leur rythme sont comptés ici, pour l'écran et pour le serveur.
 export type Mode = "Rafale" | "Continu"
-export type Salve = { Mode: Mode, Debut: number, Coups: number, Prochain: number, Fin: number }
-function Combat.salve(mode: Mode, maintenant: number): Salve
+-- `canon` : celui du robot (Modifs) ; il règle la rafale et le temps de recharge.
+export type Salve = { Mode: Mode, Debut: number, Coups: number, Ecart: number, Prochain: number, Fin: number }
+function Combat.salve(mode: Mode, maintenant: number, canon: Modifs.Canon): Salve
 	local debut = maintenant + Combat.Chauffe
-	local c = if mode == "Continu" then Combat.Continu else Combat.Rafale
-	return { Mode = mode, Debut = debut, Coups = c.Coups, Prochain = debut, Fin = debut + c.Coups * c.Ecart }
+	local coups = if mode == "Continu" then Combat.Continu.Coups else canon.Coups
+	local ecart = if mode == "Continu" then Combat.Continu.Ecart else canon.Ecart
+	return { Mode = mode, Debut = debut, Coups = coups, Ecart = ecart, Prochain = debut, Fin = debut + coups * ecart }
 end
 
 -- Prend un coup de la salve s'il est temps. `avance` : secondes de tolérance (délai du réseau).
@@ -165,7 +169,7 @@ function Combat.coupSuivant(s: Salve, maintenant: number, avance: number): boole
 		return false
 	end
 	s.Coups -= 1
-	s.Prochain += (if s.Mode == "Continu" then Combat.Continu else Combat.Rafale).Ecart
+	s.Prochain += s.Ecart
 	return true
 end
 
@@ -175,14 +179,17 @@ function Combat.ecrasement(chute: number): number?
 end
 
 -- Patte qui frappe ou saisit vers `lacet` (repère du robot, 0 = devant) : une des deux mieux placées,
--- en alternant. `pieds` : place de chaque pied ; nil s'il n'a plus de patte.
-function Combat.bras(pieds: { Vector3 }, absentes: { boolean }, lacet: number, alterne: boolean): number?
+-- en alternant. `pieds` : place de chaque pied ; nil s'il n'a plus de patte. `outils` (voir Modifs) : pour frapper, une patte outillée
+-- passe avant ses voisines ; pour saisir (`saisie`), seules les pinces comptent.
+local AVANT_OUTIL = 0.5
+function Combat.bras(pieds: { Vector3 }, absentes: { boolean }, lacet: number, alterne: boolean, outils: string?, saisie: boolean?): number?
 	local vers = Combat.direction(lacet, 0)
 	local premier: number?, second: number? = nil, nil
 	local p1, p2 = -math.huge, -math.huge
 	for i, pied in pieds do
-		if not absentes[i] then
-			local score = pied.Unit:Dot(vers)
+		local outil = Modifs.outil(outils, i)
+		if not absentes[i] and not (saisie and outil) then
+			local score = pied.Unit:Dot(vers) + (if outil then AVANT_OUTIL else 0)
 			if score > p1 then
 				second, p2 = premier, p1
 				premier, p1 = i, score

@@ -12,9 +12,12 @@ local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
-local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
+local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
+local Pilote = require(ReplicatedStorage.Shared.Robots.Pilote)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
+local PiloteService = require(script.Parent.PiloteService)
+local PreferencesService = require(script.Parent.PreferencesService)
 
 local RobotService = {}
 
@@ -25,28 +28,29 @@ local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
 local MARGE_DASH = 11 -- en plus, juste après un élan
 local DUREE_DASH = 0.8 -- secondes : l'élan, puis le temps de freiner
 local ATTENTE_DASH = 0.6 -- le robot et l'annonce de son élan n'arrivent pas ensemble : secondes entre les deux, au plus
-local REPOS_DASH = Turbo.ReposDash - 0.5 -- le réseau rapproche parfois deux élans
-local VOL_MAX = Turbo.Vol + 3.5 -- secondes en l'air : au-delà, il triche
+local REPOS_DASH = -0.5 -- secondes, sur le repos de ses turbos : le réseau rapproche parfois deux élans
+local VOL_MAX = 3.7 -- secondes en l'air, en plus de ce que ses turbos poussent : au-delà, il triche
 local VOL_EAU = 3 -- de plus sous l'eau
 local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
 local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
 local ENTREE = 20 -- le décor arrive, puis la scène : bien assez pour un vieux téléphone
-local BAS, HAUT = -10, 48 -- on peut voler depuis un toit ; la barrière des murs monte à 52
+local BAS, HAUT = -10, 90 -- on peut voler depuis un toit ; la barrière des murs monte à 100
 
 local murs: { [string]: Murs.Murs } = {} -- par carte
 
-type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
+type Suivi = { Turbos: Modifs.Turbos, Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
 
 -- Partie en cours : son camp et sa place de départ.
 export type Ordre = { Equipe: number?, Depart: CFrame? }
--- Posé par PartieService : dit quel robot donner à ce joueur ; nil : aucun, il regarde.
+-- Posés par PartieService : quel robot donner à ce joueur (nil : aucun, il regarde), et si l'on revient quand on est détruit.
 local arbitre: ((Player) -> Ordre?)? = nil
+local revient: ((Player) -> boolean)? = nil
 local dossier: Folder
 
--- Place de départ de cette carte la plus éloignée des autres robots, ou des adversaires de ce camp.
+-- Place de départ de cette carte à bonne distance des autres robots, ou des adversaires de ce camp.
 function RobotService.depart(carte: Plan.Carte, equipe: number?): CFrame
-	local choix, record = CFrame.identity, -1
+	local choix, record = CFrame.identity, -math.huge
 	for _, place in carte.Departs do
 		local depart = place + carte.Centre
 		local proche = math.huge
@@ -56,8 +60,9 @@ function RobotService.depart(carte: Plan.Carte, equipe: number?): CFrame
 				proche = math.min(proche, (r.Position - depart.Position).Magnitude)
 			end
 		end
-		if proche > record then
-			choix, record = depart, proche
+		local note = if proche == math.huge then math.random() else Modes.noter(proche)
+		if note > record then
+			choix, record = depart, note
 		end
 	end
 	return choix * CFrame.new(0, Arachnide.Racine.Hauteur, 0)
@@ -80,8 +85,8 @@ local function zone(racine: BasePart, nom: string, taille: Vector3, place: CFram
 	p.Parent = racine.Parent
 end
 
--- Construit la partie serveur d'un robot (joueur ou IA), sans la placer dans le monde.
-function RobotService.fabriquer(nom: string, titre: string, pilote: number, depart: CFrame, equipe: number?): (Model, BasePart)
+-- Construit la partie serveur d'un robot (joueur ou IA), sans la placer dans le monde. `equipement` : texte de Modifs.ecrire.
+function RobotService.fabriquer(nom: string, titre: string, pilote: number, depart: CFrame, equipe: number?, equipement: string?): (Model, BasePart)
 	local ancien = dossier:FindFirstChild(nom)
 	if ancien then
 		ancien:Destroy()
@@ -92,6 +97,8 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 	modele:SetAttribute("Pilote", pilote)
 	modele:SetAttribute("Titre", titre)
 	modele:SetAttribute("Equipe", equipe or 0)
+	modele:SetAttribute("Poste", if pilote ~= 0 then true else nil) -- un siège pour son pilote
+	modele:SetAttribute("Equipement", Modifs.ecrire(Modifs.lire(equipement)))
 	modele:SetAttribute("Carte", Liste.ici(depart.Position).Nom)
 
 	local racine = Instance.new("Part")
@@ -154,15 +161,16 @@ local function creer(joueur: Player)
 	if not ordre then
 		return
 	end
+	PiloteService.rentrer(joueur)
 	local depart = ordre.Depart or RobotService.depart(carte, ordre.Equipe)
-	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart, ordre.Equipe)
+	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart, ordre.Equipe, PreferencesService.robot(joueur))
 	CombatService.inscrire(modele, joueur, function()
 		retirer(joueur)
 		creer(joueur)
 	end)
 	RobotService.placer(modele)
 	racine:SetNetworkOwner(joueur)
-	suivis[joueur] = { Carte = carte, Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Doute = nil, Sol = os.clock(), BonneSol = depart }
+	suivis[joueur] = { Turbos = Modifs.turbos(Modifs.lire(modele:GetAttribute("Equipement"))), Carte = carte, Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Doute = nil, Sol = os.clock(), BonneSol = depart }
 end
 
 function retirer(joueur: Player)
@@ -240,14 +248,14 @@ local function verifier(joueur: Player, suivi: Suivi)
 		ramener(suivi, suivi.Bonne)
 	elseif not (trajet.Magnitude <= VITESSE * suivi.Allure * dt + marge) then
 		local doute = suivi.Doute or maintenant
-		if maintenant - suivi.Dash >= REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= MARGE_DASH + VITESSE * dt + marge then
+		if maintenant - suivi.Dash >= suivi.Turbos.Repos + REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= MARGE_DASH + VITESSE * dt + marge then
 			-- Il s'est peut-être élancé : l'annonce arrive.
 			suivi.Doute, suivi.Quand = doute, maintenant - dt
 		else
 			suivi.Doute = nil
 			ramener(suivi, suivi.Bonne)
 		end
-	elseif maintenant - suivi.Sol > VOL_MAX + (if suivi.Carte.Eau then VOL_EAU else 0) then
+	elseif maintenant - suivi.Sol > suivi.Turbos.Vol + VOL_MAX + (if suivi.Carte.Eau then VOL_EAU else 0) then
 		suivi.Sol = maintenant
 		ramener(suivi, suivi.BonneSol)
 	else
@@ -265,14 +273,14 @@ local function elancer(suivi: Suivi, vers: Vector3)
 	local maintenant = os.clock()
 	local plat = vers * Vector3.new(1, 0, 1)
 	-- Une direction NaN est refusée aussi.
-	if modele and not modele:GetAttribute("Gele") and maintenant - suivi.Dash >= REPOS_DASH and plat.Magnitude > 0.1 and plat.Magnitude < 1e3 then
+	if modele and not modele:GetAttribute("Gele") and maintenant - suivi.Dash >= suivi.Turbos.Repos + REPOS_DASH and plat.Magnitude > 0.1 and plat.Magnitude < 1e3 then
 		suivi.Dash = maintenant
 		CombatService.elancer(modele, plat.Unit)
 	end
 end
 
-function RobotService.arbitrer(faire: (Player) -> Ordre?)
-	arbitre = faire
+function RobotService.arbitrer(faire: (Player) -> Ordre?, retour: (Player) -> boolean)
+	arbitre, revient = faire, retour
 end
 
 -- Un robot neuf, tout de suite : une partie commence, ou finit.
@@ -285,8 +293,10 @@ function RobotService.refaire(joueur: Player)
 	end
 end
 
+-- Plus de robot : il regarde, dans le public.
 function RobotService.retirer(joueur: Player)
 	retirer(joueur)
+	PiloteService.rentrer(joueur)
 end
 
 -- Place au sol de cette carte (vue de son centre), à la hauteur d'un robot.
@@ -323,11 +333,22 @@ function RobotService.demarrer()
 
 	-- Un robot neuf dans chaque arène, aucun dans le hangar.
 	CarteService.surChangement(function(joueur)
+		PiloteService.oublier(joueur) -- il est déjà à sa place sur la nouvelle carte
 		retirer(joueur)
 		creer(joueur)
 		entrer(joueur)
 	end)
 	Players.PlayerRemoving:Connect(retirer)
+	-- Robot détruit : son pilote en sort.
+	CombatService.surDestruction(function(modele)
+		local retour = revient
+		for joueur, suivi in suivis do
+			if suivi.Racine.Parent == modele then
+				PiloteService.sortir(joueur, suivi.Racine.CFrame, if not retour or retour(joueur) then Pilote.Retour else nil)
+				break
+			end
+		end
+	end)
 	task.spawn(function()
 		while true do
 			task.wait(CONTROLE)

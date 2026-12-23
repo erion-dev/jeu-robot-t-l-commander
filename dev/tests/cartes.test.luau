@@ -1,8 +1,8 @@
 --[[
 	Les cartes : pièces connues, hauteurs nettes (on passe ou on est arrêté), départs dégagés, et un robot peut
 	aller de n'importe quel départ à toutes les places d'armes. Le robot IA contourne les obstacles pour rejoindre sa cible.
-	  lune run dev/tests/cartes.test.luau [cartes.json]
-	cartes.json : les cartes entières, pour tools/modeles/apercu_carte.py.
+	  lune run dev/tests/cartes.test.luau [cartes.json ou -] [carte]
+	cartes.json : les cartes entières, pour tools/modeles/apercu_carte.py. Une carte par commande : quatre à la fois, bien plus vite.
 ]]
 
 local fs = require("@lune/fs")
@@ -36,7 +36,7 @@ end
 local PAS = Relief.Pas
 local TETE = 10.5
 
-if process.args[1] then
+if process.args[1] and process.args[1] ~= "-" then
 	local function plat(v: any): any
 		local t = typeof(v)
 		if t == "Vector3" then
@@ -60,6 +60,9 @@ if process.args[1] then
 end
 
 for _, nom in Liste.Ordre do
+	if process.args[2] and process.args[2] ~= nom then
+		continue
+	end
 	local c = Liste.Cartes[nom]
 	assert(c.Nom == nom)
 	for _, b in c.Blocs do
@@ -121,6 +124,7 @@ for _, nom in Liste.Ordre do
 		end
 	end
 	if hangar then
+		atteint(c.Garage.Zone.Position, "garage")
 		local modes = 0
 		for i, p in c.Portes do
 			modes += if p.Vers then 0 else 1
@@ -144,7 +148,7 @@ for _, nom in Liste.Ordre do
 					local moi, y, t = d.Position, d.Position.Y, 0
 					while (but.Position - moi).Magnitude > 12 do
 						t += 0.1
-						assert(t < 45, `{nom} : le robot IA reste coincé vers {moi}, entre les départs {i} et {j}`)
+						assert(t < 90, `{nom} : le robot IA reste coincé vers {moi}, entre les départs {i} et {j}`)
 						local vers = Cerveau.rejoindre(relief, champ, moi, but.Position)
 						assert(vers and vers.Magnitude < 1.001, `{nom} : pas de direction en {moi}`)
 						local apres = moi + vers * 1.2
@@ -187,7 +191,7 @@ for _, nom in Liste.Ordre do
 			end
 			for _, y in { 1.5, 4.2, 9, 14, 22, (c.Plafond or 48) - 3 } do
 				local ferme = false
-				for pas = -2, 5, 0.5 do
+				for pas = -2, 9, 0.5 do
 					ferme = ferme or plein(bord + vers * pas + Vector3.new(0, y, 0))
 				end
 				assert(ferme, `{nom} : un trou dans l'enceinte à {degres} degrés, hauteur {y}`)
@@ -197,7 +201,7 @@ for _, nom in Liste.Ordre do
 	-- Partout où un robot peut marcher, il est entre les murs : la sécurité ne le repousse jamais par erreur.
 	for cle, h in relief.marche do
 		local i = math.round(cle / 1000)
-		assert(hangar or Plan.dedans(c, Vector3.new(i * PAS, h, (cle - i * 1000) * PAS), 2.2), `{nom} : on marche hors de l'enceinte`)
+		assert(hangar or Plan.dedans(c, Vector3.new(i * PAS, h, (cle - i * 1000) * PAS), 1.5), `{nom} : on marche hors de l'enceinte`)
 	end
 	-- Rien entre « on passe » et « c'est un abri ».
 	local flous = {}
@@ -206,7 +210,7 @@ for _, nom in Liste.Ordre do
 		for _, s in relief:colonne(i, cle - i * 1000) do
 			local e = s[2] - h
 			if s[1] < h + 1 and e > Plan.Marche + 0.05 and e < Plan.Couvert - 0.05 then
-				flous[math.round(e * 10) / 10] = true
+				flous[tostring(math.round(e * 10) / 10)] = `{i * PAS}, {(cle - i * 1000) * PAS}`
 			end
 		end
 	end

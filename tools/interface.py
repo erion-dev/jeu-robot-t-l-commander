@@ -399,6 +399,123 @@ def Retour(f):
     f.poly((-88, 0), (-24, -62), (-24, -24), (52, -24), (78, 2), (78, 66), (46, 66), (46, 20), (-24, 20), (-24, 62))
 
 
+@icone
+def Emote(f):  # un robot content
+    f.pans(84); f.pans(66, plein=0)
+    for s in (1, -1): f.poly((s * 14, -22), (s * 42, -22), (s * 42, 0), (s * 34, -10), (s * 22, -10), (s * 14, 0))
+    f.poly((-42, 14), (42, 14), (30, 40), (14, 50), (-14, 50), (-30, 40)); f.rect(-7, -98, 14, 18)
+
+@icone
+def Garage(f):  # une clé
+    f.trait((-44, 52), (30, -30), large=26); f.pans(38, x=42, y=-42); f.poly((40, -44), (58, -98), (98, -58), plein=0); f.pans(24, x=-50, y=58); f.pans(10, x=-50, y=58, plein=0)
+
+@icone
+def Peinture(f):  # un bidon et sa coulée
+    f.poly((-56, -30), (56, -30), (50, 78), (-50, 78)); f.poly((-40, -14), (-12, -14), (-12, 22), (-20, 32), (-28, 22), (-28, 4), (-40, 4), plein=0)
+    f.poly((8, -14), (40, -14), (40, 40), (32, 50), (24, 40), (24, 10), (8, 10), plein=0)
+    f.trait((-52, -40), (-34, -78), (34, -78), (52, -40), large=11)
+
+@icone
+def Pince(f):
+    griffe(f, 46, 0, 8)
+
+@icone
+def Marteau(f):
+    f.poly((-66, -78), (50, -78), (50, -20), (-66, -20)); f.poly((58, -66), (84, -58), (84, -40), (58, -32)); f.rect(-18, -14, 24, 100); f.rect(-58, -56, 100, 9, plein=0)
+
+@icone
+def Scie(f):
+    for i in range(12): f.poly(*[(math.cos(math.radians(i * 30 + d)) * r, math.sin(math.radians(i * 30 + d)) * r) for d, r in ((-17, 62), (12, 92), (15, 62))])
+    f.rond(66); f.rond(40, plein=0); f.rond(28); f.rond(11, plein=0)
+
+@icone
+def Foreuse(f):
+    f.rect(-34, -88, 68, 30)
+    for y, a, b in ((-50, 46, 38), (-20, 36, 28), (10, 26, 18)): f.poly((-a, y), (a, y - 8), (b, y + 16), (-b, y + 22))
+    f.poly((-16, 40), (16, 36), (0, 90))
+
+@icone
+def Poing(f):  # trois doigts d'acier au bout d'un piston
+    for x in (-58, -18, 22): f.poly((x, -70), (x + 32, -70), (x + 36, -62), (x + 36, -26), (x, -26))
+    f.poly((-62, -18), (62, -18), (62, 22), (40, 38), (-40, 38), (-62, 22)); f.rect(-20, 44, 40, 46)
+
+@icone
+def Fourche(f):
+    for s in (1, -1):
+        f.poly((s * 28, -84), (s * 44, -60), (s * 44, 0), (s * 28, 16), (s * 14, 16), (s * 14, 0), (s * 26, -8)); f.trait((s * 60, 10), (s * 78, -14), (s * 58, -30), (s * 80, -54), large=9)
+    f.rect(-22, 10, 44, 22); f.rect(-13, 38, 26, 52)
+
+
+@icone
+def Main(f):  # une main ouverte qui salue
+    for x, h in ((-44, 52), (-18, 78), (8, 80), (34, 62)): f.poly((x, -2), (x, -h + 6), (x + 6, -h), (x + 14, -h), (x + 20, -h + 6), (x + 20, -2))
+    f.poly((-44, 4), (54, 4), (54, 44), (28, 78), (-22, 78), (-44, 52)); f.poly((-50, 52), (-50, 26), (-78, -6), (-90, 6), (-66, 48), (-42, 72))
+
+@icone
+def Musique(f):
+    f.poly((-34, -76), (70, -92), (70, -58), (-34, -42)); f.rect(-34, -60, 14, 112); f.rect(56, -76, 14, 112); f.pans(24, x=-42, y=54); f.pans(24, x=48, y=38)
+
+@icone
+def Coupe(f):
+    f.poly((-48, -82), (48, -82), (44, -22), (20, 10), (-20, 10), (-44, -22)); f.rect(-9, 8, 18, 42); f.poly((-42, 50), (42, 50), (50, 82), (-50, 82))
+    for s in (1, -1): f.trait((s * 46, -66), (s * 80, -66), (s * 74, -26), (s * 40, -8), large=13)
+
+@icone
+def Tour(f):  # une flèche qui fait le tour
+    for a in range(-50, 220, 6):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a)); f.pans(11, x=c * 62, y=s * 62)
+    f.poly((14, -100), (14, -22), (72, -56)) ; f.pans(20)
+
+@icone
+def Haltere(f):
+    f.rect(-50, -9, 100, 18)
+    for s in (1, -1): f.rect(s * 52 - 12, -52, 24, 104); f.rect(s * 80 - 10, -32, 20, 64)
+
+@icone
+def Colere(f):  # un robot fâché
+    f.pans(84); f.pans(66, plein=0)
+    for s in (1, -1): f.poly((s * 8, -14), (s * 46, -36), (s * 46, -4), (s * 12, 0))
+    f.poly((-42, 50), (-30, 24), (-14, 16), (14, 16), (30, 24), (42, 50)); f.rect(-22, 32, 44, 9, plein=0); f.rect(-7, -98, 14, 18)
+
+@icone
+def Dodo(f):
+    for x, y, k in ((-40, 34, 1), (24, -14, .74), (66, -62, .5)):
+        f.poly(*[(x + a * k, y + b * k) for a, b in ((-44, -42), (44, -42), (44, -22), (-10, 24), (44, 24), (44, 44), (-44, 44), (-44, 24), (10, -22), (-44, -22))])
+
+@icone
+def Montrer(f):  # un doigt tendu
+    f.poly((-20, -40), (80, -40), (88, -32), (88, -24), (80, -16), (-20, -16)); f.poly((-46, -48), (4, -48), (4, -10), (34, -10), (34, 10), (28, 10), (28, 30), (20, 30), (20, 48), (-46, 48), (-46, -48)); f.rect(-90, -44, 34, 88)
+
+@icone
+def Assis(f):
+    f.pans(20, x=-22, y=-70); f.trait((-24, -40), (-24, 20), (34, 20), (34, 78), large=24); f.trait((-60, -28), (-60, 46), (4, 46), large=12); f.rect(-66, 46, 12, 42); f.trait((-20, -28), (20, -8), large=13)
+
+
+@icone
+def Flocon(f):
+    for a in range(0, 180, 60):
+        c, s = math.sin(math.radians(a)), -math.cos(math.radians(a)); f.trait((c * -88, s * -88), (c * 88, s * 88), large=12)
+        for k in (1, -1):
+            for t in (1, -1):
+                b = math.radians(a + 45 * t); f.trait((k * c * 48, k * s * 48), (k * (c * 48 + math.sin(b) * 30), k * (s * 48 - math.cos(b) * 30)), large=11)
+    f.pans(17)
+
+@icone
+def Plume(f):
+    f.poly((78, -88), (84, -40), (62, 8), (22, 40), (-34, 46), (-46, 30), (-34, -18), (4, -62)); f.trait((-84, 86), (54, -58), large=9, plein=0); f.trait((-84, 86), (-30, 30), large=13)
+    for x, y in ((8, 48), (52, 12)): f.trait((x - 30, y - 34), (x + 12, y - 2), large=7, plein=0)
+
+@icone
+def Pointes(f):
+    for i in range(8): f.poly(*[(math.cos(math.radians(i * 45 + d)) * r, math.sin(math.radians(i * 45 + d)) * r) for d, r in ((-15, 50), (0, 94), (15, 50))])
+    f.pans(54); f.pans(34, plein=0); f.pans(20)
+
+@icone
+def Verin(f):  # un ressort entre deux plaques
+    f.rect(-52, -88, 104, 18); f.rect(-52, 70, 104, 18)
+    f.trait((-34, -58), (34, -40), (-34, -14), (34, 10), (-34, 36), (34, 58), large=15)
+
+
 def icones():
     lignes = -(-len(ICONES) // COLONNES); o = Image.new("L", (COLONNES * PAS, lignes * PAS), 0)
     for i, (nom, f) in enumerate(ICONES.items()):

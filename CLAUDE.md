@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau` et `interface.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau` et `garage.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -37,6 +37,7 @@
   `Niveau0` (bureaux jaunes sans fin, création originale). Une carte = un module de `src/shared/Cartes/`
   écrit avec `Plan` (pur) : blocs, pièces du décor, robots géants, lampes, départs, places de pilotes, largages d'armes, ambiance. L'ajouter
   aussi dans `Liste` et, pour y aller, donner un portail au hangar.
+- Taille : arènes doublées deux fois à la demande de l'utilisateur, 135 000 à 175 000 studs² où marcher. Les éléments doivent grandir avec elles, sinon ils semblent trop petits.
 - Portails du hangar : `PORTAILS` dans `Hangar.luau`, en arc au fond. Celui du milieu, bleu et plus grand, n'a pas de `Vers` : le traverser ouvre le menu des modes (`MenuController.guetter`).
   `Plan.traverse` dit si l'on a passé un portail, pour le serveur comme pour l'écran.
 - `Carte.Enclos` : là où un robot peut être (cercle ou rectangle). `Plan.dedans` et `Plan.ramener` s'en servent partout : écran, `RobotService`, `CarteService`,
@@ -73,9 +74,27 @@
   Image d'un joueur : montrée par `rbxthumb` (un décal ne marche pas avec `rbxassetid`), vérifiée par `mettreImage`, vue par lui seul ; un point la remplace tant qu'elle n'est
   pas là. Galerie : `tools/viseurs.py` puis `envoyer_modele.py --viseurs`.
 - Menu sans Studio : `dev/tests/menu.test.luau` fait tourner le vrai code sur un faux écran (`lib/ecran`) et appuie sur tout ; image avec `tools/apercu_menu.py`.
-- Dans une arène, on ne quitte pas son robot (seulement « Retour au hangar ») ; notre personnage est ancré au bord, dans le public. `TribuneController` lui met la
-  `Telecommande` dans les mains (bras pliés par `Posture.tenir`, manches qui suivent le robot), pour tous les joueurs de l'arène.
 - À pied : `MarcheController` (course, dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.
+
+## Pilote
+- Dans une arène, on est dans son robot (attribut `Poste` : siège et manches de `modifs.py`), et on ne le quitte que détruit. `PosteController` assoit le personnage de chaque joueur
+  sur chaque écran (`Pilote.asseoir`, pur : mains sur les manches, quel que soit le corps) ; le serveur, lui, le garde ancré au bord. La télécommande ne sert plus qu'à la cinématique.
+- Robot détruit : le pilote en est éjecté et court dans l'arène jusqu'au robot suivant (`PiloteService`, attributs en tête du fichier). N'importe quelle pince peut l'attraper, le
+  balancer dans tous les sens et le lancer ; rien ne le blesse, il peut se débattre. `SortieController` : notre écran donne seulement sa vitesse à notre corps.
+- Tests : `pilote.test` (poses, mains, pince), `partie.test Pilotes <carte>` (éjections, prises, lancers et émotes par les vrais services).
+
+## Modifications, couleurs et garage
+- `Modifs` (pur) : ce qu'on monte (outil de chaque bras, canon, turbos, blindage), ce que ça change, et les couleurs (coque, mécanique, lumières). Chaque pièce a un plus et un moins ;
+  tout est gratuit. Le choix est un texte (`ecrire`, `lire` : toujours valide) dans l'attribut `Equipement` du robot ; l'outil de chaque patte est dans `Outils`, car une patte arrachée
+  garde le sien. Un outil ne saisit rien : sans pince, on n'arrache pas. Nouvelle pièce : à la fin des listes, avec sa forme dans `modifs.py`, son icône et son texte.
+- Formes : `python3 tools/modeles/modifs.py` puis `envoyer_modele.py Modifs`. `RobotPieces` les monte. Les couleurs multiplient une peinture sans teinte (textures `_Nue`).
+- Garage : dans le hangar, à gauche (`Carte.Garage` : plateau et plaque au sol). `GarageController` montre sur chaque écran le robot de son joueur (modèle local `RobotGarage`, attributs
+  `Film` et `Socle`), l'ouvre quand on marche sur la plaque ou par le bouton du haut, et garde le choix dans la préférence `Robot`. Il sert au prochain robot. Les robots IA en tirent
+  un au hasard. `garage.test` appuie sur tout.
+
+## Émotes
+- `Emotes` (pur) : poses des robots, calculées ; à pied, celles de Roblox. Roue (V, Y à la manette, bouton du haut) : `EmoteController`. `EmoteService` les donne aux autres et les arrête dès
+  que le robot bouge, agit ou est touché. Un robot IA fête une destruction. `emotes.test` : chaque pince arrive où elle doit, rien n'entre dans le sol, aucun saut.
 
 ## Interface
 - Tout l'écran a la DA du robot : acier sombre, coins coupés, liseré orange, bandes de danger. `Habillage` (client) est le seul endroit qui connaît les couleurs, les polices

@@ -1,15 +1,24 @@
 --!strict
 -- Pièces qui composent l'image d'un robot, vivant (AnimationController) ou détruit (MembreController) : celles du modèle,
--- plus les turbos, le bras du canon et ses résistances. Chaque pièce a sa place dans le repère de son segment.
+-- plus les turbos, le bras du canon et ses résistances, puis ses modifications, son poste de pilotage et ses couleurs (son `Habit`).
+-- Chaque pièce a sa place dans le repère de son segment.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Robots = ReplicatedStorage.Shared.Robots
+local Modifs = require(Robots.Modifs)
+local ModifsFiche = require(Robots.ModifsFiche)
+local Pilote = require(Robots.Pilote)
 
 local TYPES = {
 	Arachnide = { Reglages = require(Robots.Arachnide), Fiche = require(Robots.ArachnideFiche) },
 }
 
-export type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number? }
+-- `Rotor` : pièce qui tourne sur elle-même (lame, foret, barillet).
+export type Rotor = { Centre: CFrame, Dedans: CFrame, Axe: Vector3, Angle: number, Repos: number, Vif: number, Allure: number }
+-- `Manche` : -1 celui de gauche, 1 celui de droite.
+export type Manche = { Cote: number, Centre: CFrame, Dedans: CFrame }
+export type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number?, Rotor: Rotor?, Manche: Manche? }
+export type Habit = { Equipement: Modifs.Equipement, Outils: string, Poste: boolean }
 export type Assemblage = {
 	Pieces: { Piece },
 	Voyants: { BasePart }, -- résistances du canon, de l'arrière vers la bouche
@@ -27,21 +36,56 @@ function RobotPieces.genre(nom: string): any
 	return (TYPES :: any)[nom]
 end
 
+-- Ce que porte ce robot, son épave ou sa patte arrachée, d'après ses attributs.
+function RobotPieces.habit(x: Instance): Habit
+	local equipement = Modifs.lire(x:GetAttribute("Equipement"))
+	return { Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true }
+end
+
 -- Modèle envoyé par le serveur, une fois toutes ses pièces arrivées ; nil : il n'existe pas.
-function RobotPieces.source(nom: string): Instance?
-	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild(nom, 120)
-	local genre = RobotPieces.genre(nom)
-	if not (source and genre) then
+local function arrivee(nom: string, pieces: { any }, attente: number): Instance?
+	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild(nom, attente)
+	if not source then
 		return nil
 	end
 	-- Les pièces d'un dossier déjà arrivé peuvent encore être en route.
-	for _, fiche in genre.Fiche.Pieces do
+	for _, fiche in pieces do
 		local piece = source:WaitForChild(fiche.Nom, 30)
 		if piece and piece:GetAttribute("Texturee") then
 			piece:WaitForChild("Surface", 30)
 		end
 	end
 	return source
+end
+
+function RobotPieces.source(nom: string): Instance?
+	local genre = RobotPieces.genre(nom)
+	if not genre then
+		return nil
+	end
+	arrivee("Modifs", ModifsFiche.Pieces, 15) -- sans elles, le robot se montre quand même, sans ses modifications
+	return arrivee(nom, genre.Fiche.Pieces, 120)
+end
+
+-- Teinte une pièce selon sa zone. La peinture d'origine a déjà sa couleur : une autre se pose sur une version claire et sans couleur.
+local function peindre(part: BasePart, equipement: Modifs.Equipement)
+	local nom = part.Name
+	local cle = if nom:match("_Lumiere$") then "Lumiere" elseif nom:match("_Coque$") or nom:match("_Corps$") then "Coque" else "Noyau"
+	local couleur, origine = Modifs.couleur(equipement, cle)
+	if origine then
+		return
+	end
+	part.Color = couleur
+	local surface = part:FindFirstChild("Surface")
+	local peintures = ReplicatedStorage:FindFirstChild("Peintures")
+	local nue = if peintures then peintures:FindFirstChild((part:GetAttribute("Peinture") or "") :: string) else nil
+	if surface and nue and cle ~= "Lumiere" then
+		surface:Destroy()
+		local copie = nue:Clone() :: SurfaceAppearance
+		copie.Name = "Surface"
+		copie.Color = couleur
+		copie.Parent = part
+	end
 end
 
 -- Pièce simple ajoutée au modèle.
@@ -60,8 +104,9 @@ function RobotPieces.forme(parent: Instance, sorte: Enum.PartType, taille: Vecto
 	return p
 end
 
-local function copier(parent: Instance, piece: Instance, segment: string, patte: number?): Piece
+local function copier(parent: Instance, piece: Instance, segment: string, patte: number?, habit: Habit): Piece
 	local copie = piece:Clone() :: BasePart
+	peindre(copie, habit.Equipement)
 	copie.Parent = parent
 	local place = piece:GetAttribute("Place") :: CFrame
 	return {
@@ -70,42 +115,125 @@ local function copier(parent: Instance, piece: Instance, segment: string, patte:
 		Segment = segment,
 		Patte = patte,
 		Machoire = if piece.Name:match("_Int$") then -1 elseif piece.Name:match("_Ext$") then 1 else nil,
+		Rotor = nil,
 	}
 end
 
--- Pièces de la patte `i`, ajoutées à `liste`.
-function RobotPieces.patte(parent: Instance, source: Instance, nom: string, i: number, liste: { Piece })
-	local cote = RobotPieces.genre(nom).Reglages.Pattes[i].Cote
-	for _, piece in source:GetChildren() do
-		local segment = piece:GetAttribute("Segment") :: string
-		if segment:sub(-1) == cote then
-			table.insert(liste, copier(parent, piece, segment:sub(1, -2), i))
+-- Monte une modification (nom de tools/modeles/modifs.py) sur ce segment.
+local function monterModif(parent: Instance, nom: string, segment: string, patte: number?, habit: Habit, liste: { Piece })
+	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild("Modifs")
+	local axe = (ModifsFiche.Axes :: { [string]: Vector3 })[nom]
+	for _, piece in if source then source:GetChildren() else {} do
+		if piece:GetAttribute("Segment") ~= nom then
+			continue
+		end
+		-- Le manche est le seul en double : un pour chaque main.
+		for _, cote in if nom == "PosteManche" then { 1, -1 } else { 1 } do
+			local p = copier(parent, piece, segment, patte, habit)
+			if axe then
+				local centre = CFrame.new(axe.X * cote, axe.Y, axe.Z)
+				if nom == "PosteManche" then
+					p.Manche = { Cote = cote, Centre = centre, Dedans = p.Place }
+				end
+				local tourne = Modifs.Tournantes[nom]
+				if tourne then
+					p.Rotor = { Centre = centre, Dedans = p.Place, Axe = tourne.Axe, Angle = 0, Repos = tourne.Repos, Vif = tourne.Vif, Allure = 0 }
+				end
+				p.Place = centre * p.Place
+			end
+			table.insert(liste, p)
 		end
 	end
 end
 
+-- Un manche du poste de pilotage suit la main du pilote.
+function RobotPieces.pencher(piece: Piece, gauche: Vector2, droite: Vector2)
+	local m = piece.Manche
+	if m then
+		piece.Place = m.Centre * Pilote.manche(if m.Cote < 0 then gauche else droite) * m.Dedans
+	end
+end
+
+-- Pièces qui tournent. `vif` : elle sert en ce moment.
+function RobotPieces.tourner(piece: Piece, vif: boolean, dt: number)
+	local r = piece.Rotor
+	if r then
+		r.Allure += ((if vif then r.Vif else r.Repos) - r.Allure) * (1 - math.exp(-(if vif then 20 else 3) * dt))
+		r.Angle = (r.Angle + r.Allure * dt) % (2 * math.pi)
+		piece.Place = r.Centre * CFrame.fromAxisAngle(r.Axe, r.Angle) * r.Dedans
+	end
+end
+
+-- Modifications montées sur les segments `sur` : toute la liste de Modifs.Montages pour cet équipement.
+local function montages(habit: Habit): { { string } }
+	local liste = {}
+	for emplacement, choix in Modifs.Montages do
+		for _, m in choix[habit.Equipement[emplacement]] or {} do
+			table.insert(liste, m)
+		end
+	end
+	return liste
+end
+
+-- Pièces d'une patte de ce côté (D ou G), avec son outil (nil : une pince) et ce qui est monté dessus.
+function RobotPieces.membre(parent: Instance, source: Instance, cote: string, i: number?, outil: string?, habit: Habit, liste: { Piece })
+	for _, piece in source:GetChildren() do
+		local segment = piece:GetAttribute("Segment") :: string
+		local cachee = (outil and piece.Name:match("_Pince_")) or (habit.Equipement.Blindage == "Leger" and piece.Name:match("_Cuisse_Coque$"))
+		if segment:sub(-1) == cote and not cachee then
+			table.insert(liste, copier(parent, piece, segment:sub(1, -2), i, habit))
+		end
+	end
+	for _, nom in if outil then Modifs.PiecesOutil[outil] else {} do
+		monterModif(parent, nom, "Pince", i, habit, liste)
+	end
+	for _, m in montages(habit) do
+		if m[2] == "Cuisse" or m[2] == "Tibia" then
+			monterModif(parent, m[1], m[2], i, habit, liste)
+		end
+	end
+end
+
+-- Pièces de la patte `i`, ajoutées à `liste`.
+function RobotPieces.patte(parent: Instance, source: Instance, nom: string, i: number, habit: Habit, liste: { Piece })
+	RobotPieces.membre(parent, source, RobotPieces.genre(nom).Reglages.Pattes[i].Cote, i, Modifs.outil(habit.Outils, i), habit, liste)
+end
+
 -- Tout le robot, sauf les pattes absentes (texte de Combat.texte ; nil : aucune ne manque).
-function RobotPieces.assembler(parent: Instance, source: Instance, nom: string, pattes: string?): Assemblage
+function RobotPieces.assembler(parent: Instance, source: Instance, nom: string, habit: Habit, pattes: string?): Assemblage
 	local reglages = RobotPieces.genre(nom).Reglages
 	local pieces: { Piece } = {}
 	for _, piece in source:GetChildren() do
 		local segment = piece:GetAttribute("Segment") :: string
 		if not segment:match("[DG]$") then
-			table.insert(pieces, copier(parent, piece, segment, nil))
+			table.insert(pieces, copier(parent, piece, segment, nil, habit))
 		end
 	end
 	for i in reglages.Pattes do
 		if not pattes or pattes:sub(i, i) ~= "0" then
-			RobotPieces.patte(parent, source, nom, i, pieces)
+			RobotPieces.patte(parent, source, nom, i, habit, pieces)
 		end
+	end
+	for _, m in montages(habit) do
+		if m[2] ~= "Cuisse" and m[2] ~= "Tibia" then
+			monterModif(parent, m[1], m[2], nil, habit, pieces)
+		end
+	end
+	if habit.Poste then
+		monterModif(parent, "Poste", "Corps", nil, habit, pieces)
+		monterModif(parent, "PosteManche", "Corps", nil, habit, pieces)
 	end
 
 	local function poser(sorte: Enum.PartType, taille: Vector3, couleur: Color3, matiere: Enum.Material, segment: string, place: CFrame): Piece
-		local piece: Piece = { Part = RobotPieces.forme(parent, sorte, taille, couleur, matiere), Place = place, Segment = segment, Patte = nil, Machoire = nil }
+		local piece: Piece = { Part = RobotPieces.forme(parent, sorte, taille, couleur, matiere), Place = place, Segment = segment, Patte = nil, Machoire = nil, Rotor = nil }
 		table.insert(pieces, piece)
 		return piece
 	end
-	local couleurs = reglages.Couleurs
+	local couleurs: any = {
+		Coque = Modifs.couleur(habit.Equipement, "Coque"),
+		Noyau = Modifs.couleur(habit.Equipement, "Noyau"),
+		Accent = Modifs.couleur(habit.Equipement, "Lumiere"),
+	}
 	local metal, neon = Enum.Material.Metal, Enum.Material.Neon
 	local cylindre, boule = Enum.PartType.Cylinder, Enum.PartType.Ball
 	local debout = CFrame.Angles(0, 0, math.pi / 2) -- un cylindre Roblox est couché

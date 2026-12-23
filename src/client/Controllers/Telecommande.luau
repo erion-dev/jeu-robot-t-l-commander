@@ -1,6 +1,6 @@
 --!strict
 -- La télécommande à l'écran (modèle, écran allumé, manches, antenne) et les mesures d'un personnage qui la tient. Sert à la
--- cinématique (FilmController) et au public (TribuneController).
+-- cinématique (FilmController) ; les mesures, au pilote dans son robot (PosteController).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared

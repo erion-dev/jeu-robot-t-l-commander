@@ -173,9 +173,24 @@ function PreferencesController.reinitialiser()
 	PreferencesController.changer(true)
 end
 
+-- Le serveur n'en lit qu'un par seconde : trop tôt, il part un peu après.
+local dernier, prevu = -math.huge, false
+
 function PreferencesController.envoyer()
+	local reste = 1.1 - (os.clock() - dernier)
+	if prevu then
+		return
+	elseif reste > 0 then
+		prevu = true
+		task.delay(reste, function()
+			prevu = false
+			PreferencesController.envoyer()
+		end)
+		return
+	end
 	local evenement = ReplicatedStorage:FindFirstChild("Preferences") :: RemoteEvent?
 	if evenement then
+		dernier = os.clock()
 		evenement:FireServer(valeurs)
 	end
 end

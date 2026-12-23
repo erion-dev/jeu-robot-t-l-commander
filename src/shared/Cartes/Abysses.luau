@@ -158,4 +158,4 @@ c.Ambiance = {
 	Rais = 11, -- rayons de lumière qui descendent de la surface
 	Son = "FondAbysses",
 }
-return c
+return Plan.agrandir(c, 2)

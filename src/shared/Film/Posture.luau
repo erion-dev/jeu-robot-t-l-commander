@@ -171,6 +171,70 @@ function Posture.tenir(g: Gabarit, buste: CFrame, mainG: Vector3, mainD: Vector3
 	return poses
 end
 
+-- Assis aux commandes. `siege` : milieu de l'assise contre le dossier, tourné vers l'avant. `pieds` : où poser la semelle, à droite
+-- (l'autre pied en face). `penche` : buste vers l'avant (positif) ; `lacet` et `site` : regard, vus du siège.
+export type Assise = { MainG: Vector3, MainD: Vector3, Pieds: Vector3, Penche: number, Roule: number, Lacet: number, Site: number }
+function Posture.asseoir(g: Gabarit, siege: CFrame, p: Assise): { [string]: CFrame }
+	local poses: { [string]: CFrame } = {}
+	local k = Posture.echelle(g)
+	local corps = CFrame.Angles(-p.Penche, 0, p.Roule)
+	local torse = if g.R6 then "Torso" else "UpperTorso"
+	if g.R6 then
+		poses.Torso = siege * CFrame.new(0, 0.5, -0.62) * corps * CFrame.new(0, 1, 0)
+		for _, x in { { "Left Leg", 1 }, { "Right Leg", -1 } } :: { { any } } do
+			local l = g.Liens[x[1]]
+			local hanche = siege * CFrame.new(-x[2] * 0.5, 0.5, -0.62)
+			poses[x[1]] = hanche * CFrame.Angles(1.42, 0, 0) * CFrame.new(0, 0.5 - l.Ici.Y, 0)
+		end
+	else
+		-- Les hanches un peu au-dessus du coussin : la cuisse a son épaisseur.
+		poses.LowerTorso = siege * CFrame.new(0, 0.62 * k, -0.52 * k) * CFrame.Angles(-p.Penche * 0.3, 0, p.Roule * 0.4)
+		local taille = g.Liens.UpperTorso
+		poses.UpperTorso = poses.LowerTorso * CFrame.new(taille.Dans) * CFrame.Angles(-p.Penche * 0.7, 0, p.Roule * 0.6) * CFrame.new(-taille.Ici)
+		for _, cote in { "Left", "Right" } do
+			local sens = if cote == "Left" then -1 else 1
+			local hanche, genou, pied = g.Liens[`{cote}UpperLeg`], g.Liens[`{cote}LowerLeg`], g.Liens[`{cote}Foot`]
+			local depart = siege:PointToObjectSpace(poses.LowerTorso * hanche.Dans)
+			local cheville = Vector3.new(sens * p.Pieds.X, p.Pieds.Y + 0.25 * k, p.Pieds.Z)
+			local vers = cheville - depart
+			-- Une petite jambe ne touche pas le repose-pieds : elle pend, le genou plié.
+			local long = ((genou.Dans - hanche.Ici).Magnitude + (pied.Dans - genou.Ici).Magnitude) * 0.93
+			if vers.Magnitude > long then
+				cheville = depart + vers.Unit * long
+			end
+			local but = siege * cheville
+			membre(poses, g, { `{cote}UpperLeg`, `{cote}LowerLeg`, `{cote}Foot` }, but, pied.Ici, siege:VectorToWorldSpace(Vector3.new(sens * 0.12, 0.9, -0.6)), -1)
+			local pose = siege.Rotation * CFrame.Angles(0, -sens * 0.1, 0)
+			poses[`{cote}Foot`] = pose + poses[`{cote}LowerLeg`] * pied.Dans - pose:VectorToWorldSpace(pied.Ici)
+		end
+	end
+	local haut = Posture.tenir(g, poses[torse], p.MainG, p.MainD, CFrame.Angles(0, p.Lacet, 0) * CFrame.Angles(p.Site + p.Penche * 0.6, 0, 0))
+	for nom, place in haut do
+		poses[nom] = place
+	end
+	return poses
+end
+
+-- Corps mou : `tronc` est la place du bas du torse, chaque articulation prend l'angle donné (rien : elle reste droite).
+function Posture.articuler(g: Gabarit, tronc: CFrame, angles: { [string]: CFrame }): { [string]: CFrame }
+	local poses: { [string]: CFrame } = { [if g.R6 then "Torso" else "LowerTorso"] = tronc }
+	local function porter(nom: string)
+		local l = g.Liens[nom]
+		if l and not poses[nom] then
+			poses[nom] = poses[l.Parent] * CFrame.new(l.Dans) * (angles[nom] or CFrame.identity) * CFrame.new(-l.Ici)
+		end
+	end
+	for _, x in Posture.Chaine do
+		porter(x[1])
+	end
+	if g.R6 then
+		for _, nom in { "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" } do
+			porter(nom)
+		end
+	end
+	return poses
+end
+
 -- Hauteur d'un personnage : tout ce qui se tient à hauteur d'yeux est agrandi d'autant.
 function Posture.echelle(g: Gabarit): number
 	return math.clamp(g.Taille / Posture.Repere, 0.7, 1.5)

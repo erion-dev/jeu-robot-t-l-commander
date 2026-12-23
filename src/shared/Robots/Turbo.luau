@@ -1,8 +1,11 @@
 --!strict
 -- Turbos : saut, double saut, vol de quelques secondes tant qu'on maintient, chute, et élan brusque (dash).
--- Même calcul pour les joueurs et l'IA. Calcul pur, testé hors de Roblox.
+-- Même calcul pour les joueurs et l'IA. Ce qui dépend des turbos montés sur le robot est dans Modifs.Turbos. Calcul pur, testé hors de Roblox.
+
+local Modifs = require(script.Parent.Modifs)
 
 export type Etat = {
+	Reglage: Modifs.Turbos, -- les turbos de ce robot
 	Air: boolean,
 	Double: boolean, -- double saut déjà utilisé pendant ce vol
 	VY: number, -- vitesse verticale en l'air
@@ -17,21 +20,15 @@ export type Etat = {
 }
 
 local Turbo = {
-	Saut = 24, -- studs par seconde au décollage
 	Pesanteur = 55,
-	Montee = 9, -- vitesse de montée, turbos allumés
 	ChuteMax = 50,
-	Vol = 3, -- secondes de turbos avec le plein
-	Plein = 4, -- secondes au sol pour refaire le plein
-	Plafond = 12, -- hauteur maximum au-dessus du sol
 	VitesseDash = 34,
 	DureeDash = 0.28,
-	ReposDash = 2.5,
 	Eau = { Saut = 0.74, Pesanteur = 0.42, Chute = 0.5 }, -- part de chaque valeur sous l'eau
 }
 
-function Turbo.nouveau(): Etat
-	return { Air = false, Double = false, VY = 0, Carburant = 1, Depuis = 0, Pousse = false, Coince = 0, Dash = 0, Repos = 0, Vers = Vector3.zero }
+function Turbo.nouveau(reglage: Modifs.Turbos?): Etat
+	return { Reglage = reglage or Modifs.Turbos.Standard, Air = false, Double = false, VY = 0, Carburant = 1, Depuis = 0, Pousse = false, Coince = 0, Dash = 0, Repos = 0, Vers = Vector3.zero }
 end
 
 -- Au sol : saut. En l'air : un second, une seule fois avant de retoucher le sol.
@@ -40,7 +37,7 @@ function Turbo.sauter(t: Etat): boolean
 		return false
 	end
 	t.Double = t.Air
-	t.Air, t.VY, t.Depuis, t.Coince = true, Turbo.Saut * (if t.Eau then Turbo.Eau.Saut else 1), 0, 0
+	t.Air, t.VY, t.Depuis, t.Coince = true, t.Reglage.Saut * (if t.Eau then Turbo.Eau.Saut else 1), 0, 0
 	return true
 end
 
@@ -54,7 +51,7 @@ function Turbo.dash(t: Etat, vers: Vector3): boolean
 	if t.Repos > 0 then
 		return false
 	end
-	t.Dash, t.Repos, t.Vers = Turbo.DureeDash, Turbo.ReposDash, vers
+	t.Dash, t.Repos, t.Vers = Turbo.DureeDash, t.Reglage.Repos, vers
 	return true
 end
 
@@ -68,14 +65,14 @@ function Turbo.avancer(t: Etat, dt: number, tenu: boolean, hauteur: number, libr
 	end
 	if not t.Air then
 		t.Pousse = false
-		t.Carburant = math.min(1, t.Carburant + dt / Turbo.Plein)
+		t.Carburant = math.min(1, t.Carburant + dt / t.Reglage.Plein)
 		return nil, false
 	end
 	t.Depuis += dt
-	t.Pousse = tenu and t.Carburant > 0 and t.Depuis > 0.15 and t.VY <= Turbo.Montee + 1
+	t.Pousse = tenu and t.Carburant > 0 and t.Depuis > 0.15 and t.VY <= t.Reglage.Montee + 1
 	if t.Pousse then
-		t.Carburant = math.max(0, t.Carburant - dt / Turbo.Vol)
-		local but = math.clamp((Turbo.Plafond - hauteur) * 3, -4, Turbo.Montee)
+		t.Carburant = math.max(0, t.Carburant - dt / t.Reglage.Vol)
+		local but = math.clamp((t.Reglage.Plafond - hauteur) * 3, -4, t.Reglage.Montee)
 		t.VY += (but - t.VY) * (1 - math.exp(-7 * dt))
 	else
 		local pesanteur, chute = Turbo.Pesanteur, Turbo.ChuteMax

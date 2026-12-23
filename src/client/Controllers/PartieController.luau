@@ -140,7 +140,7 @@ end
 local function choisir()
 	local dossier = workspace:FindFirstChild("Robots")
 	local mien = if dossier then dossier:FindFirstChild(`Robot_{joueur.UserId}`) else nil
-	if not vue or vue.Etat == "Attente" or mien or not DecorController.arene() then
+	if not vue or vue.Etat == "Attente" or mien or joueur:GetAttribute("APied") or not DecorController.arene() then
 		regarder(nil)
 		return
 	elseif suivi and suivi.Parent and not suivi:GetAttribute("Detruit") then

@@ -96,6 +96,7 @@ end })
 ecran.modules[C .. "AnimationController.luau"] = setmetatable({}, { __index = function()
 	return rien
 end })
+ecran.modules[C .. "PosteController.luau"] = { lancer = rien }
 ecran.modules[C .. "VisionController.luau"] = ecran.modules[C .. "AnimationController.luau"]
 ecran.modules[C .. "MembreController.luau"] = setmetatable({ porte = function()
 	return tenu
@@ -122,8 +123,11 @@ end }, { __index = function()
 	return rien
 end })
 
-for _, nom in { "Invoquer", "Partie" } do
-	ecran.communs[nom] = ecran.creer("Folder", { Name = nom, FireServer = rien })
+local envois: { any } = {}
+for _, nom in { "Invoquer", "Partie", "Emote", "Debattre", "PiloteVu" } do
+	ecran.communs[nom] = ecran.creer("Folder", { Name = nom, FireServer = function(_, ...)
+		table.insert(envois, { nom, ... })
+	end, OnClientEvent = { Connect = rien } })
 end
 local Preferences = ecran.charger(C .. "PreferencesController.luau")
 Preferences.demarrer()
@@ -135,6 +139,8 @@ end })
 ecran.charger(C .. "ReglagesController.luau").demarrer()
 ecran.charger(C .. "MenuController.luau").demarrer()
 ecran.charger(C .. "AideController.luau").demarrer()
+ecran.charger(C .. "SortieController.luau").demarrer()
+ecran.charger(C .. "EmoteController.luau").demarrer()
 local Combat = ecran.charger(C .. "CombatController.luau")
 Combat.demarrer()
 local gui = dossier:WaitForChild("Combat")
@@ -153,6 +159,8 @@ local function image()
 	ecran.taille = roblox.Vector2.new(460, 40) -- largeur de la rangée de conseils
 	for _ = 1, 3 do
 		images.Combat(1 / 60)
+		images.Sortie(1 / 60)
+		images.Emotes(1 / 60)
 	end
 end
 -- Rectangle d'un objet posé sur l'écran, avec son échelle.
@@ -205,7 +213,7 @@ photo("À pied, dans le hangar", PC)
 -- La rangée du haut, dans l'arène, sur le plus petit téléphone (667 de large, l'état du robot à gauche).
 for lieu, rangee in ecran.charger(C .. "Habillage.luau").Rangee do
 	for a, x in rangee do
-		assert(x[1] - x[2] / 2 >= -178 and x[1] + x[2] / 2 <= 333, `{lieu} : {a} sort`)
+		assert(x[1] - x[2] / 2 >= (if lieu == "Arene" then -178 else -300) and x[1] + x[2] / 2 <= 333, `{lieu} : {a} sort`)
 		for b, y in rangee do
 			assert(a == b or math.abs(x[1] - y[1]) >= (x[2] + y[2]) / 2 + 4, `{lieu} : {a} et {b} se recouvrent`)
 		end
@@ -280,6 +288,48 @@ tenu = nil
 moi:SetAttribute("Grenades", 0)
 image()
 assert(not gui:WaitForChild("Grenade").Visible and lire(gui:WaitForChild("Arracher").Texte) == "ARRACHER")
+
+-- ---- La roue des émotes : celles du robot aux commandes, celles du joueur à pied ; elle tient sur un téléphone
+moi.Name = "Robot_42"
+local emotes = dossier:WaitForChild("Emotes")
+local ouvrir, roue = emotes:WaitForChild("Ouvrir"), emotes:WaitForChild("Roue")
+local function rangee(): string
+	local t = {}
+	for i = 1, 8 do
+		local b = roue:WaitForChild(`Geste{i}`)
+		assert(b.Visible)
+		table.insert(t, lire(b:WaitForChild("Texte")))
+	end
+	return table.concat(t, " ")
+end
+local function seule(oui: boolean)
+	for _, g in dossier:GetChildren() do
+		g.Enabled = not oui or g == emotes
+	end
+end
+for _, cas in { { TELEPHONE, true, "au doigt" }, { PC, false, "sur PC" } } do
+	tactile = cas[2]
+	ecran.taille = roblox.Vector2.new(cas[1][1], cas[1][2])
+	images.Emotes(1 / 60)
+	assert(ouvrir.Visible and not roue.Visible, "le bouton des émotes")
+	ecran.tirer(ouvrir, "Activated")
+	images.Emotes(1 / 60)
+	local x, y, x2, y2 = place(roue, cas[1])
+	assert(x >= 0 and y >= 0 and x2 <= cas[1][1] and y2 <= cas[1][2], `{cas[3]} : la roue sort de l'écran`)
+	assert(roue.Visible and Preferences.bloque() and rangee() == "Salut Danse Victoire Toupie Pompes Muscles Colère Dodo", rangee())
+	ecran.tirer(roue:WaitForChild("Geste3"), "MouseEnter")
+	assert(lire(roue:WaitForChild("Centre"):FindFirstChildWhichIsA("TextLabel")) == "VICTOIRE")
+	seule(true)
+	table.insert(vues, { Nom = `Émotes du robot, {cas[3]}`, Bas = 0, Taille = cas[1], Arbre = ecran.arbre(emotes) })
+	seule(false)
+	envois = {}
+	ecran.tirer(roue:WaitForChild("Geste3"), "Activated")
+	assert(not roue.Visible and not Preferences.bloque() and #envois == 1 and envois[1][1] == "Emote" and envois[1][2] == "Victoire")
+end
+moi:SetAttribute("Detruit", true)
+images.Emotes(1 / 60)
+assert(not ouvrir.Visible, "plus de robot, et pas encore à pied")
+moi:SetAttribute("Detruit", nil)
 
 -- ---- Nom de la carte à l'arrivée : il part en entier, contour compris
 local voyage = ecran.creer("ScreenGui")

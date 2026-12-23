@@ -50,10 +50,10 @@ return {
 	PivotTete = PIVOT_TETE,
 	RayonPied = 3.75, -- distance hanche-pied au repos, vue de dessus
 	Vitesse = 11, -- studs par seconde
-	Course = 1.5, -- fois plus vite en courant
+	Course = 1.7, -- fois plus vite en courant : les arènes sont grandes
 	Acceleration = 26,
 	Rotation = 2, -- radians par seconde
-	Foulee = { Min = 1.1, Max = 2.1, Course = 2.5 }, -- chemin parcouru pied posé : lent, rapide, en courant
+	Foulee = { Min = 1.1, Max = 2.1, Course = 2.9 }, -- chemin parcouru pied posé : lent, rapide, en courant
 	PartPosee = 0.56, -- part du cycle où le pied est au sol
 	Levee = { Min = 0.55, Max = 1.05 },
 	Racine = { Taille = Vector3.new(4.8, 3, 4.8), Hauteur = 4.2 }, -- centre au-dessus du sol ; elle tient dans le corps rond de `Murs.Robot`

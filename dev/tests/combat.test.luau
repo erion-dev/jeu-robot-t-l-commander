@@ -5,6 +5,7 @@ local CFrame, Vector3 = roblox.CFrame, roblox.Vector3
 local P = "src/shared/Robots/"
 local Arachnide, Fiche = load(P .. "Arachnide.luau"), load(P .. "ArachnideFiche.luau")
 local Combat, Equilibre = load(P .. "Combat.luau"), load(P .. "Equilibre.luau")
+local Modifs = load(P .. "Modifs.luau")
 local Cerveau, Demarche = load(P .. "Cerveau.luau"), load(P .. "Demarche.luau")
 
 -- 1. Équilibre : intact = parfait ; perdre une patte n'améliore jamais rien ; il penche vers le trou.
@@ -42,12 +43,14 @@ assert(Equilibre.jauge(50, 0.1, 1, 1) < 50)
 assert(Equilibre.jauge(50, 0.1, 0, 1) > 50)
 
 -- 3. Cadence et tirs refusés.
-local tirs, prochain = 0, 0
-for i = 0, 6000 do
-	local n = Combat.recharger(i / 100, prochain, Combat.Recharge)
-	if n then prochain = n; tirs += 1 end
+for nom, canon in Modifs.Canons do
+	local tirs, prochain = 0, 0
+	for i = 0, 6000 do
+		local n = Combat.recharger(i / 100, prochain, canon.Recharge)
+		if n then prochain = n; tirs += 1 end
+	end
+	assert(tirs <= 60 / canon.Recharge + 2, `trop de tirs : {tirs}`)
 end
-assert(tirs <= 60 / Combat.Recharge + 2, `trop de tirs : {tirs}`)
 local r = Vector3.new(10, 4, 5)
 assert(Combat.valider(r, "x", Vector3.new(0, 0, 1)) == nil)
 assert(Combat.valider(r, r, Vector3.new(0 / 0, 0, 1)) == nil)
@@ -65,6 +68,49 @@ for k = 0, 15 do
 end
 assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000009").Absentes, 0, true) == 8)
 assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("00000000").Absentes, 0, false) == nil)
+-- Un outil frappe d'où il est placé, mais ne saisit jamais ; sans pince, on ne saisit rien.
+do
+	local outils = Modifs.outils(Modifs.lire("Marteau,Scie"))
+	assert(outils == "MSPPPPPP" and Modifs.outil(outils, 1) == "Marteau" and Modifs.outil(outils, 2) == "Scie" and Modifs.outil(outils, 3) == nil)
+	for k = 0, 15 do
+		local a = k * math.pi / 8
+		for _, alterne in { false, true } do
+			local prise = Combat.bras(Equilibre.Pieds, tous, a, alterne, outils, true)
+			assert(prise > 2, "un outil qui saisit")
+			local coup = Combat.bras(Equilibre.Pieds, tous, a, alterne, outils)
+			assert(Equilibre.pied(coup).Unit:Dot(Combat.direction(a, 0)) > 0.3, "un outil frappe dans son dos")
+		end
+	end
+	local un, deux = Combat.bras(Equilibre.Pieds, tous, 0, false, outils), Combat.bras(Equilibre.Pieds, tous, 0, true, outils)
+	assert(un <= 2 and deux <= 2 and un ~= deux, "devant, les deux outils alternent")
+	assert(Combat.bras(Equilibre.Pieds, Equilibre.etat("99000000").Absentes, 0, false, outils, true) == nil)
+	assert(Modifs.changer(outils, 5, "Poing") == "MSPPGPPP" and Modifs.changer(outils, 1, nil) == "PSPPPPPP")
+end
+-- Équipement : tout ce qui n'existe pas revient au choix d'origine ; écrire puis lire ne perd rien.
+do
+	local function alea() return math.random() end
+	assert(Modifs.ecrire(Modifs.lire(nil)) == Modifs.ecrire(Modifs.Defaut) and Modifs.ecrire(Modifs.lire("x,,Laser,1;2")) == Modifs.ecrire(Modifs.Defaut))
+	assert(Modifs.ecrire(Modifs.lire(("Marteau,"):rep(90))) == Modifs.ecrire(Modifs.Defaut), "texte trop long")
+	local vus = {}
+	for i = 1, 400 do
+		local texte = Modifs.ecrire(Modifs.hasard(i % 5 / 4, alea))
+		assert(Modifs.ecrire(Modifs.lire(texte)) == texte, texte)
+		for _, mot in texte:split(",") do vus[mot] = true end
+	end
+	for _, x in Modifs.Emplacements do
+		for _, nom in x.Choix do assert(vus[nom], `{nom} jamais tiré`) end
+	end
+	-- Chaque pièce a un défaut, et aucune n'arrache une patte ou ne tue en un coup.
+	for nom, o in Modifs.Outils do
+		local dps = o.Force / o.Recharge
+		assert(dps >= 0.6 and dps < 1.35 and o.Patte / o.Recharge < 1.65, `{nom} trop fort ou trop faible : {dps}`)
+		assert(Combat.Coup.Patte * o.Patte * 1.35 < Combat.ViePatte and Combat.Coup.Tete * o.Force * Combat.Lourd * 1.35 * Combat.TeteExposee < Combat.Tete, `{nom} en un coup`)
+	end
+	for nom, c in Modifs.Canons do
+		local salve = c.Coups * c.Force
+		print(`canon {nom} : salve {math.round(salve / (Modifs.Canons.Standard.Coups) * 100)} %, par seconde {math.round(salve / c.Recharge / (Modifs.Canons.Standard.Coups / Modifs.Canons.Standard.Recharge) * 100)} %`)
+	end
+end
 assert(Equilibre.plusProche(CFrame.new(20, 4.2, 0), tous, Vector3.new(0, 4.2, 0)) ~= nil)
 assert((2 + Combat.Lourd) * Combat.Coup.Patte >= Combat.ViePatte, "une série doit arracher une patte")
 -- Zones visées : ce que l'IA choisit est bien ce qu'elle touche ; regarder plus haut vise plus haut.
@@ -108,7 +154,7 @@ do
 	Combat.rechargerBouclier(b, true, t + 9, 0.1)
 	assert(b.Vie == 50, "il se recharge en garde")
 	assert(Combat.userBouclier(Combat.bouclier(), 1e3, 0), "la grenade doit le briser")
-	assert(not Combat.userBouclier(Combat.bouclier(), Combat.Rafale.Coups * Combat.Rafale.Degats.Patte, 0), "une seule salve ne doit pas le briser")
+	assert(not Combat.userBouclier(Combat.bouclier(), Modifs.Canons.Standard.Coups * Combat.Rafale.Degats.Patte, 0), "une seule salve ne doit pas le briser")
 	print(`bouclier : brisé en {coups} coups ; relevable après {math.round(retour * 10) / 10} s, plein après {math.round(plein * 10) / 10} s`)
 end
 -- Pince tendue : elle attrape une patte devant, jamais derrière ni de trop loin, et choisit la patte visée.
@@ -134,11 +180,12 @@ do
 	end
 end
 -- Turbos : saut simple, double saut, vol limité, plafond, plein refait, élan limité ; la hauteur suit la physique du jeu.
-do
+for turbos, reglage in Modifs.Turbos do
 	local Turbo = load(P .. "Turbo.luau")
+	local ORIGINE = turbos == "Standard"
 	-- `encore` : appuie de nouveau dès que le robot redescend à cette vitesse.
 	local function vol(tenu: boolean, encore: number?): (number, number, any)
-		local t, h, temps, haut = Turbo.nouveau(), 0, 0, 0
+		local t, h, temps, haut = Turbo.nouveau(reglage), 0, 0, 0
 		assert(Turbo.sauter(t), "saut refusé")
 		repeat
 			local vy = Turbo.avancer(t, 1 / 60, tenu, h, 100)
@@ -155,22 +202,22 @@ do
 	end
 	local h1, t1 = vol(false)
 	local h2, t2, etat = vol(true)
-	print(`saut : {math.round(h1 * 10) / 10} studs, {math.round(t1 * 10) / 10} s ; en volant : {math.round(h2 * 10) / 10} studs, {math.round(t2 * 10) / 10} s`)
-	assert(h1 > 4 and h1 < 7 and t1 < 1.3 and h2 <= Turbo.Plafond + 1.5 and h2 > 9 and t2 > 3 and t2 < Turbo.Vol + 2)
+	print(`{turbos} : saut {math.round(h1 * 10) / 10} studs, {math.round(t1 * 10) / 10} s ; en volant : {math.round(h2 * 10) / 10} studs, {math.round(t2 * 10) / 10} s`)
+	assert(h1 > 4 and h1 < (if ORIGINE then 7 else 12) and t1 < 1.8 and h2 <= math.max(reglage.Plafond, h1) + 1.5 and h2 > 9 and t2 > reglage.Vol and t2 < reglage.Vol + 2)
 	local h3, t3, apres = vol(false, 0)
 	local h4, t4 = vol(true, -12)
 	print(`double saut : {math.round(h3 * 10) / 10} studs ; après un vol complet : {math.round(h4 * 10) / 10} studs, {math.round(t4 * 10) / 10} s`)
-	assert(h3 > Combat.ChuteMin + 1 and h3 < 13, "le double saut doit suffire pour écraser")
-	assert(h4 < 19 and t4 < Turbo.Vol + 3, "le serveur prendrait ce vol pour de la triche")
+	assert(h3 > Combat.ChuteMin + 1 and h3 < 24, "le double saut doit suffire pour écraser")
+	assert(h4 < reglage.Plafond + (reglage.Saut ^ 2) / (2 * Turbo.Pesanteur) + 2 and h4 < 30 and t4 < reglage.Vol + 3, "le serveur prendrait ce vol pour de la triche")
 	assert(not apres.Double and Turbo.sauter(apres) and Turbo.sauter(apres), "double saut pas rendu au sol")
 	assert(etat.Carburant < 0.05, "carburant pas vidé")
-	for _ = 1, 60 * Turbo.Plein do Turbo.avancer(etat, 1 / 60, true, 0, 100) end
+	for _ = 1, 60 * reglage.Plein do Turbo.avancer(etat, 1 / 60, true, 0, 100) end
 	assert(etat.Carburant > 0.99 and not etat.Air, "plein pas refait")
 	local avant = Vector3.new(0, 0, -1)
 	assert(Turbo.dash(etat, avant) and not Turbo.dash(etat, avant), "élan sans repos")
 	-- Sous l'eau : plus haut, plus lent, mais il redescend toujours bien avant que le serveur le croie tricheur.
 	do
-		local p, h, haut, t = Turbo.nouveau(), 0, 0, 0
+		local p, h, haut, t = Turbo.nouveau(reglage), 0, 0, 0
 		p.Eau = true
 		Turbo.sauter(p)
 		repeat
@@ -182,11 +229,11 @@ do
 			haut = math.max(haut, h)
 		until not p.Air
 		print(`sous l'eau : {math.round(haut * 10) / 10} studs de haut, {math.round(t * 10) / 10} s de vol`)
-		assert(haut < 26 and t > Turbo.Vol + 1 and t < Turbo.Vol + 5, "vol sous l'eau")
+		assert(haut < 40 and t > reglage.Vol + 1 and t < reglage.Vol + 6.5, "vol sous l'eau")
 	end
 	-- Un plafond juste au-dessus : il monte jusque-là, pas plus haut, et retombe.
 	do
-		local p, h = Turbo.nouveau(), 0
+		local p, h = Turbo.nouveau(reglage), 0
 		Turbo.sauter(p)
 		for _ = 1, 400 do
 			h = math.max(0, h + (Turbo.avancer(p, 1 / 60, true, h, 5 - h) or 0) / 60)
@@ -194,7 +241,7 @@ do
 		end
 	end
 	-- Posé sur un robot : il finit par en repartir.
-	local t = Turbo.nouveau()
+	local t = Turbo.nouveau(reglage)
 	Turbo.sauter(t)
 	local reparti = false
 	for _ = 1, 200 do
@@ -203,15 +250,16 @@ do
 	end
 	assert(reparti, "reste coincé sur un robot")
 	-- Écraser : plus haut fait plus mal, un petit pas ne fait rien, une chute ne tue pas d'un coup.
-	assert(Combat.ecrasement(h1 + 1) == nil and Combat.ecrasement(h2) > Combat.ecrasement(Combat.ChuteMin), "écrasement")
+	assert((Combat.ecrasement(h1 + 1) == nil) == (turbos ~= "Verins") and Combat.ecrasement(h2) > Combat.ecrasement(Combat.ChuteMin), "écrasement")
 	assert(Combat.ecrasement(99) * Combat.Direct.Tete * 1.35 * Combat.TeteExposee < Combat.Tete, "écrasement mortel d'un coup")
 end
 -- Laser : nombre de coups et durée exacts, même si l'écran rame ou si on en demande trop.
 do
+	for nom, canon in Modifs.Canons do
 	for _, mode in { "Rafale", "Continu" } do
-		local c = Combat[mode]
+		local c = if mode == "Continu" then { Coups = Combat.Continu.Coups, Force = canon.Rayon } else canon
 		for _, dt in { 1 / 240, 1 / 60, 1 / 15 } do
-			local s, coups, fin = Combat.salve(mode, 10), 0, 0
+			local s, coups, fin = Combat.salve(mode, 10, canon), 0, 0
 			for i = 0, 5 / dt do
 				local maintenant = 10 + i * dt
 				if Combat.coupSuivant(s, maintenant, 0) then
@@ -222,10 +270,12 @@ do
 			end
 			assert(coups == c.Coups and fin <= s.Fin + 0.2, `{mode} : {coups} coups`)
 		end
-		for zone, d in c.Degats do
-			print(`{mode} sur {zone} : {math.round(d * c.Coups * 10) / 10} si tout touche`)
-			assert(d * c.Coups * 1.35 * Combat.TeteExposee < 100, "une salve tue")
+		for zone, d in Combat[mode].Degats do
+			d *= c.Force
+			if nom == "Standard" then print(`{mode} sur {zone} : {math.round(d * c.Coups * 10) / 10} si tout touche`) end
+			assert(d * c.Coups * 1.35 * Combat.TeteExposee < 100, `une salve tue : {nom} sur {zone}`)
 		end
+	end
 	end
 end
 -- En vol : aucune jambe tendue ou cassée, puis tous les pieds se reposent au sol.

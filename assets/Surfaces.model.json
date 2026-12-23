@@ -70,6 +70,46 @@
         "NormalMap": "rbxassetid://105445636782746",
         "RoughnessMap": "rbxassetid://89554650530768"
       }
+    },
+    {
+      "Name": "Modifs_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://134019163873793",
+        "MetalnessMap": "rbxassetid://112010205569366",
+        "NormalMap": "rbxassetid://93563859396572",
+        "RoughnessMap": "rbxassetid://78334031147319"
+      }
+    },
+    {
+      "Name": "Arachnide_Pattes_Nue",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://90823399458229",
+        "MetalnessMap": "rbxassetid://124614281645865",
+        "NormalMap": "rbxassetid://126529571001241",
+        "RoughnessMap": "rbxassetid://82050109182901"
+      }
+    },
+    {
+      "Name": "Arachnide_Tronc_Nue",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://109719574053845",
+        "MetalnessMap": "rbxassetid://103214762982993",
+        "NormalMap": "rbxassetid://86359133330252",
+        "RoughnessMap": "rbxassetid://102397759294628"
+      }
+    },
+    {
+      "Name": "Modifs_Tout_Nue",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://84225773103453",
+        "MetalnessMap": "rbxassetid://112010205569366",
+        "NormalMap": "rbxassetid://93563859396572",
+        "RoughnessMap": "rbxassetid://78334031147319"
+      }
     }
   ]
 }

@@ -11,6 +11,7 @@ local PAS = 2 -- maille, en studs
 Relief.Pas = PAS
 Relief.Bas, Relief.Haut = 2.7, 5.7 -- boîte d'un robot, au-dessus de son sol
 local LARGE = 4.2 -- place qu'il lui faut autour de lui pour passer sans frotter
+local COIN = 16 -- les solides sont rangés par carrés de ce côté : une case ne regarde que ceux qui sont près d'elle
 local VOISINS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 local AUTOUR = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
 
@@ -58,10 +59,23 @@ local function case(x: number, z: number): (number, number)
 end
 
 function Relief.nouveau(carte: Plan.Carte)
-	local solides = {}
+	local solides: { [number]: { { Bloc: Plan.Bloc, Rayon: number } } } = {}
 	for _, b in carte.Blocs do
 		if b.Solide and not b.Barriere then
-			table.insert(solides, { Bloc = b, Rayon = b.Taille.Magnitude / 2 + 0.1 })
+			local p, t, rayon = b.Cadre.Position, b.Taille / 2, b.Taille.Magnitude / 2 + 0.1
+			-- La place qu'il prend, vu de dessus.
+			local x = math.abs(b.Cadre.RightVector.X) * t.X + math.abs(b.Cadre.UpVector.X) * t.Y + math.abs(b.Cadre.LookVector.X) * t.Z + 0.1
+			local z = math.abs(b.Cadre.RightVector.Z) * t.X + math.abs(b.Cadre.UpVector.Z) * t.Y + math.abs(b.Cadre.LookVector.Z) * t.Z + 0.1
+			for i = (p.X - x) // COIN, (p.X + x) // COIN do
+				for k = (p.Z - z) // COIN, (p.Z + z) // COIN do
+					local coin = solides[cle(i, k)]
+					if not coin then
+						coin = {}
+						solides[cle(i, k)] = coin
+					end
+					table.insert(coin, { Bloc = b, Rayon = rayon })
+				end
+			end
 		end
 	end
 	return setmetatable({ carte = carte, solides = solides, colonnes = {} :: any, marche = {} :: any }, Relief)
@@ -73,7 +87,7 @@ function Relief.colonne(self: any, i: number, k: number): { { number } }
 	if not liste then
 		liste = {}
 		local x, z = i * PAS, k * PAS
-		for _, s in self.solides do
+		for _, s in self.solides[cle(x // COIN, z // COIN)] or {} do
 			local place = s.Bloc.Cadre.Position
 			if (place.X - x) ^ 2 + (place.Z - z) ^ 2 <= s.Rayon * s.Rayon then
 				local bas, haut = traverse(s.Bloc, x, z)
@@ -155,8 +169,9 @@ function Relief.proche(self: any, p: Vector3): (number?, number?)
 	return ci, ck
 end
 
--- Distance de chaque case à `cible`, en marchant ; nil si elle n'est pas à portée.
-function Relief.champ(self: any, cible: Vector3): Champ?
+-- Distance de chaque case à `cible`, en marchant ; nil si elle n'est pas à portée. `moi` : celui qui veut y aller ; on s'arrête un peu
+-- après l'avoir rejoint, sans parcourir toute la carte.
+function Relief.champ(self: any, cible: Vector3, moi: Vector3?): Champ?
 	local i, k = self:proche(cible)
 	if not i then
 		return nil
@@ -164,10 +179,21 @@ function Relief.champ(self: any, cible: Vector3): Champ?
 	local marche = self.marche
 	local champ: Champ = { [cle(i, k)] = 0 }
 	local file, tete = { i, k }, 1
+	local depart: number? = nil
+	if moi then
+		local mi, mk = self:proche(moi)
+		depart = if mi and mk then cle(mi, mk) else nil
+	end
+	local assez = math.huge
 	while tete < #file do
 		local a, b = file[tete], file[tete + 1]
 		tete += 2
 		local ici = cle(a, b)
+		if ici == depart then
+			assez = champ[ici] + 12
+		elseif champ[ici] > assez then
+			break
+		end
 		for _, d in VOISINS do
 			local autre = cle(a + d[1], b + d[2])
 			local h = marche[autre]

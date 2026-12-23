@@ -5,6 +5,7 @@ local Murs = require(script.Parent.Parent.Cartes.Murs)
 local Reglages = require(script.Parent.Arachnide)
 local Combat = require(script.Parent.Combat)
 local Equilibre = require(script.Parent.Equilibre)
+local Modifs = require(script.Parent.Modifs)
 local Turbo = require(script.Parent.Turbo)
 
 -- `Bon` : sa dernière place sûre sur la carte, au niveau des pieds, hors de tout mur. `Court` : il est en train de courir.
@@ -30,11 +31,12 @@ local ENFONCE = Reglages.Racine.Hauteur - BAISSE - 0.4 -- son centre n'est jamai
 
 function Conduite.nouvelle(racine: BasePart): Conduite
 	local _, y = racine.CFrame:ToOrientation()
-	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau(), Bon = nil, Court = false }
+	local equipement = Modifs.lire(if racine.Parent then racine.Parent:GetAttribute("Equipement") else nil)
+	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau(Modifs.turbos(equipement)), Bon = nil, Court = false }
 end
 
--- Hauteur moyenne du sol sous le robot ; nil s'il n'y a rien dessous. Au bord d'un toit, seul le toit compte.
-local function hauteurSol(cf: CFrame, rayon: RaycastParams): number?
+-- Hauteur moyenne du sol sous le robot, et la plus haute ; nil s'il n'y a rien dessous. Au bord d'un toit, seul le toit compte.
+local function hauteurSol(cf: CFrame, rayon: RaycastParams): (number?, number?)
 	local hauteurs: { number } = {}
 	local haute = -math.huge
 	for _, d in COINS do
@@ -51,7 +53,10 @@ local function hauteurSol(cf: CFrame, rayon: RaycastParams): number?
 			n += 1
 		end
 	end
-	return if n > 0 then somme / n else nil
+	if n == 0 then
+		return nil, nil
+	end
+	return somme / n, haute
 end
 
 -- Ses pieds, vus du centre de la carte.
@@ -141,7 +146,10 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
 	local chute = modele:GetAttribute("Chute") == true
 
-	local allure = etat.Allure * (if modele:GetAttribute("Prise") then PRISE else 1)
+	local allure = etat.Allure * (if modele:GetAttribute("Prise") then PRISE else 1) * Modifs.blindage(Modifs.lire(modele:GetAttribute("Equipement"))).Allure
+	if modele:GetAttribute("Ralenti") then
+		allure *= Modifs.Gel.Allure -- touché par un canon cryo
+	end
 	if modele:GetAttribute("Bloque") then
 		allure *= Combat.AllureGarde
 	end
@@ -160,15 +168,17 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	-- Une image figée pendant une chute l'a fait passer sous le sol : on cherche depuis sa dernière hauteur.
 	local bon = c.Bon
 	local manque = if bon then lieu.Murs.Carte.Centre.Y + bon.Y + Reglages.Racine.Hauteur - r.Position.Y else 0
-	local sol = hauteurSol(r.CFrame + Vector3.new(0, math.max(manque, 0), 0), lieu.Rayon)
+	local sol, haute = hauteurSol(r.CFrame + Vector3.new(0, math.max(manque, 0), 0), lieu.Rayon)
 	local enfonce = if sol then sol + ENFONCE - r.Position.Y else 0
 	if enfonce > 0 then
 		r.CFrame += Vector3.new(0, enfonce, 0)
 		r.AssemblyLinearVelocity *= PLAT
 		ici += Vector3.new(0, enfonce, 0)
 	end
-	if sol and not c.Turbo.Air then
-		ici = Vector3.new(ici.X, sol - lieu.Murs.Carte.Centre.Y, ici.Z) -- à terre, son corps est plus bas que ses pieds
+	if sol and haute and not c.Turbo.Air then
+		-- À terre, son corps est plus bas que ses pieds. La patte la plus haute décide de ce qu'il peut enjamber : dans un angle entre
+		-- trois niveaux, la moyenne prendrait une marche pour un mur, et il resterait coincé.
+		ici = Vector3.new(ici.X, haute - lieu.Murs.Carte.Centre.Y, ici.Z)
 	end
 	local place = lieu.Murs:conduire(bon, ici, Vector3.zero, dt, Murs.Robot)
 	if bon and place.Y < bon.Y - 1e-3 then

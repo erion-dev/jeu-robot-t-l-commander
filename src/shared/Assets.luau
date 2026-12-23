@@ -7,6 +7,7 @@ return {
 		Armes = 88958732087194,
 		Decor = 108260305367066,
 		Forge = 117564479140153,
+		Modifs = 73389278940461,
 		Telecommande = 105609435752099,
 	},
 	-- Galerie des viseurs (tools/viseurs.py).
@@ -34,7 +35,7 @@ return {
 		Danger = 130530207374666,
 		Jauge = 89599273435050,
 		Tole = 93759065193712,
-		Icones = 76284184094736,
+		Icones = 120053941115143,
 		Schema = 135801410900435,
 		Arenes = 89173219055523,
 	},

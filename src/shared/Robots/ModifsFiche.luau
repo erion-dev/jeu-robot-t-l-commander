@@ -1,0 +1,48 @@
+--!strict
+-- Écrit par tools/modeles/modifs.py : ne pas modifier à la main.
+-- Centre et Taille : dans le repère du segment du robot qui porte la pièce. Envoi : place dans le fichier GLB. Axes : où se pose une
+-- pièce mobile, faite autour de son propre axe (le manche : à droite).
+return {
+	Axes = {
+		ScieLame = Vector3.new(0.5750, -0.3000, -0.0000),
+		ForeuseForet = Vector3.new(0.1000, -0.2500, -0.0000),
+		MitrailleurBarillet = Vector3.new(0.0000, 0.0000, -0.0000),
+		PosteManche = Vector3.new(1.3500, 6.5000, 2.5500),
+	},
+	Pieces = {
+		{ Nom = "Marteau_Corps", Segment = "Marteau", Triangles = 1478, Centre = Vector3.new(0.2000, -0.2063, -0.0000), Taille = Vector3.new(1.6900, 2.2875, 1.6900), Envoi = Vector3.new(6.2000, -0.2063, -0.0000) },
+		{ Nom = "Marteau_Lumiere", Segment = "Marteau", Triangles = 844, Centre = Vector3.new(0.2000, 0.1363, -0.0000), Taille = Vector3.new(1.3900, 1.3275, 1.3900), Envoi = Vector3.new(6.2000, 0.1363, -0.0000) },
+		{ Nom = "Scie_Corps", Segment = "Scie", Triangles = 1232, Centre = Vector3.new(0.5322, 0.1077, -0.0000), Taille = Vector3.new(2.1045, 1.3029, 1.2400), Envoi = Vector3.new(19.5322, 0.1077, -0.0000) },
+		{ Nom = "Scie_Lumiere", Segment = "Scie", Triangles = 44, Centre = Vector3.new(-0.3000, -0.0875, -0.0000), Taille = Vector3.new(0.0750, 0.2750, 0.3500), Envoi = Vector3.new(18.7000, -0.0875, -0.0000) },
+		{ Nom = "ScieLame_Corps", Segment = "ScieLame", Triangles = 784, Centre = Vector3.new(0.0000, 0.0000, -0.0000), Taille = Vector3.new(1.9215, 1.9215, 0.1500), Envoi = Vector3.new(32.0000, 0.0000, -0.0000) },
+		{ Nom = "ScieLame_Lumiere", Segment = "ScieLame", Triangles = 360, Centre = Vector3.new(0.0000, 0.0000, -0.0000), Taille = Vector3.new(0.6100, 0.5383, 0.1700), Envoi = Vector3.new(32.0000, 0.0000, -0.0000) },
+		{ Nom = "Foreuse_Corps", Segment = "Foreuse", Triangles = 1080, Centre = Vector3.new(0.1000, 0.0750, -0.0000), Taille = Vector3.new(1.4446, 1.0000, 1.5300), Envoi = Vector3.new(45.1000, 0.0750, -0.0000) },
+		{ Nom = "Foreuse_Lumiere", Segment = "Foreuse", Triangles = 264, Centre = Vector3.new(0.1000, -0.0375, -0.0000), Taille = Vector3.new(1.3100, 0.5250, 1.1620), Envoi = Vector3.new(45.1000, -0.0375, -0.0000) },
+		{ Nom = "ForeuseForet_Corps", Segment = "ForeuseForet", Triangles = 1066, Centre = Vector3.new(0.0502, -0.5875, -0.0000), Taille = Vector3.new(1.2255, 1.2250, 1.2116), Envoi = Vector3.new(58.0502, -0.5875, -0.0000) },
+		{ Nom = "Poing_Corps", Segment = "Poing", Triangles = 2100, Centre = Vector3.new(0.1312, -0.5000, -0.0000), Taille = Vector3.new(2.0875, 1.5000, 1.4100), Envoi = Vector3.new(6.1312, -0.5000, -15.0000) },
+		{ Nom = "Poing_Lumiere", Segment = "Poing", Triangles = 468, Centre = Vector3.new(-0.7062, -0.6406, -0.0000), Taille = Vector3.new(0.1375, 0.4062, 1.1000), Envoi = Vector3.new(5.2938, -0.6406, -15.0000) },
+		{ Nom = "Fourche_Corps", Segment = "Fourche", Triangles = 1620, Centre = Vector3.new(0.0602, -0.4990, -0.0000), Taille = Vector3.new(1.3196, 1.4979, 1.3527), Envoi = Vector3.new(19.0602, -0.4990, -15.0000) },
+		{ Nom = "Fourche_Lumiere", Segment = "Fourche", Triangles = 288, Centre = Vector3.new(0.1450, -0.8187, -0.0000), Taille = Vector3.new(0.3200, 0.4875, 0.7617), Envoi = Vector3.new(19.1450, -0.8187, -15.0000) },
+		{ Nom = "Obusier_Corps", Segment = "Obusier", Triangles = 1464, Centre = Vector3.new(0.0000, 0.0000, -1.8125), Taille = Vector3.new(0.9750, 1.0000, 2.9250), Envoi = Vector3.new(32.0000, 0.0000, -16.8125) },
+		{ Nom = "Obusier_Lumiere", Segment = "Obusier", Triangles = 160, Centre = Vector3.new(0.0000, 0.0000, -2.9313), Taille = Vector3.new(0.4900, 0.4900, 0.0625), Envoi = Vector3.new(32.0000, 0.0000, -17.9313) },
+		{ Nom = "Mitrailleur_Corps", Segment = "Mitrailleur", Triangles = 836, Centre = Vector3.new(0.0138, -0.1625, -1.0938), Taille = Vector3.new(0.8025, 1.1000, 1.7625), Envoi = Vector3.new(45.0138, -0.1625, -16.0938) },
+		{ Nom = "MitrailleurBarillet_Corps", Segment = "MitrailleurBarillet", Triangles = 996, Centre = Vector3.new(0.0000, 0.0000, -2.6687), Taille = Vector3.new(0.6598, 0.6700, 1.5375), Envoi = Vector3.new(58.0000, 0.0000, -17.6687) },
+		{ Nom = "MitrailleurBarillet_Lumiere", Segment = "MitrailleurBarillet", Triangles = 264, Centre = Vector3.new(0.0000, 0.0000, -3.4325), Taille = Vector3.new(0.5400, 0.4756, 0.0650), Envoi = Vector3.new(58.0000, 0.0000, -18.4325) },
+		{ Nom = "Cryo_Corps", Segment = "Cryo", Triangles = 1904, Centre = Vector3.new(0.0000, 0.0000, -1.6625), Taille = Vector3.new(1.1500, 0.6000, 3.2250), Envoi = Vector3.new(6.0000, 0.0000, -31.6625) },
+		{ Nom = "Cryo_Lumiere", Segment = "Cryo", Triangles = 1364, Centre = Vector3.new(0.0000, 0.0250, -1.7012), Taille = Vector3.new(1.1850, 0.4600, 2.5525), Envoi = Vector3.new(6.0000, 0.0250, -31.7012) },
+		{ Nom = "Reacteurs_Corps", Segment = "Reacteurs", Triangles = 3112, Centre = Vector3.new(0.0000, 4.6034, -0.0000), Taille = Vector3.new(8.9750, 2.4433, 1.5581), Envoi = Vector3.new(19.0000, 4.6034, -30.0000) },
+		{ Nom = "Reacteurs_Lumiere", Segment = "Reacteurs", Triangles = 320, Centre = Vector3.new(0.0000, 3.9000, -0.0000), Taille = Vector3.new(7.3500, 0.1000, 1.0500), Envoi = Vector3.new(19.0000, 3.9000, -30.0000) },
+		{ Nom = "Propulseurs_Corps", Segment = "Propulseurs", Triangles = 1832, Centre = Vector3.new(0.0000, 5.0460, -0.0312), Taille = Vector3.new(8.5164, 1.2221, 2.7375), Envoi = Vector3.new(32.0000, 5.0460, -30.0312) },
+		{ Nom = "Propulseurs_Lumiere", Segment = "Propulseurs", Triangles = 312, Centre = Vector3.new(0.0000, 4.9000, 1.1313), Taille = Vector3.new(7.8625, 0.4125, 0.1375), Envoi = Vector3.new(32.0000, 4.9000, -28.8687) },
+		{ Nom = "Verins_Corps", Segment = "Verins", Triangles = 1732, Centre = Vector3.new(1.5500, -1.0250, -0.0001), Taille = Vector3.new(2.6100, 2.0600, 1.2305), Envoi = Vector3.new(46.5500, -1.0250, -30.0001) },
+		{ Nom = "Epaule_Corps", Segment = "Epaule", Triangles = 812, Centre = Vector3.new(0.7326, -0.1426, -0.0000), Taille = Vector3.new(2.2320, 2.5041, 1.1750), Envoi = Vector3.new(58.7326, -0.1426, -30.0000) },
+		{ Nom = "Plastron_Corps", Segment = "Plastron", Triangles = 1092, Centre = Vector3.new(0.0000, 4.1000, -2.4194), Taille = Vector3.new(4.6809, 2.0000, 1.4113), Envoi = Vector3.new(6.0000, 4.1000, -47.4194) },
+		{ Nom = "Plastron_Lumiere", Segment = "Plastron", Triangles = 132, Centre = Vector3.new(0.0000, 4.2750, -2.6863), Taille = Vector3.new(4.1314, 0.1000, 0.8524), Envoi = Vector3.new(6.0000, 4.2750, -47.6863) },
+		{ Nom = "Pointes_Corps", Segment = "Pointes", Triangles = 504, Centre = Vector3.new(2.0182, -0.0953, -0.0000), Taille = Vector3.new(1.8967, 2.9775, 0.7250), Envoi = Vector3.new(21.0182, -0.0953, -45.0000) },
+		{ Nom = "Herse_Corps", Segment = "Herse", Triangles = 1200, Centre = Vector3.new(0.0000, 4.2000, -2.9945), Taille = Vector3.new(6.5487, 0.9000, 2.6865), Envoi = Vector3.new(32.0000, 4.2000, -47.9945) },
+		{ Nom = "Poste_Corps", Segment = "Poste", Triangles = 3988, Centre = Vector3.new(0.0000, 7.3181, 3.2004), Taille = Vector3.new(3.3500, 6.6138, 3.7507), Envoi = Vector3.new(45.0000, 7.3181, -41.7996) },
+		{ Nom = "Poste_Lumiere", Segment = "Poste", Triangles = 484, Centre = Vector3.new(0.0000, 8.5625, 3.9921), Taille = Vector3.new(2.9500, 4.3000, 1.9043), Envoi = Vector3.new(45.0000, 8.5625, -41.0079) },
+		{ Nom = "PosteManche_Corps", Segment = "PosteManche", Triangles = 356, Centre = Vector3.new(0.0000, 0.3875, -0.0200), Taille = Vector3.new(0.2500, 0.7750, 0.2900), Envoi = Vector3.new(58.0000, 0.3875, -45.0200) },
+		{ Nom = "PosteManche_Lumiere", Segment = "PosteManche", Triangles = 56, Centre = Vector3.new(0.0000, 0.7825, -0.0000), Taille = Vector3.new(0.1200, 0.0650, 0.1141), Envoi = Vector3.new(58.0000, 0.7825, -45.0000) },
+	},
+}

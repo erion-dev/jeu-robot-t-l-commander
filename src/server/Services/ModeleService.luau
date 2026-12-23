@@ -15,6 +15,7 @@ local ArmesFiche = require(Shared.Robots.ArmesFiche)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
 local AbysseFiche = require(Shared.Cartes.AbysseFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
+local ModifsFiche = require(Shared.Robots.ModifsFiche)
 local TelecommandeFiche = require(Shared.Film.TelecommandeFiche)
 
 local ModeleService = {}
@@ -90,7 +91,7 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		if arme and piece.Material == Enum.Material.Neon then
 			piece.Color = arme.Couleur
 		end
-		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Telecommande" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Telecommande" or nom == "Modifs" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
 		if surface and piece.Material ~= Enum.Material.Neon then
 			piece.Reflectance = 0
@@ -98,6 +99,7 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 			copie.Name = "Surface"
 			copie.Parent = piece
 			piece:SetAttribute("Texturee", true)
+			piece:SetAttribute("Peinture", `{nom}_{jeu}_Nue`) -- version claire, pour les autres couleurs
 		end
 		piece.Parent = dossier
 	end
@@ -108,7 +110,15 @@ function ModeleService.charger()
 	local dossier = Instance.new("Folder")
 	dossier.Name = "ModelesRobots"
 	dossier.Parent = ReplicatedStorage
-	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Telecommande = TelecommandeFiche } :: { [string]: any } do
+	local peintures = Instance.new("Folder")
+	peintures.Name = "Peintures"
+	for _, surface in (ServerStorage :: any).Surfaces:GetChildren() do
+		if surface.Name:match("_Nue$") then
+			surface:Clone().Parent = peintures
+		end
+	end
+	peintures.Parent = ReplicatedStorage
+	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Telecommande = TelecommandeFiche, Modifs = ModifsFiche } :: { [string]: any } do
 		task.spawn(function()
 			local contenu = telecharger(nom, (Assets.Modeles :: any)[nom])
 			if not contenu then
