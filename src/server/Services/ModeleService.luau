@@ -1,5 +1,5 @@
 --!strict
--- Charge les robots, les armes et le décor 3D envoyés sur Roblox (ids dans Shared/Assets), remet chaque pièce dans le repère
+-- Charge les robots, les armes, le décor et la télécommande 3D envoyés sur Roblox (ids dans Shared/Assets), remet chaque pièce dans le repère
 -- de son segment et range le résultat dans ReplicatedStorage.ModelesRobots pour tous les écrans.
 
 local InsertService = game:GetService("InsertService")
@@ -13,6 +13,7 @@ local ArachnideFiche = require(Shared.Robots.ArachnideFiche)
 local Armes = require(Shared.Robots.Armes)
 local ArmesFiche = require(Shared.Robots.ArmesFiche)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
+local TelecommandeFiche = require(Shared.Film.TelecommandeFiche)
 
 local ModeleService = {}
 
@@ -82,12 +83,12 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		piece:SetAttribute("Place", place)
 		piece:SetAttribute("Segment", fichePiece.Segment)
 		habiller(piece, fichePiece.Nom, couleurs)
-		-- Peinture et relief : un jeu pour les pattes, un pour le reste du robot, un pour toutes les armes, un pour tout le décor.
+		-- Peinture et relief : un jeu pour les pattes, un pour le reste du robot, un pour tout le reste.
 		local arme = Armes.Liste[fichePiece.Segment]
 		if arme and piece.Material == Enum.Material.Neon then
 			piece.Color = arme.Couleur
 		end
-		local jeu = if arme or nom == "Decor" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		local jeu = if arme or nom == "Decor" or nom == "Telecommande" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
 		if surface and piece.Material ~= Enum.Material.Neon then
 			piece.Reflectance = 0
@@ -105,7 +106,7 @@ function ModeleService.charger()
 	local dossier = Instance.new("Folder")
 	dossier.Name = "ModelesRobots"
 	dossier.Parent = ReplicatedStorage
-	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche } :: { [string]: any } do
+	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Telecommande = TelecommandeFiche } :: { [string]: any } do
 		task.spawn(function()
 			local contenu = telecharger(nom, (Assets.Modeles :: any)[nom])
 			if not contenu then

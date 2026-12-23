@@ -1,10 +1,8 @@
 --!strict
 -- Dans le hangar, on marche avec son personnage. Dans une arène, télécommande : les commandes habituelles de Roblox
--- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra. R, Y (manette) ou le bouton : passer du robot à son personnage.
--- L ou le bouton : retour au hangar (à la manette, par le menu).
--- Espace, A (manette) ou SAUT : sauter ; encore en l'air : double saut ; maintenir : voler. Maj gauche, R1 ou DASH : élan.
+-- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra. Les autres touches sont celles des paramètres : passer du robot à son personnage,
+-- retour au hangar, sauter (encore en l'air : double saut ; maintenir : voler), élan (à pied aussi).
 
-local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,7 +12,9 @@ local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
+local MarcheController = require(script.Parent.MarcheController)
 local MenuController = require(script.Parent.MenuController)
+local PreferencesController = require(script.Parent.PreferencesController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local PilotageController = {}
@@ -63,7 +63,9 @@ local function appliquer()
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 30
 	end
-	bouton.Text = if pilote then "Quitter le robot (R)" else "Piloter le robot (R)"
+	MarcheController.marcher(not enPilotage)
+	bouton.Text = (if pilote then "Quitter le robot" else "Piloter le robot") .. PreferencesController.indice("Quitter")
+	boutonHangar.Text = "Retour au hangar" .. PreferencesController.indice("Hangar")
 	bouton.Visible = DecorController.arene()
 	boutonHangar.Visible = bouton.Visible
 end
@@ -97,7 +99,7 @@ end
 
 local function direction(): Vector3
 	local camera = workspace.CurrentCamera
-	if not (pilote and commandes and camera) then
+	if not (pilote and commandes and camera) or PreferencesController.bloque() then
 		return Vector3.zero
 	end
 	local m = commandes:GetMoveVector()
@@ -112,7 +114,7 @@ end
 
 -- `cle` : touche ou doigt qui maintient le saut.
 function PilotageController.sauter(cle: any, appuye: boolean)
-	sauts[cle] = if appuye and pilote and racine and not MenuController.ouvert() then true else nil
+	sauts[cle] = if appuye and pilote and racine and not PreferencesController.bloque() then true else nil
 	if sauts[cle] and racine and conduite then
 		Conduite.sauter(conduite, racine)
 	end
@@ -121,7 +123,7 @@ end
 -- Élan dans la direction du manche, ou tout droit.
 function PilotageController.dash()
 	local camera, r, c = workspace.CurrentCamera, racine, conduite
-	if not (pilote and r and c and camera) or MenuController.ouvert() then
+	if not (pilote and r and c and camera) or PreferencesController.bloque() then
 		return
 	end
 	local vers = direction()
@@ -168,7 +170,7 @@ local function interface()
 		b.TextColor3 = Color3.fromRGB(255, 255, 255)
 		b.Font = Enum.Font.GothamBold
 		b.TextSize = 15
-		b.Selectable = false -- à la manette : touche Y
+		b.Selectable = false -- à la manette : une touche
 		b.Parent = gui
 		local coin = Instance.new("UICorner")
 		coin.CornerRadius = UDim.new(0, 10)
@@ -185,46 +187,51 @@ local function interface()
 	end
 	bouton = creer("Bascule", -100, basculer)
 	boutonHangar = creer("Hangar", 100, MenuController.rentrer)
-	boutonHangar.Text = "Retour au hangar (L)"
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 
 function PilotageController.demarrer()
 	interface()
-	ContextActionService:BindAction("BasculerPilotage", function(_, etat)
+	PreferencesController.lier("Quitter", function(etat)
 		if etat == Enum.UserInputState.Begin then
 			basculer()
 		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
-	ContextActionService:BindAction("RetourHangar", function(_, etat)
+		return nil
+	end)
+	PreferencesController.lier("Hangar", function(etat)
 		if etat == Enum.UserInputState.Begin then
 			MenuController.rentrer()
 		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.L)
+		return nil
+	end)
 	-- Dans chaque arène, on arrive aux commandes d'un robot neuf.
 	joueur:GetAttributeChangedSignal("Carte"):Connect(function()
 		pilote = true
 		table.clear(sauts)
 		appliquer()
 	end)
-	appliquer()
+	PreferencesController.surChangement(appliquer)
 	-- Avant les commandes de Roblox, qui gardent le bouton A pour elles.
 	local priorite = Enum.ContextActionPriority.High.Value + 1
-	ContextActionService:BindActionAtPriority("Sauter", function(_, etat)
+	PreferencesController.lier("Sauter", function(etat)
 		PilotageController.sauter("touche", etat == Enum.UserInputState.Begin)
+		-- À pied aussi, même si le joueur a choisi une autre touche que celle de Roblox.
+		local h = humanoide()
+		if etat == Enum.UserInputState.Begin and h and not (pilote and racine) then
+			h.Jump = true
+		end
 		return Enum.ContextActionResult.Pass
-	end, false, priorite, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
-	ContextActionService:BindActionAtPriority("Dash", function(_, etat)
-		if not (pilote and racine) then
-			return Enum.ContextActionResult.Pass
-		end
+	end, priorite)
+	PreferencesController.lier("Dash", function(etat)
 		if etat == Enum.UserInputState.Begin then
-			PilotageController.dash()
+			if pilote and racine then
+				PilotageController.dash()
+			else
+				MarcheController.dash()
+			end
 		end
-		return Enum.ContextActionResult.Sink -- Maj ne verrouille pas la souris pendant le pilotage
-	end, false, priorite, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonR1)
+		return Enum.ContextActionResult.Sink -- Maj ne verrouille pas la souris
+	end, priorite)
 
 	task.spawn(function()
 		local module = joueur:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript

@@ -40,6 +40,16 @@
         "NormalMap": "rbxassetid://140545359378830",
         "RoughnessMap": "rbxassetid://124449672879006"
       }
+    },
+    {
+      "Name": "Telecommande_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://98779908889599",
+        "MetalnessMap": "rbxassetid://97874957508760",
+        "NormalMap": "rbxassetid://72437143605773",
+        "RoughnessMap": "rbxassetid://112676291233765"
+      }
     }
   ]
 }

@@ -33,12 +33,24 @@ local pretes: { [string]: Prete } = {}
 local actuelle: Prete?
 local numero = 0 -- voyage en cours : un plus récent l'annule
 local rideau: Frame
+local avantOuverture: ((Folder) -> ())? -- la cinématique, avant d'ouvrir le rideau la première fois
+local premiere = true
 local titre: TextLabel
 local sousTitre: TextLabel
 local trait: Frame
 
 function DecorController.carte(): Plan.Carte
 	return Liste.Cartes[(joueur:GetAttribute("Carte") or Liste.Accueil) :: string]
+end
+
+-- Appelé une fois, écran noir, quand le joueur arrive au hangar en entrant dans le jeu. Le rideau s'ouvre quand `faire` a fini.
+function DecorController.surArrivee(faire: (Folder) -> ())
+	avantOuverture = faire
+end
+
+-- Décor de la carte où l'on est ; nil : pas encore construit.
+function DecorController.dossier(): Folder?
+	return if actuelle then actuelle.Dossier else nil
 end
 
 -- Le joueur est-il là où l'on se bat ?
@@ -242,7 +254,8 @@ local function construire(c: Plan.Carte): Prete
 				local cadre = (r.Cadre + c.Centre) * (x.Cadre.Rotation + x.Cadre.Position * r.Echelle)
 				for _, piece in robot:GetChildren() do
 					if piece:GetAttribute("Segment") == x.Segment then
-						copier(piece, cadre, k, dossier)
+						local copie = copier(piece, cadre, k, dossier)
+						copie:SetAttribute("Geant", r.Echelle > 2)
 					end
 				end
 			end
@@ -278,6 +291,11 @@ local function ciel(a: any)
 	if eclat then
 		eclat.Intensity = a.Eclat
 	end
+end
+
+-- Remet la lumière de la carte, changée par la cinématique.
+function DecorController.eclairer()
+	ciel(DecorController.carte().Ambiance)
 end
 
 -- Les autres cartes sont loin, mais on les verrait au-dessus des murs.
@@ -360,6 +378,16 @@ local function voyager()
 			break
 		end
 		task.wait()
+	end
+	-- Le reste du jeu finit peut-être de démarrer.
+	while premiere and not avantOuverture and os.clock() - debut < 3 do
+		task.wait()
+	end
+	premiere = false
+	local film = avantOuverture
+	avantOuverture = nil
+	if film and numero == ici and c.Nom == Liste.Accueil and actuelle then
+		film(actuelle.Dossier)
 	end
 	if numero == ici then
 		TweenService:Create(rideau, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()

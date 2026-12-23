@@ -11,7 +11,7 @@ local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 
 local CarteService = {}
 
-local CONTROLE = 0.12 -- secondes entre deux regards sur les portails : personne ne les traverse plus vite
+local CONTROLE = 0.1 -- secondes entre deux regards sur les portails
 local REPOS = 0.8 -- entre deux voyages d'un joueur
 
 type Changement = (Player, Plan.Carte) -> ()
@@ -170,20 +170,32 @@ function CarteService.demarrer()
 
 	local hangar = Liste.Cartes[Liste.Accueil]
 	task.spawn(function()
+		local avant: { [Player]: Vector3 } = {}
 		while true do
 			task.wait(CONTROLE)
+			local ici: { [Player]: Vector3 } = {}
 			for _, joueur in Players:GetPlayers() do
 				local racine = joueur.Character and joueur.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if racine and CarteService.carteDe(joueur) == hangar then
+					ici[joueur] = racine.Position
+					-- Un dash va plus vite que nos regards : on suit le trajet depuis le dernier.
+					local dernier = avant[joueur]
+					local saut = if dernier then racine.Position - dernier else Vector3.zero
+					local pas = if saut.Magnitude < 14 then math.ceil(saut.Magnitude / 2) else 0
 					for _, porte in hangar.Portes do
-						local p = (porte.Cadre + hangar.Centre):PointToObjectSpace(racine.Position)
-						if math.abs(p.X) < 7.5 and math.abs(p.Z) < 2.4 and p.Y > -2 and p.Y < 16 then
+						local passe = false
+						for i = 0, pas do
+							local p = (porte.Cadre + hangar.Centre):PointToObjectSpace(racine.Position - saut * (i / math.max(pas, 1)))
+							passe = passe or (math.abs(p.X) < 7.5 and math.abs(p.Z) < 2.4 and p.Y > -2 and p.Y < 16)
+						end
+						if passe then
 							CarteService.aller(joueur, porte.Vers)
 							break
 						end
 					end
 				end
 			end
+			avant = ici
 		end
 	end)
 end

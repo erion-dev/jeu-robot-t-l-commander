@@ -94,3 +94,35 @@ t = temps(1.2)  # bouclier brisé : claquement, verre qui tombe en morceaux, én
 verre = sum(np.sin(2 * np.pi * f * (t - d)) * np.exp(-np.maximum(t - d, 0) / 0.07) * (t >= d) * k
             for f, d, k in zip(rng.uniform(1700, 6200, 26), rng.uniform(0, 0.55, 26) ** 1.4, rng.uniform(0.2, 0.7, 26)))
 enregistrer("Brise", 1.2 * glisse(t, 1300, 60, 0.06, 0.22) + 0.9 * souffle(t, 1500, 11000, 0.07) + 0.55 * verre + 0.5 * glisse(t, 150, 40, 0.1, 0.25))
+
+# ---- Cinématique d'ouverture.
+t = temps(9.5)  # le hangar la nuit : nappe grave qui respire, vent dans la tôle, une goutte au loin
+nappe = sum(np.sin(2 * np.pi * f * t + p) * a for f, a, p in ((41.2, 1, 0), (61.9, 0.55, 1), (82.6, 0.35, 2), (123.4, 0.16, 0.5))) * (0.75 + 0.25 * np.sin(2 * np.pi * 0.21 * t))
+vent = filtre(rng.normal(size=len(t)), 180, 700); vent = vent / np.abs(vent).max() * (0.5 + 0.5 * np.sin(2 * np.pi * 0.13 * t + 1)) ** 2
+goutte = sum(np.sin(2 * np.pi * f * (t - d)) * np.exp(-np.maximum(t - d, 0) / 0.35) * (t >= d) for f, d in ((1240, 1.1), (1180, 3.7), (930, 3.95)))
+enregistrer("FilmNuit", (0.42 * nappe + 0.35 * vent + 0.05 * goutte) * np.minimum(t / 1.8, 1) * np.minimum((9.5 - t) / 2.5, 1))
+t = temps(3.2)  # le robot s'éveille : verrou, courant qui monte, moteurs qui prennent leur régime
+f = 38 + 95 * (1 - np.exp(-t / 1.1)); phase = 2 * np.pi * np.cumsum(f) / F
+moteur = (np.sin(phase) + 0.5 * np.sin(2 * phase + 0.4) + 0.3 * np.sin(5 * phase) + 0.18 * np.sin(8 * phase)) * np.minimum(t / 0.5, 1) * np.exp(-np.maximum(t - 1.9, 0) / 0.45)
+sifflet = np.sin(2 * np.pi * np.cumsum(300 + 1500 * (1 - np.exp(-t / 0.9))) / F) * np.minimum(t / 1.2, 1) * np.exp(-np.maximum(t - 1.7, 0) / 0.4)
+enregistrer("FilmReveil", 0.9 * metal(t, 95, 0.4) + 0.75 * moteur + 0.13 * sifflet + 0.35 * souffle(t, 400, 6000, 0.6, 0.4))
+t = temps(1.6)  # rangée de lampes : gros contacteur, écho du hangar, tube qui grésille
+coup = 1.1 * glisse(t, 170, 48, 0.03, 0.12) + 0.7 * metal(t, 210, 0.18) + 0.6 * souffle(t, 500, 6000, 0.03)
+echo = coup.copy()
+for d, k in ((0.11, 0.35), (0.23, 0.24), (0.41, 0.14), (0.66, 0.08)):
+    n = int(F * d); echo[n:] += k * filtre(coup, 60, 2200)[:-n]
+tube = np.sign(np.sin(2 * np.pi * 100 * t)) * 0.04 * np.exp(-t / 0.35)
+enregistrer("FilmLampe", echo + tube)
+t = temps(1.25)  # vérins qui lèvent le robot : moteur qui force, puis l'air qui s'échappe
+f = 95 + 150 * np.sin(np.pi * np.minimum(t / 0.95, 1)) ** 0.8; phase = 2 * np.pi * np.cumsum(f) / F
+verin = (np.sin(phase) + 0.6 * np.sin(3 * phase) + 0.35 * np.sin(7 * phase)) * np.minimum(t / 0.06, 1) * np.minimum(np.maximum(0.98 - t, 0) / 0.1, 1)
+air = filtre(rng.normal(size=len(t)), 1800, 9000); air = air / np.abs(air).max() * np.exp(-np.maximum(t - 0.92, 0) / 0.09) * (t >= 0.92)
+enregistrer("FilmMoteur", 0.6 * verin + 0.75 * air + 0.4 * glisse(t, 130, 45, 0.05, 0.1))
+t = temps(5.2)  # titre : cuivres graves, choc, puis une longue résonance claire
+cuivre = 0
+for f, a in ((41.2, 1), (61.74, 0.7), (82.41, 0.75), (123.47, 0.4), (164.8, 0.3)):
+    for ecart in (-0.35, 0, 0.4):
+        for h in range(1, 9):
+            cuivre = cuivre + a / h * np.sin(2 * np.pi * (f + ecart) * h * t + h * ecart) * np.exp(-t * (0.35 + 0.16 * h)) / 3
+clair = sum(np.sin(2 * np.pi * f * (t - d)) * np.exp(-np.maximum(t - d, 0) / 1.1) * (t >= d) for f, d in ((659.3, 0.12), (987.8, 0.24), (1318.5, 0.4)))
+enregistrer("FilmTitre", 0.62 * cuivre * np.minimum(t / 0.03, 1) + 1.0 * glisse(t, 90, 27, 0.12, 0.6) + 0.5 * souffle(t, 60, 3000, 0.25) + 0.07 * clair)

@@ -8,6 +8,7 @@ local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local PreferencesController = require(script.Parent.PreferencesController)
 local VisionController = require(script.Parent.VisionController)
 local Assets = require(ReplicatedStorage.Shared.Assets)
 local Sons = Assets.Sons
@@ -23,7 +24,7 @@ local CLAIR = Color3.fromRGB(255, 226, 170)
 local ROUGE = Color3.fromRGB(255, 60, 40)
 local LASER = Color3.fromRGB(40, 190, 255)
 local COEUR = Color3.fromRGB(225, 250, 255)
-local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4, LaserTouche = 0.8, Marque = 0.45, Lame = 0.6, Fauche = 0.7, Plasma = 0.9, Soudure = 0.8, Brise = 1 }
+local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4, LaserTouche = 0.8, Marque = 0.45, Lame = 0.6, Fauche = 0.7, Plasma = 0.9, Soudure = 0.8, Brise = 1, FilmNuit = 0.7, FilmReveil = 0.9, FilmLampe = 0.8, FilmMoteur = 0.7, FilmTitre = 1 }
 
 local HAUT = Vector3.new(0, 1, 0)
 local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins d'objets
@@ -65,6 +66,7 @@ function EffetsController.son(nom: string, parent: Instance, hauteur: number?, f
 	s.PlaybackSpeed = (0.93 + math.random() * 0.14) * (hauteur or 1)
 	s.RollOffMinDistance = 18
 	s.RollOffMaxDistance = 220
+	s.SoundGroup = PreferencesController.sons()
 	s.Parent = parent
 	s:Play()
 	Debris:AddItem(s, 4)
@@ -82,6 +84,7 @@ function EffetsController.boucle(nom: string, parent: Instance): Sound?
 	s.Looped = true
 	s.RollOffMinDistance = 18
 	s.RollOffMaxDistance = 180
+	s.SoundGroup = PreferencesController.sons()
 	s.Parent = parent
 	s:Play()
 	return s
@@ -1088,6 +1091,24 @@ function EffetsController.elan(position: Vector3, vers: Vector3)
 	anneau(position, vers, 15, 0.35, LASER, "Souffle")
 	anneau(position + vers * 3, vers, 10, 0.45, COEUR)
 	secousse(position, 0.2)
+end
+
+-- Dash d'un joueur à pied : un petit anneau, à sa taille.
+function EffetsController.elanPieton(position: Vector3, vers: Vector3)
+	local p = support(position, 1)
+	eclair(p, 9, 0.1, LASER)
+	anneau(position, vers, 6, 0.3, LASER, "Souffle")
+	EffetsController.son("Dash", p, 1.35, 0.55)
+end
+
+-- La télécommande appelle le robot : trois ondes partent de l'antenne.
+function EffetsController.signal(position: Vector3, vers: Vector3)
+	for i = 0, 2 do
+		task.delay(i * 0.16, function()
+			anneau(position + vers * (0.4 + i * 2.6), vers, 2.4 + i * 4.5, 0.75, if i == 1 then ORANGE else VIF)
+		end)
+	end
+	EffetsController.son("Charge", support(position, 2), 1.5, 0.6)
 end
 
 -- Double saut : les turbos soufflent un anneau d'air sous le robot.

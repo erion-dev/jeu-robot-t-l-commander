@@ -1,0 +1,102 @@
+--[[
+	Réglages du joueur : n'importe quelle sauvegarde redevient correcte, une touche ne sert qu'à une action, la sensibilité
+	agrandit ou réduit le mouvement de la vue sans jamais la retourner.
+	  lune run dev/tests/reglages.test.luau
+]]
+
+local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
+local load = require("./lib/load")
+local Vector3 = roblox.Vector3
+local Preferences = load("src/shared/Reglages/Preferences.luau")
+local Regard = load("src/shared/Reglages/Regard.luau")
+
+local function pareil(a: any, b: any): boolean
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b
+	end
+	for k, x in a do
+		if not pareil(x, b[k]) then
+			return false
+		end
+	end
+	for k in b do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- Les touches de départ sont toutes permises et toutes différentes.
+local depart = Preferences.defaut()
+local vues = {}
+for _, a in Preferences.Actions do
+	for _, appareil in { "Clavier", "Manette" } do
+		local t = a[appareil]
+		assert(t == "" or Preferences.permise(appareil, t), `{a.Cle} : {t} interdite`)
+		assert(t == "" or not vues[t], `{t} sert deux fois`)
+		vues[t] = true
+		assert(depart.Touches[a.Cle][appareil] == t)
+	end
+end
+for _, t in { "W", "A", "S", "D", "Up", "Escape", "Tab", "Slash", "F11", "Unknown", "", "ButtonA" } do
+	assert(not Preferences.permise("Clavier", t), `{t} devrait être refusée`)
+end
+for cle, r in Preferences.Nombres do
+	assert(depart[cle] == r.Defaut, `{cle} : le départ {r.Defaut} n'est pas sur un cran`)
+end
+
+-- Tout ce qui arrive de travers redevient correct, et valider deux fois ne change plus rien.
+local cas: { any } = {
+	false, 12, "x", {}, { Touches = 3 }, { Touches = { Frapper = 3, Laser = { Clavier = {}, Manette = 4 } } },
+	{ Souris = 0 / 0, Stick = math.huge, Doigt = -5, Champ = "70", Secousses = 33.333, Inverse = 1, ViseurForme = "Fusée", ViseurCouleur = {} },
+	{ Touches = { Laser = { Clavier = "F", Manette = "ButtonA" }, Bloquer = { Clavier = "F", Manette = "ButtonA" }, Inconnue = { Clavier = "K" } } },
+	{ Touches = { Frapper = { Clavier = "Escape", Manette = "" }, Grenade = { Clavier = "MouseButton1", Manette = "DPadUp" } } },
+}
+for i, x in cas do
+	local v = Preferences.valider(x)
+	assert(pareil(v, Preferences.valider(v)), `cas {i} : pas stable`)
+	assert(pareil(v, serde.decode("json", serde.encode("json", v))), `cas {i} : ne se sauvegarde pas`)
+	assert(v.Touches.Inconnue == nil)
+	for cle, r in Preferences.Nombres do
+		assert(v[cle] >= r.Min and v[cle] <= r.Max, `cas {i} : {cle} = {v[cle]}`)
+	end
+	for _, appareil in { "Clavier", "Manette" } do
+		local prises = {}
+		for _, a in Preferences.Actions do
+			local t = v.Touches[a.Cle][appareil]
+			assert(t == "" or not prises[t], `cas {i} : {t} sert deux fois`)
+			prises[t] = true
+		end
+	end
+end
+assert(Preferences.valider(cas[8]).Touches.Laser.Clavier == "F")
+assert(Preferences.valider(cas[9]).Touches.Frapper.Clavier == "", "MouseButton1 est pris par la grenade : frapper n'a plus de touche")
+
+-- Changer une touche : échange avec l'action qui l'avait.
+local v = Preferences.defaut()
+local ok, autre = Preferences.assigner(v, "Grenade", "Clavier", "F")
+assert(ok and autre == "Bloquer" and v.Touches.Grenade.Clavier == "F" and v.Touches.Bloquer.Clavier == "T")
+assert(Preferences.assigner(v, "Grenade", "Clavier", "K") and v.Touches.Grenade.Clavier == "K")
+assert(not Preferences.assigner(v, "Grenade", "Clavier", "W") and v.Touches.Grenade.Clavier == "K")
+assert(not Preferences.assigner(v, "Rien", "Clavier", "K"))
+assert(pareil(v, Preferences.valider(v)))
+
+-- Sensibilité.
+local function vers(lacet: number, site: number)
+	return Vector3.new(-math.sin(lacet) * math.cos(site), math.sin(site), -math.cos(lacet) * math.cos(site))
+end
+for _ = 1, 500 do
+	local l, s = math.random() * 6.28, math.random() * 2 - 1
+	local dl, ds = math.random() * 0.2 - 0.1, math.random() * 0.2 - 0.1
+	local f = 0.2 + math.random() * 2.8
+	local inverse = math.random() < 0.5
+	local lacet, site = Regard.ajuster(vers(l, s), vers(l + dl, s + ds), f, inverse)
+	assert(math.abs(math.sin((lacet - l - dl * f) / 2)) < 1e-4, "lacet")
+	assert(math.abs(site - math.clamp(s + ds * f * (if inverse then -1 else 1), -math.rad(80), math.rad(80))) < 1e-3, "site")
+end
+local _, haut = Regard.ajuster(vers(0, 1.3), vers(0, 1.38), 3, false)
+assert(haut <= math.rad(80) + 1e-6, "la vue passe par-dessus la tête")
+
+print("reglages : OK")

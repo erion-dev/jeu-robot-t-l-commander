@@ -5,6 +5,7 @@ return {
 		Arachnide = 129630245023456,
 		Armes = 88958732087194,
 		Decor = 108260305367066,
+		Telecommande = 105609435752099,
 	},
 	Effets = {
 		Halo = 72677364374085,
@@ -47,5 +48,10 @@ return {
 		Plasma = 98949666331569,
 		Soudure = 137437084828318,
 		Brise = 127488110226887,
+		FilmNuit = 115775601643653,
+		FilmReveil = 92867817034841,
+		FilmLampe = 93156221777903,
+		FilmMoteur = 127183997761004,
+		FilmTitre = 111838416975800,
 	},
 }

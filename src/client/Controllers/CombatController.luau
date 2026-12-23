@@ -6,7 +6,6 @@
 -- avec, maintenir puis lâcher pour le lancer. Se remettre une patte arrachée : G, croix bas ou bouton. Le serveur décide de tout
 -- le reste. À l'écran : les touches (AideController) et la série ; jamais de message sur ce qui vient de se passer.
 
-local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -17,9 +16,10 @@ local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
 local AideController = require(script.Parent.AideController)
 local AnimationController = require(script.Parent.AnimationController)
+local DecorController = require(script.Parent.DecorController)
 local PilotageController = require(script.Parent.PilotageController)
+local PreferencesController = require(script.Parent.PreferencesController)
 local MembreController = require(script.Parent.MembreController)
-local MenuController = require(script.Parent.MenuController)
 local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
 local VisionController = require(script.Parent.VisionController)
@@ -97,7 +97,7 @@ end
 local function tirer()
 	local modele = ViseeController.tir()
 	local maintenant = os.clock()
-	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or next(gardes) or MenuController.ouvert() then
+	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or next(gardes) or PreferencesController.bloque() then
 		return
 	end
 	local s = Combat.salve(mode, maintenant)
@@ -108,7 +108,7 @@ end
 
 local function grenader()
 	local modele = ViseeController.tir()
-	if not modele or MenuController.ouvert() or not modele.PrimaryPart then
+	if not modele or PreferencesController.bloque() or not modele.PrimaryPart then
 		return
 	end
 	if (modele:GetAttribute("Grenades") or 0) == 0 then
@@ -120,7 +120,7 @@ end
 
 -- Remet une patte : celle qu'on tient, sinon une au sol tout près.
 local function remettre()
-	if ViseeController.tir() and not MenuController.ouvert() then
+	if ViseeController.tir() and not PreferencesController.bloque() then
 		envoyer("Remettre")
 	end
 end
@@ -361,7 +361,7 @@ local function rafraichir(dt: number)
 		b.Visible = modele ~= nil and tactile
 	end
 	compter(modele)
-	if MenuController.ouvert() then
+	if PreferencesController.bloque() then
 		table.clear(appuis)
 	end
 	if not modele then
@@ -375,7 +375,11 @@ local function rafraichir(dt: number)
 		garder(nil)
 		VisionController.alerter(false)
 		VisionController.avancer(nil, dt)
-		AideController.montrer(false, {}, {}, {})
+		-- À pied dans le hangar : les deux touches à connaître.
+		AideController.montrer(false, {}, {}, if DecorController.arene() or tactile or PreferencesController.bloque() then {} else {
+			{ Touche = "Dash", Texte = "foncer" },
+			{ Touche = "Reglages", Texte = "paramètres" },
+		})
 		EtatRobot.montrer(schemaMoi, nil, "")
 		EtatRobot.montrer(schemaEnnemi, nil, "")
 		return
@@ -533,7 +537,8 @@ local function interface()
 	message.Visible = false
 	message.Parent = gui
 
-	local function bouton(nom: string, libelle: string, taille: number, x: number, y: number): TextButton
+	local tactiles: { { Bouton: TextButton, Taille: number, X: number, Y: number, Texte: number } } = {}
+	local function bouton(nom: string, libelle: string, taille: number, x: number, y: number, corps: number?): TextButton
 		local b = Instance.new("TextButton")
 		b.Name = nom
 		b.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -543,12 +548,12 @@ local function interface()
 		b.BackgroundTransparency = 0.15
 		b.TextColor3 = Color3.new(1, 1, 1)
 		b.Font = Enum.Font.GothamBold
-		b.TextSize = 14
 		b.Text = libelle
 		b.Visible = false
 		b.Selectable = false
 		b.Parent = gui
 		arrondir(b, UDim.new(1, 0))
+		table.insert(tactiles, { Bouton = b, Taille = taille, X = x, Y = y, Texte = corps or 14 })
 		return b
 	end
 	boutonCoup = bouton("Coup", "COUP", 92, -75, -150)
@@ -561,9 +566,8 @@ local function interface()
 			gardes[entree] = true
 		end
 	end)
-	boutonRemettre = bouton("Remettre", "REMETTRE", 66, -160, -262)
+	boutonRemettre = bouton("Remettre", "REMETTRE", 66, -160, -262, 11)
 	boutonRemettre.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
-	boutonRemettre.TextSize = 11
 	boutonRemettre.Activated:Connect(remettre)
 	local bleu = Color3.fromRGB(20, 130, 185)
 	boutonSaut = bouton("Saut", "SAUT", 76, -258, -68)
@@ -576,15 +580,21 @@ local function interface()
 	boutonDash = bouton("Dash", "DASH", 62, -246, -156)
 	boutonDash.BackgroundColor3 = bleu
 	boutonDash.Activated:Connect(PilotageController.dash)
-	boutonGrenade = bouton("Grenade", "GRENADE", 70, -335, -130)
+	boutonGrenade = bouton("Grenade", "GRENADE", 70, -335, -130, 12)
 	boutonGrenade.BackgroundColor3 = ROUGE
-	boutonGrenade.TextSize = 12
 	boutonGrenade.Activated:Connect(grenader)
-	boutonMode = bouton("Mode", "RAFALE", 54, -228, -232)
+	boutonMode = bouton("Mode", "RAFALE", 54, -228, -232, 11)
 	boutonMode.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
-	boutonMode.TextSize = 11
 	boutonMode.Activated:Connect(changerMode)
 	boutonTir.Activated:Connect(tirer)
+	PreferencesController.surChangement(function(v)
+		local k = v.BoutonsTactiles / 100
+		for _, x in tactiles do
+			x.Bouton.Size = UDim2.fromOffset(x.Taille * k, x.Taille * k)
+			x.Bouton.Position = UDim2.new(1, x.X * k, 1, x.Y * k)
+			x.Bouton.TextSize = x.Texte * k
+		end
+	end)
 	boutonCoup.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
 			appuyer(entree)
@@ -607,7 +617,7 @@ end
 -- Nom et vie au-dessus des autres robots.
 local function etiquette(modele: Model)
 	local racine = modele:WaitForChild("Racine", 30) :: BasePart?
-	if not racine or modele:GetAttribute("Pilote") == joueur.UserId then
+	if not racine or modele:GetAttribute("Film") or modele:GetAttribute("Pilote") == joueur.UserId then
 		return
 	end
 	local panneauVie = Instance.new("BillboardGui")
@@ -894,55 +904,36 @@ end
 function CombatController.demarrer()
 	rayonSol.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
 	interface()
-	local function feu(nom: string)
-		return function(_: string, etat: Enum.UserInputState)
-			if not ViseeController.tir() or MenuController.ouvert() then
-				appuis[nom] = nil
-				return Enum.ContextActionResult.Pass
+	-- Un appui, seulement quand on pilote.
+	local function appui(action: string, faire: () -> ())
+		PreferencesController.lier(action, function(etat)
+			if etat == Enum.UserInputState.Begin and ViseeController.tir() then
+				faire()
 			end
-			if etat == Enum.UserInputState.Begin then
-				appuyer(nom)
-			else
-				appuis[nom] = nil
-			end
-			return Enum.ContextActionResult.Pass
-		end
+			return nil
+		end)
 	end
-	ContextActionService:BindAction("FrapperSouris", feu("souris"), false, Enum.UserInputType.MouseButton1)
-	ContextActionService:BindAction("FrapperManette", feu("manette"), false, Enum.KeyCode.ButtonR2)
-	ContextActionService:BindAction("Tirer", function(_, etat)
-		if etat == Enum.UserInputState.Begin then
-			tirer()
+	-- Une touche qu'on maintient.
+	local function maintien(action: string, liste: { [any]: any })
+		PreferencesController.lier(action, function(etat)
+			liste.touche = if etat == Enum.UserInputState.Begin and ViseeController.tir() then true else nil
+			return nil
+		end)
+	end
+	PreferencesController.lier("Frapper", function(etat)
+		if etat == Enum.UserInputState.Begin and ViseeController.tir() then
+			appuyer("touche")
+		else
+			appuis.touche = nil
 		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.UserInputType.MouseButton2, Enum.KeyCode.ButtonL2)
-	ContextActionService:BindAction("ModeLaser", function(_, etat)
-		if etat == Enum.UserInputState.Begin and ViseeController.tir() and not MenuController.ouvert() then
-			changerMode()
-		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.C, Enum.KeyCode.DPadRight)
-	ContextActionService:BindAction("Grenade", function(_, etat)
-		if etat == Enum.UserInputState.Begin then
-			grenader()
-		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.T, Enum.KeyCode.DPadUp)
-	ContextActionService:BindAction("ArracherPatte", function(_, etat)
-		tensions.touche = if etat == Enum.UserInputState.Begin and ViseeController.tir() then true else nil
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.E, Enum.KeyCode.ButtonX)
-	ContextActionService:BindAction("Bloquer", function(_, etat)
-		gardes.touche = if etat == Enum.UserInputState.Begin and ViseeController.tir() then true else nil
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.F, Enum.KeyCode.ButtonL1)
-
-	ContextActionService:BindAction("Remettre", function(_, etat)
-		if etat == Enum.UserInputState.Begin then
-			remettre()
-		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.G, Enum.KeyCode.DPadDown)
+		return nil
+	end)
+	appui("Laser", tirer)
+	appui("Mode", changerMode)
+	appui("Grenade", grenader)
+	appui("Remettre", remettre)
+	maintien("Saisir", tensions)
+	maintien("Bloquer", gardes)
 
 	task.spawn(ecouter)
 	task.spawn(function()

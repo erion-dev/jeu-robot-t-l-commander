@@ -4,6 +4,7 @@
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local PreferencesController = require(script.Parent.PreferencesController)
 
 local VisionController = {}
 
@@ -17,7 +18,7 @@ local bords: { Frame } = {}
 local secousse = 0
 local alerte = false -- une grenade va sauter tout près : les bords battent
 local poussee = 0 -- élargit la vue pendant un élan
-local champ: number? -- champ de vision normal, pendant un trouble
+local elargie = false -- le champ de vision n'est pas celui des réglages
 
 -- `force` : 0 à 1.
 function VisionController.troubler(force: number)
@@ -26,7 +27,7 @@ end
 
 -- Fait trembler la caméra un court instant.
 function VisionController.secouer(force: number)
-	secousse = math.clamp(math.max(secousse, force), 0, 1.6)
+	secousse = math.clamp(math.max(secousse, force * PreferencesController.valeurs().Secousses / 100), 0, 1.6)
 end
 
 -- Danger immédiat : les bords de l'image battent en rouge.
@@ -55,6 +56,7 @@ function VisionController.avancer(tete: number?, dt: number)
 
 	local camera = workspace.CurrentCamera
 	if camera then
+		local normal = PreferencesController.valeurs().Champ
 		poussee *= math.exp(-5 * dt)
 		secousse = math.max(0, secousse - dt * (1 + secousse * 3.5))
 		if tete and secousse > 0.01 then
@@ -65,13 +67,12 @@ function VisionController.avancer(tete: number?, dt: number)
 		if force > 0 or poussee > 0.02 then
 			-- Balancement lent : la vue tangue, le regard ne bouge pas.
 			local t = os.clock()
-			local normal = champ or camera.FieldOfView
-			champ = normal
+			elargie = true
 			camera.CFrame *= CFrame.Angles(0, 0, math.sin(t * 6) * 0.07 * force)
 			camera.FieldOfView = normal + math.sin(t * 4.3) * 5 * force + 14 * poussee
-		elseif champ then
-			camera.FieldOfView = champ
-			champ = nil
+		elseif elargie or camera.FieldOfView ~= normal then
+			camera.FieldOfView = normal
+			elargie = false
 		end
 	end
 

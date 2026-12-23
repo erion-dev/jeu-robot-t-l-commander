@@ -1,6 +1,9 @@
 """Image d'une carte sans Roblox : mêmes blocs, mêmes pièces, lumière approchée.
   lune run dev/tests/cartes.test.luau cartes.json
   python3 tools/modeles/apercu_carte.py cartes.json Arene image.png --de 0,9,56 --vers 0,6,0 [--angle 70] [--res 960] [--qualite 24]
+La cinématique, image par image (--images : numéros, ou --part i/n pour se partager le travail) :
+  lune run dev/tests/film.test.luau film.json 12
+  python3 tools/modeles/apercu_carte.py cartes.json Hangar dossier --film film.json --res 640 --qualite 8 [--images 10,60]
 Coordonnées Roblox, depuis le centre de la carte. `--contours` : montre les boîtes solides à la place des pièces."""
 import argparse, json, math, os, re
 import bpy
@@ -12,7 +15,7 @@ B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # Roblox 
 STUDS = {"Pont": 16, "Blindage": 22, "Beton": 24, "Grille": 8, "Terre": 28, "Tole": 10}
 p = argparse.ArgumentParser()
 for x in ("cartes", "nom", "image"): p.add_argument(x)
-p.add_argument("--de", required=True); p.add_argument("--vers", required=True); p.add_argument("--angle", type=float, default=70)
+p.add_argument("--de", default="0,9,50"); p.add_argument("--vers", default="0,6,0"); p.add_argument("--film"); p.add_argument("--images"); p.add_argument("--part", default="0/1"); p.add_argument("--angle", type=float, default=70)
 p.add_argument("--res", type=int, default=960); p.add_argument("--qualite", type=int, default=24); p.add_argument("--contours", action="store_true")
 a = p.parse_args()
 carte = json.load(open(a.cartes))[a.nom]
@@ -54,9 +57,12 @@ def texture(base, teinte, studs=None):
             nm = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(n.outputs[0], nm.inputs["Color"]); nt.links.new(nm.outputs[0], b.inputs["Normal"])
     mats[cle] = m
     return m
-def neon(c, force=1.6):
-    cle = ("neon", tuple(round(x, 3) for x in c))
-    if cle not in mats: mats[cle] = mat("neon", lin(c), .5, 0, force)
+def rangee(z): return max(0, min(4, int((56 - z) / 22.4)))  # rangées de lampes de la cinématique, de l'entrée vers le fond
+neons = []  # (matière, force, rangée)
+def neon(c, force=1.6, rang=None):
+    cle = ("neon", tuple(round(x, 3) for x in c), rang)
+    if cle not in mats:
+        mats[cle] = mat("neon", lin(c), .5, 0, force); neons.append((mats[cle], force, rang))
     return mats[cle]
 T = os.path.join(ROOT, "assets", "textures"); M = os.path.join(ROOT, "assets", "matieres")
 
@@ -93,14 +99,14 @@ def forme(genre, t):
     return formes[cle]
 for b in carte["Blocs"]:
     if b.get("Barriere") or (bool(b.get("Contour")) and not a.contours): continue
-    m = neon(b["Teinte"]) if b["Matiere"] == "Neon" else texture(os.path.join(M, b["Matiere"]), b["Teinte"], STUDS[b["Matiere"]])
+    m = neon(b["Teinte"], rang=rangee(b["Cadre"][2])) if b["Matiere"] == "Neon" else texture(os.path.join(M, b["Matiere"]), b["Teinte"], STUDS[b["Matiere"]])
     pose(forme(b["Forme"], b["Taille"]), cf(b["Cadre"]), m)
 ORANGE = (1, .478, .094)
 if not a.contours:
     for q in carte["Pieces"]:
         k = Matrix.Diagonal((q["Taille"][0], q["Taille"][2], q["Taille"][1], 1))
         for nom, data, c in decor[q["Nom"]]:
-            m = neon(q.get("Lueur") or ORANGE) if nom.endswith("Lumiere") else texture(os.path.join(T, "Decor_Tout"), q.get("Teinte") or (1, 1, 1))
+            m = neon(q.get("Lueur") or ORANGE, rang=rangee(q["Cadre"][2])) if nom.endswith("Lumiere") else texture(os.path.join(T, "Decor_Tout"), q.get("Teinte") or (1, 1, 1))
             pose(data, cf(q["Cadre"]) @ k @ B @ Matrix.Translation(c) @ B.inverted(), m)
     for r in carte["Robots"]:
         for x in r["Segments"]:
@@ -111,16 +117,19 @@ if not a.contours:
                     cou = Matrix.Translation((0, 0, 5.775)); loc = cou @ Matrix.Scale(K_TETE, 4) @ cou.inverted() @ loc
                 if seg[:-1] == "Pince": loc = Matrix.Scale(K_PINCE, 4) @ loc
                 jeu = "Arachnide_Pattes" if seg[-1] in "DG" else "Arachnide_Tronc"
-                pose(data, cf(r["Cadre"]) @ Matrix.Scale(r["Echelle"], 4) @ cf(x["Cadre"]) @ loc, neon(ORANGE) if nom.endswith("Lumiere") else texture(os.path.join(T, jeu), (1, 1, 1)))
+                pose(data, cf(r["Cadre"]) @ Matrix.Scale(r["Echelle"], 4) @ cf(x["Cadre"]) @ loc, neon(ORANGE, rang="statue" if r["Echelle"] > 2 else rangee(r["Cadre"][2])) if nom.endswith("Lumiere") else texture(os.path.join(T, jeu), (.34, .36, .42) if a.film and r["Echelle"] > 2 else (1, 1, 1)))
 
 def lien(n, d):
     o = bpy.data.objects.new(n, d); s.collection.objects.link(o); return o
-for l in carte["Lampes"]:
+lampes = []
+def eclairer(l):
     d = bpy.data.lights.new("l", "SPOT" if l.get("Vers") else "POINT"); o = lien("l", d)
     o.location = (l["Place"][0], -l["Place"][2], l["Place"][1]); d.color = lin(l["Couleur"]); d.energy = l["Force"] * l["Portee"] ** 2 * (1.6 if l.get("Vers") else .9); d.shadow_soft_size = .6
+    lampes.append([d, d.energy, None if l["Place"][1] < 5 else rangee(l["Place"][2])])  # la lampe sous la statue reste allumée
     if l.get("Vers"):
         v = l["Vers"]; d.spot_size = math.radians(l.get("Angle") or 80); d.spot_blend = .6
         o.rotation_euler = (Vector((v[0], -v[2], v[1])) - o.location).to_track_quat("-Z", "Y").to_euler()
+for l in carte["Lampes"]: eclairer(l)
 # Soleil (ou lune) et ciel : approchés d'après l'heure.
 h = (amb["Heure"] - 12) / 24 * 2 * math.pi; la = math.radians(amb.get("Latitude", 0))
 jour = math.cos(h) > .02
@@ -128,7 +137,7 @@ if not jour: h += math.pi
 dir_ = Vector((-math.sin(h), math.cos(h) * math.sin(la), math.cos(h) * math.cos(la)))
 haut = max(0, min(1, (dir_.z - .02) * 3)) if jour else 0
 d = bpy.data.lights.new("soleil", "SUN"); o = lien("soleil", d); d.angle = .02
-d.energy = amb["Force"] * (1.35 if jour else .12); d.color = (1, .55 + .4 * haut, .3 + .6 * haut) if jour else (.6, .72, 1)
+d.energy = amb["Force"] * (1.35 if jour else .12); soleil = (d, d.energy); d.color = (1, .55 + .4 * haut, .3 + .6 * haut) if jour else (.6, .72, 1)
 o.rotation_euler = (-dir_).to_track_quat("-Z", "Y").to_euler()
 w = bpy.data.worlds.new("w"); s.world = w; w.use_nodes = True; nt = w.node_tree; bg = nt.nodes["Background"]
 deh = lin(amb["Dehors"]); air = lin(amb["Air"]["Couleur"])
@@ -146,4 +155,96 @@ s.view_settings.view_transform = "AgX"; s.view_settings.look = "AgX - Punchy"; s
 cam = lien("cam", bpy.data.cameras.new("cam")); s.camera = cam; cam.data.angle = math.radians(a.angle) * 1.25; cam.data.clip_end = 2000
 de, vers = ([float(x) for x in q.split(",")] for q in (a.de, a.vers))
 cam.location = (de[0], -de[2], de[1]); cam.rotation_euler = (Vector((vers[0], -vers[2], vers[1])) - cam.location).to_track_quat("-Z", "Y").to_euler()
-s.render.filepath = os.path.abspath(a.image); bpy.ops.render.render(write_still=True)
+if not a.film:
+    s.render.filepath = os.path.abspath(a.image); bpy.ops.render.render(write_still=True)
+    raise SystemExit
+
+# ---- La cinématique : robot, personnage en blocs, télécommande, lampes et caméra de chaque image.
+film = json.load(open(a.film)); os.makedirs(a.image, exist_ok=True)
+for i, l in enumerate(film[0]["Projecteurs"]): eclairer(l); lampes[-1][2] = ("film", i)
+poursuite = s.collection.objects[-1]
+D = B.inverted()
+def locale(c): return B @ Matrix.Translation(c) @ D
+objets = []  # (objet, fonction(image) -> matrice Roblox en Blender)
+corps_neon, voyant = neon(ORANGE, rang="robot"), neon(ORANGE, rang="canon")
+for seg, morceaux in robot.items():
+    for nom, data, c in morceaux:
+        loc = locale(c); cote = seg[-1] if seg[-1] in "DG" else None
+        if seg == "Tete":
+            cou = Matrix.Translation((0, 0, 5.775)); loc = cou @ Matrix.Scale(K_TETE, 4) @ cou.inverted() @ loc
+        if seg[:-1] == "Pince": loc = Matrix.Scale(K_PINCE, 4) @ loc
+        m = corps_neon if nom.endswith("Lumiere") else texture(os.path.join(T, "Arachnide_Pattes" if cote else "Arachnide_Tronc"), (1, 1, 1))
+        for i in range(8) if cote else [None]:
+            if cote and film[0]["Robot"]["Pattes"][i]["Cote"] != cote: continue
+            sens = -1 if nom.endswith("_Int") else 1 if nom.endswith("_Ext") else 0
+            def place(f, seg=seg, i=i, loc=loc, sens=sens):
+                r = f["Robot"]
+                if i is None: return cf(r[seg]) @ loc
+                q = r["Pattes"][i]; mm = cf(q[seg[:-1]])
+                if sens and q["Ouvre"]:
+                    pivot = Matrix.Translation((.39 * K_PINCE * sens, 0, -.15 * K_PINCE)); mm = mm @ pivot @ Matrix.Rotation(-q["Ouvre"] * sens, 4, "Y") @ pivot.inverted()
+                return mm @ loc
+            objets.append((pose(data, Matrix(), m), place))
+# Personnage : les blocs de Roblox.
+CORPS = {"LowerTorso": (2, .4, 1), "UpperTorso": (2, 1.6, 1), "Head": (1.2, 1.2, 1.2)}
+for cote in ("Left", "Right"): CORPS |= {cote + k: v for k, v in {"UpperArm": (1, 1.17, 1), "LowerArm": (1, 1.05, 1), "Hand": (1, .3, 1), "UpperLeg": (1, 1.22, 1), "LowerLeg": (1, 1.19, 1), "Foot": (1, .3, 1)}.items()}
+peau, haut_, bas_ = mat("peau", (.62, .36, .2)), mat("haut", (.05, .09, .2)), mat("bas", (.03, .03, .04))
+tete = []
+for nom, t3 in CORPS.items():
+    o = pose(forme("Bloc", tuple(x * .96 for x in t3)), Matrix(), peau if nom in ("Head", "LeftHand", "RightHand") or "LowerArm" in nom else bas_ if "Leg" in nom or "Foot" in nom else haut_)
+    objets.append((o, lambda f, nom=nom: cf(f["Pilote"][nom])))
+    if nom == "Head": tete.append(o)
+# Télécommande.
+avant_import = set(bpy.data.objects)
+bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Telecommande.glb"))
+nouveaux = [o for o in bpy.data.objects if o not in avant_import]
+donnees = {o.name.split(".")[0]: o.data for o in nouveaux}
+for o in nouveaux: bpy.data.objects.remove(o)
+txt = open(os.path.join(ROOT, "src/shared/Film/TelecommandeFiche.luau"), encoding="utf-8").read()
+v3 = lambda cle: Vector([float(x) for x in re.search(cle + r" = (?:\{ Place = )?Vector3.new\(([^)]*)\)", txt)[1].split(",")])
+MANCHE, BOUTON, ANTENNE, ECRAN = v3("Manche"), v3("Bouton"), v3("Antenne"), v3("Ecran")
+COURSE = float(re.search(r"Course = ([\d.]+)", txt)[1])
+tele_neon, ecran_m = neon(ORANGE, rang="tele"), neon((1, .5, .12), .9, rang="ecran")
+for m_ in re.finditer(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', txt):
+    nom, seg, c = m_[1], m_[2], Vector([float(x) for x in m_[3].split(",")])
+    for sens in ((1, -1) if seg == "Manche" else (0,)):
+        o = pose(donnees[nom], Matrix(), tele_neon if nom.endswith("Lumiere") else texture(os.path.join(T, "Telecommande_Tout"), (1, 1, 1)))
+        def place(f, seg=seg, c=c, sens=sens):
+            q = f["Tele"]; mm = cf(q["Cadre"])
+            if seg == "Manche":
+                x, y = q["MancheD" if sens > 0 else "MancheG"]
+                mm = mm @ locale(Vector((MANCHE.x * sens, MANCHE.y, MANCHE.z))) @ B @ Matrix.Rotation(-.55 * y, 4, "X") @ D
+            elif seg == "Bouton": mm = mm @ locale(BOUTON + Vector((0, -.07 * q["Bouton"], 0)))
+            elif seg == "Antenne": mm = mm @ locale(ANTENNE + Vector((0, 0, COURSE * (1 - q["Antenne"]))))
+            return mm @ locale(c)
+        objets.append((o, place))
+e = pose(forme("Bloc", (.9, .005, .47)), Matrix(), ecran_m); objets.append((e, lambda f: cf(f["Tele"]["Cadre"]) @ locale(ECRAN)))
+ecl = bpy.data.lights.new("ecran", "POINT"); ecl.color = lin(ORANGE); ecl.shadow_soft_size = .2; lo = lien("ecran", ecl)
+objets.append((lo, lambda f: cf(f["Tele"]["Cadre"]) @ locale(ECRAN + Vector((0, .5, 0)))))
+flamme_m = neon((.16, .74, 1), 6, rang="flamme"); flammes = []
+for x in (-3.05, 3.05):
+    o = pose(forme("Cylindre", (.7, 3, .7)), Matrix(), flamme_m); flammes.append(o)
+    objets.append((o, lambda f, x=x: cf(f["Robot"]["Corps"]) @ locale(Vector((x, 2, 0)))))
+fl = bpy.data.lights.new("flamme", "POINT"); fl.color = (.16, .6, 1); lf = lien("flamme", fl); objets.append((lf, lambda f: cf(f["Robot"]["Corps"]) @ locale(Vector((0, 1, 0)))))
+bouche = pose(forme("Cylindre", (.5, .1, .5)), Matrix(), neon((.5, .85, 1), 4, rang="charge")); objets.append((bouche, lambda f: cf(f["Robot"]["Canon"]) @ locale(Vector((0, 0, -3.25)))))
+ambiantes = [(m, m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value) for c_, m in mats.items() if c_[0] != "neon"]
+cam.data.sensor_fit = "VERTICAL"; cam.data.clip_start = .02
+s.render.use_persistent_data = True; s.render.threads = 2
+choix = [int(x) for x in a.images.split(",")] if a.images else range(len(film))
+pi, pn = (int(x) for x in a.part.split("/"))
+for rang, n in enumerate(choix):
+    if rang % pn != pi or n >= len(film): continue
+    f = film[n]; r = f["Robot"]; j = f["Jour"]
+    for o, place in objets: o.matrix_world = place(f)
+    for o in tete: o.hide_render = not f["Tete"]
+    for o in flammes: o.hide_render = not r["Vol"]
+    bouche.hide_render = r["Charge"] < .02
+    niveau = {"robot": r["Lumiere"], "canon": r["Voyants"], "tele": 1 if f["T"] > 5.45 else .05, "ecran": f["Tele"]["Ecran"], "flamme": 1, "charge": r["Charge"], "statue": .25 * f["Rangees"][2], None: 1}
+    for m, force, rg in neons: m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = force * (f["Rangees"][rg] if isinstance(rg, int) else niveau[rg])
+    for d, force, rg in lampes: d.energy = force * (1 if rg is None else f["Lampes"][rg[1]] if isinstance(rg, tuple) else f["Rangees"][rg])
+    for m, force in ambiantes: m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = force * (.3 + .6 * j)
+    soleil[0].energy = soleil[1] * .55 * j; bg.inputs[1].default_value = .06 + .16 * j; poursuite.location = B @ Vector(f["Suit"])
+    ecl.energy = 6 * f["Tele"]["Ecran"]; fl.energy = 900 if r["Vol"] else 0
+    cam.matrix_world = cf(f["Camera"]) @ Matrix.Rotation(math.pi / 2, 4, "X"); cam.data.angle_y = math.radians(f["Champ"])
+    cam.data.dof.use_dof = f["Flou"] > .02; cam.data.dof.focus_distance = f["Net"]; cam.data.dof.aperture_fstop = .35 / max(f["Flou"], .05)
+    s.render.filepath = os.path.join(os.path.abspath(a.image), f"f_{n:04d}.png"); bpy.ops.render.render(write_still=True)

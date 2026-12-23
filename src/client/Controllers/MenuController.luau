@@ -1,6 +1,6 @@
 --!strict
--- Menu du robot IA, dans une arène : choisir son niveau, l'invoquer ou le retirer ; et rentrer au hangar. B, croix gauche (manette) ou
--- le bouton.
+-- Menu du robot IA, dans une arène : choisir son niveau, l'invoquer ou le retirer ; rentrer au hangar, ouvrir les paramètres.
+-- Dans le hangar, la même touche ouvre directement les paramètres : à la manette, ils n'ont pas la leur.
 
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
@@ -10,6 +10,8 @@ local UserInputService = game:GetService("UserInputService")
 local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
 local Difficultes = require(ReplicatedStorage.Shared.Robots.Difficultes)
 local DecorController = require(script.Parent.DecorController)
+local PreferencesController = require(script.Parent.PreferencesController)
+local ReglagesController = require(script.Parent.ReglagesController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local MenuController = {}
@@ -27,9 +29,7 @@ local boutonRetirer: TextButton
 local lignes: { [number]: TextButton } = {}
 local evenement: RemoteEvent?
 
-function MenuController.ouvert(): boolean
-	return ouvert
-end
+local montrer: (boolean) -> ()
 
 local function niveauActuel(): number
 	return if evenement then (evenement:GetAttribute(`Niveau_{DecorController.carte().Nom}`) or 0) :: number else 0
@@ -37,7 +37,7 @@ end
 
 local function rafraichir()
 	local actuel = Difficultes[niveauActuel()]
-	boutonMenu.Text = if actuel then `Robot IA : {actuel.Nom} (B)` else "Invoquer un robot (B)"
+	boutonMenu.Text = (if actuel then `Robot IA : {actuel.Nom}` else "Invoquer un robot") .. PreferencesController.indice("Invoquer")
 	boutonInvoquer.Text = if actuel then `REMPLACER PAR : {Difficultes[choisi].Nom:upper()}` else `INVOQUER : {Difficultes[choisi].Nom:upper()}`
 	boutonRetirer.Visible = actuel ~= nil
 	for i, ligne in lignes do
@@ -49,13 +49,24 @@ local function rafraichir()
 	end
 end
 
-local function montrer(oui: boolean)
+function montrer(oui: boolean)
 	oui = oui and DecorController.arene()
 	if oui == ouvert then
 		return
 	end
 	ouvert = oui
+	PreferencesController.bloquer("MenuRobot", oui)
 	cadre.Visible = oui
+	if oui then
+		ContextActionService:BindActionAtPriority("FermerMenuRobot", function(_, etat)
+			if etat == Enum.UserInputState.Begin then
+				montrer(false)
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, Enum.ContextActionPriority.High.Value + 5, Enum.KeyCode.ButtonB)
+	else
+		ContextActionService:UnbindAction("FermerMenuRobot")
+	end
 	ViseeController.liberer(oui)
 	if oui then
 		souris = UserInputService.MouseIconEnabled
@@ -121,7 +132,7 @@ local function interface()
 		montrer(not ouvert)
 	end)
 
-	local hauteur = 46 + #Difficultes * 48 + 134
+	local hauteur = 46 + #Difficultes * 48 + 174
 	cadre = Instance.new("Frame")
 	cadre.Name = "Menu"
 	cadre.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -190,6 +201,13 @@ local function interface()
 	rentrer.Text = "Retour au hangar"
 	rentrer.TextSize = 14
 	rentrer.Activated:Connect(MenuController.rentrer)
+	local parametres = bouton("Parametres", cadre, 14, bas + 128, LARGEUR - 28, 34, Color3.fromRGB(36, 40, 48))
+	parametres.Text = "Paramètres"
+	parametres.TextSize = 14
+	parametres.Activated:Connect(function()
+		montrer(false)
+		ReglagesController.montrer(true)
+	end)
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	ajuster()
 	rafraichir()
@@ -210,16 +228,17 @@ function MenuController.demarrer()
 		e.AttributeChanged:Connect(rafraichir)
 		rafraichir()
 	end)
-	ContextActionService:BindAction("MenuRobot", function(_, etat, entree)
-		if etat == Enum.UserInputState.Begin then
-			if entree.KeyCode ~= Enum.KeyCode.ButtonB then
-				montrer(not ouvert)
-			elseif ouvert then
-				montrer(false)
-			end
+	PreferencesController.lier("Invoquer", function(etat)
+		if etat ~= Enum.UserInputState.Begin or PreferencesController.pris("MenuRobot") then
+			return nil
+		elseif DecorController.arene() then
+			montrer(not ouvert)
+		elseif PreferencesController.appareil() == "Manette" then
+			ReglagesController.montrer(true)
 		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.B, Enum.KeyCode.DPadLeft, Enum.KeyCode.ButtonB)
+		return nil
+	end, nil, true)
+	PreferencesController.surChangement(rafraichir)
 end
 
 return MenuController

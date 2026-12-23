@@ -25,7 +25,8 @@
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
-- Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau` et `cartes.test.luau`.
+- Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
+  `reglages.test.luau` et `film.test.luau`.
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -41,6 +42,22 @@
 - Décor : `python3 tools/modeles/decor.py` (`--formes image.png` : sans textures, rapide) puis `envoyer_modele.py Decor`. Matières qui se répètent :
   `tools/matieres.py` puis `envoyer_modele.py --matieres` (donne `assets/variantes`, teintées par la couleur des blocs).
 - Aperçu sans Studio : `lune run dev/tests/cartes.test.luau cartes.json` puis `tools/modeles/apercu_carte.py`.
+
+## Paramètres
+- Liste, limites et valeurs de départ : `src/shared/Reglages/Preferences.luau` (pur, testé). `PreferencesService` les valide et les garde (DataStore
+  `Preferences_v1`) ; `PreferencesController` les donne aux autres (`valeurs`, `surChangement`) ; `ReglagesController` est le menu (P, engrenage).
+- Une action du jeu se branche avec `PreferencesController.lier("Action", ...)`, jamais directement sur une touche, et le nom de sa touche à l'écran vient
+  de `indice` ou `nomDe`. Nouvelle action : l'ajouter dans `Preferences.Actions`. Menu ou film ouvert : `bloquer(nom, oui)`.
+- Tous les sons passent par le groupe `PreferencesController.sons()` (volume). Viseur : `Reticule`. Sensibilité du stick et du doigt : `Regard`.
+- À pied : `MarcheController` (dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.
+
+## Cinématique d'ouverture
+- Scénario : `src/shared/Film/Ouverture.luau` (pur) dit pour chaque instant la caméra, le robot, le pilote, la télécommande, les lumières, les pauses où le
+  joueur appuie (`Pauses`) et ce qui se déclenche (`Evenements`). Pose du personnage : `Posture` (tous les avatars R15, R6 simplifié).
+- `FilmController` la joue sur un seul écran, à l'arrivée au hangar (`DecorController.surArrivee`) ou depuis les paramètres, puis remet tout en place
+  (`retours`). Le robot du film passe par `AnimationController.film` ; attribut `Film` sur son modèle.
+- Télécommande : `tools/modeles/telecommande.py` puis `envoyer_modele.py Telecommande`.
+- Aperçu sans Studio : en-têtes de `tools/modeles/apercu_carte.py` (`--film`) et `tools/modeles/apercu_film.py` (vidéo avec les sons).
 
 ## Combat
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,
@@ -70,6 +87,7 @@
   touche (`MembreService.coller`, état `Colle`), suit le robot touché, saute après `Colle` secondes et épargne son lanceur.
 - Élan (`CombatService.elancer`) : il percute le robot devant (`Combat.Charge`) ; en tenant une patte (attribut `Tient`), il
   part en arrière et l'arrache d'un coup (`Combat.Dechirure`).
+- Touches citées ici : celles de départ, le joueur peut les changer.
 - Le canon du joueur suit la souris sans retard (`Visee.avancer`, `direct`) et garde toujours le lacet de la caméra.
 - Pas de réparation. On se remet une patte arrachée, à soi ou à un autre (G, croix bas) : `CombatService.remettre`, celle qu'on tient ou une au sol
   tout près (`Combat.Remise`), à la place vide la plus utile (`Equilibre.placeVide`).

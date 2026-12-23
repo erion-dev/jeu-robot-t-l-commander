@@ -8,7 +8,10 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local Regard = require(ReplicatedStorage.Shared.Reglages.Regard)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
+local PreferencesController = require(script.Parent.PreferencesController)
+local Reticule = require(script.Parent.Reticule)
 local Accent = Reglages.Couleurs.Accent
 
 local ViseeController = {}
@@ -28,11 +31,11 @@ local canon: CFrame?
 local suivi: Vector3? -- point suivi, lissé
 local libre = false -- un menu est ouvert : la souris n'est plus prise
 local lacetVue, regardeA = 0, 0
+local regardAvant: Vector3? -- direction de la vue à l'image d'avant
 local jaugeTir: Frame
 local jaugeBouclier: Frame
 local viseur: Frame
-local traits: { UIStroke } = {}
-local ronds: { Frame } = {}
+local reticule: Reticule.Reticule
 local marque: Frame -- croix qui s'ouvre quand un de nos coups porte
 local barres: { Frame } = {}
 local grandeur: UIScale
@@ -109,18 +112,12 @@ function ViseeController.marquer(couleur: Color3, fort: boolean)
 	end
 end
 
--- Couleur du viseur : orange prêt, gris en recharge. `charge` : 0 vide, 1 prêt.
+-- Couleur du viseur : celle des réglages quand on peut tirer, gris en recharge. `charge` : 0 vide, 1 prêt.
 function ViseeController.etat(charge: number)
 	local pret = charge >= 1
 	jaugeTir.Size = UDim2.fromScale(math.clamp(charge, 0, 1), 1)
 	;(jaugeTir.Parent :: Frame).Visible = not pret
-	local couleur = if pret then Accent else Color3.fromRGB(130, 134, 142)
-	for _, t in traits do
-		t.Color = couleur
-	end
-	for _, r in ronds do
-		r.BackgroundColor3 = couleur
-	end
+	reticule.Peindre(pret)
 end
 
 -- Vie du bouclier sous le viseur, seulement quand elle compte : en garde ou entamé.
@@ -142,7 +139,7 @@ function ViseeController.regler(r: BasePart?)
 	racine = r
 	filtrer()
 	viseur.Visible = false
-	suivi = nil
+	suivi, regardAvant = nil, nil
 	if not r and UserInputService.MouseEnabled then
 		UserInputService.MouseIconEnabled = true
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
@@ -205,6 +202,12 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 
 	local rotation = camera.CFrame.Rotation
 	local regard = rotation.LookVector
+	local facteur, inverse = PreferencesController.sensibilite()
+	if regardAvant and (facteur ~= 1 or inverse) and (regardAvant - regard).Magnitude > 1e-4 then
+		local l, s = Regard.ajuster(regardAvant, regard, facteur, inverse)
+		rotation = CFrame.fromOrientation(s, l, 0)
+		regard = rotation.LookVector
+	end
 	local lacetIci = math.atan2(-regard.X, -regard.Z)
 	local function ecart(a: number, b: number): number
 		return (a - b + math.pi) % (2 * math.pi) - math.pi
@@ -224,6 +227,7 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 		end
 	end
 	lacetVue = math.atan2(-regard.X, -regard.Z)
+	regardAvant = regard
 
 	-- Un mur derrière le robot rapproche la caméra.
 	local touche = workspace:Spherecast(point, 0.6, regard * -zoom, murs)
@@ -264,30 +268,6 @@ function ViseeController.demarrer()
 	viseur.BackgroundTransparency = 1
 	viseur.Visible = false
 	viseur.Parent = gui
-	local function rond(taille: number, plein: boolean)
-		local f = Instance.new("Frame")
-		f.AnchorPoint = Vector2.new(0.5, 0.5)
-		f.Position = UDim2.fromScale(0.5, 0.5)
-		f.Size = UDim2.fromOffset(taille, taille)
-		f.BackgroundColor3 = Accent
-		f.BackgroundTransparency = if plein then 0 else 1
-		f.BorderSizePixel = 0
-		local coin = Instance.new("UICorner")
-		coin.CornerRadius = UDim.new(1, 0)
-		coin.Parent = f
-		if not plein then
-			local trait = Instance.new("UIStroke")
-			trait.Color = Accent
-			trait.Thickness = 2
-			trait.Parent = f
-			table.insert(traits, trait)
-		else
-			table.insert(ronds, f)
-		end
-		f.Parent = viseur
-	end
-	rond(26, false)
-	rond(5, true)
 	marque = Instance.new("Frame")
 	marque.AnchorPoint = Vector2.new(0.5, 0.5)
 	marque.Position = UDim2.fromScale(0.5, 0.5)
@@ -326,6 +306,13 @@ function ViseeController.demarrer()
 	end
 	jaugeTir = jauge(6, 44, 5)
 	jaugeBouclier = jauge(15, 84, 7)
+	PreferencesController.surChangement(function(v)
+		reticule = Reticule.dessiner(viseur, v)
+		-- Les jauges et la croix des coups portés restent autour du dessin.
+		local large = math.max(30, (22 + v.ViseurEcart * 2) * v.ViseurTaille / 100)
+		viseur.Size = UDim2.fromOffset(large, large)
+		marque.Size = UDim2.fromOffset(large + 22, large + 22)
+	end)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 
 	task.spawn(function()

@@ -102,12 +102,30 @@ type Visuel = {
 	Bouche: CFrame?,
 	Dernier: any, -- segments de l'image précédente
 	Vise: any, -- tourelle et canon de l'image précédente
+	Neons: { [BasePart]: Color3 }?, -- pièces que la cinématique allume, et leur couleur
+	NeonsVus: number?,
 }
 
 -- Pince qui tient un côté d'un robot détruit. `Cible` : place de la cheville, depuis le centre du robot.
 type Main = { Part: number, Tient: boolean, Cible: Vector3 }
 
+-- Ce que la cinématique impose à son robot, à chaque image (shared/Film/Ouverture).
+export type Film = {
+	Vitesse: Vector3,
+	Penche: Vector3,
+	Baisse: number,
+	Tete: CFrame,
+	Bras: { [number]: { Place: Vector3, Part: number, Bascule: number } },
+	Ouverture: number,
+	Lumiere: number, -- 0 éteint, 1 allumé
+	Canon: number, -- part des résistances allumées
+	Charge: number,
+	Lacet: number,
+	Site: number,
+}
+
 local AnimationController = {}
+local films: { [Model]: Film } = {}
 local visuels: { [Model]: Visuel } = {}
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
@@ -316,7 +334,9 @@ local function monter(modele: Model)
 		dossier:Destroy()
 		return
 	end
-	EffetsController.apparition(racine.Position - Vector3.new(0, genre.Reglages.Racine.Hauteur, 0), if modele:GetAttribute("Pilote") == 0 then AMBRE else CYAN)
+	if not modele:GetAttribute("Film") then
+		EffetsController.apparition(racine.Position - Vector3.new(0, genre.Reglages.Racine.Hauteur, 0), if modele:GetAttribute("Pilote") == 0 then AMBRE else CYAN)
+	end
 	modele:GetAttributeChangedSignal("Detruit"):Connect(function()
 		eteindre(modele)
 	end)
@@ -382,6 +402,49 @@ end
 function AnimationController.bouche(modele: Model): CFrame?
 	local v = visuels[modele]
 	return if v then v.Bouche else nil
+end
+
+-- Le robot de la cinématique s'allume peu à peu.
+local function allumer(v: Visuel, film: Film)
+	local couleurs = v.Marche.robot.Couleurs
+	local neons = v.Neons
+	if not neons then
+		local liste: { [BasePart]: Color3 } = {}
+		for _, piece in v.Pieces do
+			if piece.Part.Material == Enum.Material.Neon and piece.Part.Transparency < 1 and not table.find(v.Voyants, piece.Part) then
+				liste[piece.Part] = piece.Part.Color
+			end
+		end
+		neons, v.Neons = liste, liste
+	end
+	if v.NeonsVus ~= film.Lumiere then
+		v.NeonsVus = film.Lumiere
+		for part, couleur in neons :: { [BasePart]: Color3 } do
+			part.Color = couleurs.Noyau:Lerp(couleur, film.Lumiere)
+			part.Material = if film.Lumiere > 0.05 then Enum.Material.Neon else Enum.Material.Metal
+		end
+	end
+	local allumes = math.floor(film.Canon * VOYANTS + 0.01)
+	if v.CanonVu ~= `film{allumes}` then
+		v.CanonVu = `film{allumes}`
+		for n, voyant in v.Voyants do
+			voyant.Color = if n <= allumes then couleurs.Accent else couleurs.Noyau
+			voyant.Material = if n <= allumes then Enum.Material.Neon else Enum.Material.Metal
+		end
+	end
+	EffetsController.luire(v.Lueur, film.Charge)
+	v.Lampe.Color = if film.Charge > 0.05 then CYAN else AMBRE
+	v.Lampe.Brightness = film.Canon + 4 * film.Charge
+	v.Lampe.Range = 7 + 9 * film.Charge
+end
+
+-- Pinces de la cinématique, dans la forme que `Demarche` attend.
+local function brasDuFilm(v: Visuel, film: Film): { [number]: any }
+	local bras = {}
+	for i, g in film.Bras do
+		bras[i] = { Cible = v.Racine.CFrame * g.Place, Part = g.Part, Bascule = g.Bascule }
+	end
+	return bras
 end
 
 -- Résistances du canon : orange vif prêt, blanches pendant la chauffe, éteintes puis rallumées une à une en recharge.
@@ -462,7 +525,8 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 	local p = v.Racine.Position
 	local touche = workspace:Raycast(p, Vector3.new(0, -40, 0), rayon)
 	local hauteur = if touche then touche.Distance - v.Marche.robot.Racine.Hauteur else 0
-	local vitesse = v.Racine.AssemblyLinearVelocity
+	local film = films[v.Modele]
+	local vitesse = if film then film.Vitesse else v.Racine.AssemblyLinearVelocity
 	if v.Vol then
 		v.Sommet = math.max(v.Sommet, p.Y)
 		if vitesse.Y > 16 and vitesse.Y > v.Creux + 5 then
@@ -1031,8 +1095,14 @@ local function afficher(dt: number)
 		v.Frappe *= math.exp(-5 * dt)
 		-- En tombant, il bascule plus fort du côté où il lui manque des pattes.
 		local penche = etat.Penche * (if chute then 1.5 else 1) + v.CoteFrappe * 0.2 * v.Frappe + v.Secousse
+		local film = films[v.Modele]
 		voler(v, if v.Dernier then v.Dernier.Corps else nil, dt)
-		eclairer(v)
+		if film then
+			allumer(v, film)
+			penche += film.Penche
+		else
+			eclairer(v)
+		end
 		sonner(v, dt)
 		local mou = doux(v.Sonne)
 		penche += Vector3.new(math.sin(maintenant * 5.3), 0, math.cos(maintenant * 4.1)) * 0.06 * mou
@@ -1044,19 +1114,19 @@ local function afficher(dt: number)
 			end
 		end
 		v.Fend = false
-		local bras = gestes(v, etat.Absentes, dt)
+		local bras = if film then brasDuFilm(v, film) else gestes(v, etat.Absentes, dt)
 		local s = v.Marche:avancer(v.Racine.CFrame, dt, {
 			Voisins = v.Voisins,
 			Vol = v.Vol,
 			Absentes = etat.Absentes,
 			Penche = penche,
-			Baisse = if chute or not etat.Debout then 1.9 else math.max(v.Appui, 1.1 * mou),
+			Baisse = if film then film.Baisse elseif chute or not etat.Debout then 1.9 else math.max(v.Appui, 1.1 * mou),
 			Bras = bras,
-			Nerf = if math.abs(v.Frappe) > 0.1 or v.Secousse.Magnitude > 0.02 then 15 else nil,
+			Nerf = if film then 12 elseif math.abs(v.Frappe) > 0.1 or v.Secousse.Magnitude > 0.02 then 15 else nil,
 		})
 		local lance = lancerCorps(v, s)
 		local cou = v.Marche.robot.PivotTete
-		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z - 0.3 * mou, 0, -v.Hoche.X) * CFrame.new(-cou)
+		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z - 0.3 * mou, 0, -v.Hoche.X) * (if film then film.Tete else CFrame.identity) * CFrame.new(-cou)
 		v.Dernier = s
 		sillonner(v, s)
 		local tete, coque = EtatRobot.vies(v.Modele)
@@ -1068,11 +1138,14 @@ local function afficher(dt: number)
 		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)
 		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
 		local lacet, siteMoi = ViseeController.viser(v.Racine)
+		if film then
+			lacet, siteMoi = nil, film.Site
+		end
 		local site = (siteMoi or v.Modele:GetAttribute("ViseeSite") or v.Visee.site) :: number
 		site += (-0.55 - site) * mou -- sonné, le canon pend
 		local vise = v.Visee:avancer(
 			s.Tete,
-			lacet or v.Modele:GetAttribute("ViseeLacet") or v.Visee.lacet,
+			lacet or (if film then film.Lacet else nil) or v.Modele:GetAttribute("ViseeLacet") or v.Visee.lacet,
 			site,
 			dt,
 			lacet ~= nil
@@ -1092,6 +1165,11 @@ local function afficher(dt: number)
 			if piece.Machoire and (porte or piece.Patte == v.BrasTendu) then
 				local m = v.Marche.robot
 				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, if porte then m.Machoire.Serree else v.Ouverture)
+			end
+			local geste = if film and piece.Machoire and piece.Patte then film.Bras[piece.Patte] else nil
+			if film and geste and piece.Machoire then
+				local m = v.Marche.robot
+				repere *= Cinematique.machoire(m.Machoire.Charniere * m.EchellePince, piece.Machoire, film.Ouverture * geste.Part)
 			end
 			local remise = if piece.Patte then v.Remises[piece.Patte] else nil
 			if remise and piece.Patte then
@@ -1136,6 +1214,16 @@ local function afficher(dt: number)
 	if #parts > 0 then
 		workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged)
 	end
+end
+
+-- Le robot de la cinématique a-t-il son image ?
+function AnimationController.monte(modele: Model): boolean
+	return visuels[modele] ~= nil
+end
+
+-- Pose voulue pour cette image ; nil : la cinématique est finie.
+function AnimationController.film(modele: Model, pose: Film?)
+	films[modele] = pose
 end
 
 function AnimationController.demarrer()

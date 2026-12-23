@@ -1,42 +1,27 @@
 --!strict
 -- Touches du jeu à l'écran, selon ce que le joueur utilise (clavier, manette ou doigts) : la liste complète à droite, qu'on
--- cache avec H, et au-dessus du panneau ce qu'on peut faire tout de suite. CombatController dit quoi montrer.
+-- cache d'une touche, et au-dessus du panneau ce qu'on peut faire tout de suite. CombatController dit quoi montrer.
 
-local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
+local PreferencesController = require(script.Parent.PreferencesController)
 
 local AideController = {}
 
-export type Appareil = "Clavier" | "Manette" | "Tactile"
--- `Touche` : clé de TOUCHES. `Vif` : bat pour attirer l'œil.
+-- `Touche` : une action des paramètres, ou Bouger, Lancer. `Vif` : bat pour attirer l'œil.
 export type Conseil = { Touche: string, Texte: string, Vif: boolean? }
-type Touche = { Clavier: string | Enum.KeyCode | { Enum.KeyCode }, Manette: string, Tactile: string }
 type Ligne = { Cadre: Frame, Fond: Frame, Touche: TextLabel, Texte: TextLabel }
 
 local FOND = Color3.fromRGB(24, 27, 33)
 local GRIS = Color3.fromRGB(55, 60, 70)
 local BLANC = Color3.new(1, 1, 1)
 
--- Une lettre est donnée par sa place sur le clavier : l'écran montre celle du clavier du joueur (AZERTY, QWERTY...).
-local TOUCHES: { [string]: Touche } = {
-	Bouger = { Clavier = { Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D }, Manette = "Stick gauche", Tactile = "Manche" },
-	Frapper = { Clavier = "Clic gauche", Manette = "RT", Tactile = "COUP" },
-	Saisir = { Clavier = "Maintenir clic", Manette = "Maintenir RT", Tactile = "ARRACHER" },
-	Lancer = { Clavier = "Maintenir clic", Manette = "Maintenir RT", Tactile = "LANCER" },
-	Laser = { Clavier = "Clic droit", Manette = "LT", Tactile = "TIR" },
-	Mode = { Clavier = Enum.KeyCode.C, Manette = "Croix droite", Tactile = "RAFALE" },
-	Bloquer = { Clavier = Enum.KeyCode.F, Manette = "LB", Tactile = "BLOQUER" },
-	Sauter = { Clavier = "Espace", Manette = "A", Tactile = "SAUT" },
-	Dash = { Clavier = "Maj", Manette = "RB", Tactile = "DASH" },
-	Grenade = { Clavier = Enum.KeyCode.T, Manette = "Croix haut", Tactile = "GRENADE" },
-	Remettre = { Clavier = Enum.KeyCode.G, Manette = "Croix bas", Tactile = "REMETTRE" },
-	Invoquer = { Clavier = Enum.KeyCode.B, Manette = "Croix gauche", Tactile = "En haut" },
-	Quitter = { Clavier = Enum.KeyCode.R, Manette = "Y", Tactile = "En haut" },
-	Hangar = { Clavier = Enum.KeyCode.L, Manette = "Croix gauche", Tactile = "En haut" },
-	Cacher = { Clavier = Enum.KeyCode.H, Manette = "Appui stick gauche", Tactile = "?" },
+-- Au clavier et à la manette, les touches sont celles des paramètres. Au doigt : le nom des boutons à l'écran.
+local TACTILE: { [string]: string } = {
+	Bouger = "Manche", Frapper = "COUP", Saisir = "ARRACHER", Lancer = "LANCER", Laser = "TIR", Mode = "RAFALE", Bloquer = "BLOQUER",
+	Sauter = "SAUT", Dash = "DASH", Grenade = "GRENADE", Remettre = "REMETTRE", Invoquer = "En haut", Quitter = "En haut",
+	Hangar = "En haut", Reglages = "En haut", Cacher = "?",
 }
 -- Ordre de la liste. Le texte de certaines lignes change en jeu (voir `montrer`).
 local LISTE = {
@@ -53,6 +38,7 @@ local LISTE = {
 	{ "Invoquer", "Invoquer un robot" },
 	{ "Quitter", "Lâcher la télécommande" },
 	{ "Hangar", "Retour au hangar" },
+	{ "Reglages", "Paramètres" },
 	{ "Cacher", "Cacher les touches" },
 }
 local LARGEUR, HAUT_LIGNE = 268, 25
@@ -64,38 +50,38 @@ local boutonAide: TextButton
 local rangee: Frame
 local tailleRangee: UIScale
 local lignes: { [string]: Ligne } = {}
-local appareil: Appareil = "Clavier"
-local ouvert: boolean? -- choix du joueur ; nil : ouvert, sauf sur téléphone
+local appareil: PreferencesController.Appareil = "Clavier"
+local ouvert: boolean? -- choix du joueur ; nil : celui des paramètres
 local affiche = "" -- conseils déjà dessinés
 local pastilles: { Frame } = {}
 
-function AideController.appareil(): Appareil
-	local type = UserInputService:GetLastInputType()
-	if type.Name:match("^Gamepad") then
-		return "Manette"
-	elseif type == Enum.UserInputType.Touch or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) then
-		return "Tactile"
-	end
-	return "Clavier"
-end
-
-local function lettre(touche: Enum.KeyCode): string
-	local l = UserInputService:GetStringForKeyCode(touche)
-	return if l ~= "" then l:upper() else touche.Name
-end
-
 local function nomDe(cle: string): string
-	local t: any = (TOUCHES[cle] :: any)[appareil]
-	if typeof(t) == "EnumItem" then
-		return lettre(t)
-	elseif type(t) == "table" then
+	if appareil == "Tactile" then
+		return TACTILE[cle]
+	elseif cle == "Bouger" then
+		if appareil == "Manette" then
+			return "Stick gauche"
+		end
 		local nom = ""
-		for _, touche in t do
-			nom ..= lettre(touche)
+		for _, t in { "W", "A", "S", "D" } do
+			nom ..= PreferencesController.nomDe(t)
 		end
 		return nom
+	elseif cle == "Saisir" or cle == "Lancer" then
+		-- Maintenir la touche qui frappe fait la même chose que la touche pour saisir.
+		local t = PreferencesController.touche("Frapper", appareil)
+		if t:match("^Mouse") then
+			return "Maintenir clic"
+		elseif t ~= "" then
+			return `Maintenir {PreferencesController.nomDe(t)}`
+		end
+		cle = "Saisir"
+	elseif cle == "Hangar" and PreferencesController.touche("Hangar", appareil) == "" then
+		cle = "Invoquer" -- ce menu a aussi le retour au hangar et les paramètres
+	elseif cle == "Reglages" and PreferencesController.touche("Reglages", appareil) == "" then
+		cle = "Invoquer"
 	end
-	return t
+	return PreferencesController.nomDe(PreferencesController.touche(cle, appareil))
 end
 
 local function arrondir(objet: Instance, rayon: number)
@@ -151,19 +137,14 @@ end
 -- `piloter` : le joueur commande un robot. `textes` : texte du moment pour certaines lignes ; `vives` : celles à utiliser
 -- maintenant. `conseils` : ce qu'on peut faire tout de suite.
 function AideController.montrer(piloter: boolean, textes: { [string]: string }, vives: { [string]: boolean }, conseils: { Conseil })
-	local ici = AideController.appareil()
-	if ici ~= appareil then
-		appareil = ici
-		nommer()
-	end
 	local tactile = appareil == "Tactile"
 	local montre = ouvert
 	if montre == nil then
-		montre = not tactile
+		montre = PreferencesController.valeurs().ListeTouches and not tactile
 	end
 	panneau.Visible = piloter and montre == true
 	boutonAide.Visible = piloter and tactile
-	rangee.Visible = piloter and #conseils > 0
+	rangee.Visible = #conseils > 0
 
 	local camera = workspace.CurrentCamera
 	local ecran = if camera then camera.ViewportSize else Vector2.new(1280, 720)
@@ -310,7 +291,7 @@ function AideController.demarrer()
 	boutonAide = Instance.new("TextButton")
 	boutonAide.Name = "Ouvrir"
 	boutonAide.AnchorPoint = Vector2.new(0.5, 0)
-	boutonAide.Position = UDim2.new(0.5, 128, 0, 8)
+	boutonAide.Position = UDim2.new(0.5, 270, 0, 8) -- à droite des boutons du haut
 	boutonAide.Size = UDim2.fromOffset(44, 44)
 	boutonAide.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
 	boutonAide.TextColor3 = BLANC
@@ -327,15 +308,21 @@ function AideController.demarrer()
 	bord.Thickness = 2
 	bord.Parent = boutonAide
 	boutonAide.Activated:Connect(basculer)
-	ContextActionService:BindAction("Aide", function(_, etat)
+	PreferencesController.lier("Cacher", function(etat)
 		if etat == Enum.UserInputState.Begin then
 			basculer()
 		end
-		return Enum.ContextActionResult.Pass
-	end, false, Enum.KeyCode.H, Enum.KeyCode.ButtonL3)
-
-	appareil = AideController.appareil()
-	nommer()
+		return nil
+	end)
+	local liste = true
+	PreferencesController.surChangement(function(v)
+		appareil = PreferencesController.appareil()
+		nommer()
+		if v.ListeTouches ~= liste then
+			liste = v.ListeTouches
+			ouvert = nil
+		end
+	end)
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
