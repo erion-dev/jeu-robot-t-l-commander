@@ -114,6 +114,8 @@ def lot(option, sous, genre, mime):
 def main():
     if "--effets" in sys.argv:
         return lot("--effets", "effets", "Image", "image/png")
+    if "--viseurs" in sys.argv:
+        return lot("--viseurs", "viseurs", "Image", "image/png")
     if "--matieres" in sys.argv:
         return matieres(sys.argv[sys.argv.index("--matieres") + 1:])
     nom = sys.argv[1]

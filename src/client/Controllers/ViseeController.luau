@@ -38,6 +38,9 @@ local viseur: Frame
 local reticule: Reticule.Reticule
 local marque: Frame -- croix qui s'ouvre quand un de nos coups porte
 local barres: { Frame } = {}
+local recul = 0 -- le viseur s'écarte d'un coup au tir, puis revient
+local ouverture = 0
+local pretAvant = true -- le canon était prêt à l'image d'avant
 local grandeur: UIScale
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
@@ -118,6 +121,10 @@ function ViseeController.etat(charge: number)
 	jaugeTir.Size = UDim2.fromScale(math.clamp(charge, 0, 1), 1)
 	;(jaugeTir.Parent :: Frame).Visible = not pret
 	reticule.Peindre(pret)
+	if pretAvant and not pret then
+		recul = 1
+	end
+	pretAvant = pret
 end
 
 -- Vie du bouclier sous le viseur, seulement quand elle compte : en garde ou entamé.
@@ -260,6 +267,11 @@ function ViseeController.suivre(r: BasePart, nouveauCanon: CFrame, corps: CFrame
 	local ecran, visible = camera:WorldToViewportPoint(point)
 	viseur.Visible = visible
 	viseur.Position = UDim2.fromOffset(ecran.X, ecran.Y)
+	-- S'il le veut, le viseur du joueur s'écarte quand son robot court et quand il tire.
+	recul *= math.exp(-4.5 * dt)
+	local allure = (r.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude / Reglages.Vitesse
+	ouverture += (math.max(math.min(allure, 1.4) * 0.5, recul) - ouverture) * (1 - math.exp(-16 * dt))
+	reticule.Avancer(dt, ouverture)
 end
 
 function ViseeController.demarrer()
@@ -315,9 +327,14 @@ function ViseeController.demarrer()
 	PreferencesController.surChangement(function(v)
 		reticule = Reticule.dessiner(viseur, v)
 		-- Les jauges et la croix des coups portés restent autour du dessin.
-		local large = math.max(30, (22 + v.ViseurEcart * 2) * v.ViseurTaille / 100)
+		local large = math.clamp(reticule.Rayon * 2, 30, 170)
 		viseur.Size = UDim2.fromOffset(large, large)
-		marque.Size = UDim2.fromOffset(large + 22, large + 22)
+		local t = v.ViseurToucheTaille / 100
+		marque.Visible = v.ViseurTouche
+		marque.Size = UDim2.fromOffset(large + 22 * t, large + 22 * t)
+		for i, b in barres do
+			b.Size = if i % 2 == 1 then UDim2.fromOffset(14 * t, 4 * t) else UDim2.fromOffset(4 * t, 14 * t)
+		end
 	end)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 

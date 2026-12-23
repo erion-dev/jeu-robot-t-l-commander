@@ -1,0 +1,255 @@
+--[[
+	Un faux écran Roblox : fait tourner le vrai code d'un menu hors de Roblox. Chaque objet garde un vrai objet de Lune : une propriété
+	qui n'existe pas, ou d'un mauvais type, est une erreur, comme en jeu. Les signaux se déclenchent avec `ecran.tirer(objet, "Activated")`.
+	  local ecran = require("./lib/ecran")
+	  ecran.services.MarketplaceService = { ... }                 remplace un service
+	  ecran.modules["src/client/Controllers/X.luau"] = { ... }    remplace un module
+	  local X = ecran.charger("src/client/Controllers/Y.luau")
+	  ecran.arbre(objet)                                          tableau pour tools/apercu_menu.py
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+
+local ecran = { services = {} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
+
+local SIGNAUX = {}
+for _, nom in {
+	"Activated", "InputBegan", "InputChanged", "InputEnded", "Focused", "FocusLost", "RenderStepped", "Heartbeat", "ChildAdded", "LastInputTypeChanged",
+	"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "SelectionGained", "SelectionLost",
+} do
+	SIGNAUX[nom] = true
+end
+
+local function signal(): any
+	local suiveurs: { any } = {}
+	return {
+		Suiveurs = suiveurs,
+		Connect = function(_, faire: any)
+			table.insert(suiveurs, faire)
+			return { Disconnect = function()
+				local i = table.find(suiveurs, faire)
+				if i then
+					table.remove(suiveurs, i)
+				end
+			end }
+		end,
+	}
+end
+
+local infos: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+local objet: any = {}
+
+local methodes = {}
+function methodes.GetChildren(o: any): any
+	return table.clone(infos[o].Enfants)
+end
+function methodes.IsA(o: any, classe: string): boolean
+	return infos[o].Vrai:IsA(classe)
+end
+function methodes.FindFirstChild(o: any, nom: string): any
+	for _, e in infos[o].Enfants do
+		if e.Name == nom then
+			return e
+		end
+	end
+	return nil
+end
+function methodes.WaitForChild(o: any, nom: string): any
+	return assert(methodes.FindFirstChild(o, nom), `rien ne s'appelle {nom}`)
+end
+function methodes.Destroy(o: any)
+	o.Parent = nil
+	infos[o].Detruit = true
+	for _, e in table.clone(infos[o].Enfants) do
+		methodes.Destroy(e)
+	end
+end
+function methodes.GetPropertyChangedSignal(o: any, nom: string): any
+	local s = infos[o].Signaux
+	s["@" .. nom] = s["@" .. nom] or signal()
+	return s["@" .. nom]
+end
+methodes.GetAttributeChangedSignal = methodes.GetPropertyChangedSignal
+function methodes.IsFocused(o: any): boolean
+	return infos[o].Actif == true
+end
+
+function objet.__index(o: any, cle: string): any
+	local i = infos[o]
+	if methodes[cle] then
+		return methodes[cle]
+	elseif SIGNAUX[cle] then
+		i.Signaux[cle] = i.Signaux[cle] or signal()
+		return i.Signaux[cle]
+	elseif cle == "Parent" then
+		return i.Parent
+	elseif cle == "AbsoluteSize" then
+		return ecran.taille
+	elseif cle == "AbsolutePosition" then
+		return roblox.Vector2.new(0, 0)
+	elseif cle == "IsLoaded" then
+		return i.Charge == true
+	elseif i.Valeurs[cle] ~= nil then
+		return i.Valeurs[cle]
+	end
+	return i.Vrai[cle]
+end
+function objet.__newindex(o: any, cle: string, valeur: any)
+	local i = infos[o]
+	assert(not (i.Detruit and cle == "Parent" and valeur), "objet détruit")
+	if cle == "Parent" then
+		if i.Parent then
+			local freres = infos[i.Parent].Enfants
+			table.remove(freres, assert(table.find(freres, o)))
+		end
+		i.Parent = valeur
+		if valeur then
+			table.insert(infos[valeur].Enfants, o)
+		end
+		return
+	end
+	i.Vrai[cle] = valeur -- erreur si elle n'existe pas ou si ce n'est pas le bon type
+	local avant = i.Valeurs[cle]
+	i.Valeurs[cle] = valeur
+	if avant ~= valeur and i.Signaux["@" .. cle] then
+		for _, faire in i.Signaux["@" .. cle].Suiveurs do
+			faire()
+		end
+	end
+end
+
+function ecran.creer(classe: string): any
+	local o = setmetatable({}, objet)
+	infos[o] = { Vrai = roblox.Instance.new(classe :: any), Valeurs = { Name = classe }, Enfants = {}, Signaux = {} }
+	return o
+end
+
+-- Déclenche un signal d'un objet du faux écran.
+function ecran.tirer(o: any, nom: string, ...: any)
+	local s = infos[o].Signaux[nom]
+	for _, faire in if s then table.clone(s.Suiveurs) else {} do
+		faire(...)
+	end
+end
+function ecran.actif(o: any, oui: boolean)
+	infos[o].Actif = oui
+	ecran.tirer(o, if oui then "Focused" else "FocusLost", false)
+end
+function ecran.charge(o: any)
+	infos[o].Charge = true
+	ecran.tirer(o, "@IsLoaded")
+end
+
+-- Tous les objets sous celui-ci, lui compris.
+function ecran.tous(o: any, classe: string?): { any }
+	local liste = {}
+	local function aller(x: any)
+		if not classe or infos[x].Vrai:IsA(classe) then
+			table.insert(liste, x)
+		end
+		for _, e in infos[x].Enfants do
+			aller(e)
+		end
+	end
+	aller(o)
+	return liste
+end
+
+local function noeud(chemin: string): any
+	return setmetatable({ Chemin = chemin }, {
+		__index = function(_, nom)
+			if nom == "Parent" then
+				return noeud(chemin:match("^(.*)/") or ".")
+			elseif nom == "WaitForChild" or nom == "FindFirstChild" then
+				-- Un événement du serveur : il n'arrive jamais rien, et ce qui part est gardé dans `envois`.
+				return function(_, evenement: string)
+					return { OnClientEvent = signal(), FireServer = function(_, ...)
+						table.insert(ecran.envois, { evenement, ... })
+					end }
+				end
+			end
+			return noeud(if nom == "Shared" and chemin == "src" then "src/shared" else `{chemin}/{nom}`)
+		end,
+	})
+end
+
+local env: { [string]: any } = {
+	Instance = { new = function(classe: string, parent: any)
+		local o = ecran.creer(classe)
+		if parent then
+			o.Parent = parent
+		end
+		return o
+	end },
+	Enum = roblox.Enum, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
+	UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange,
+	NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint, Font = roblox.Font, task = task,
+	game = { GetService = function(_, nom: string): any
+		return if nom == "ReplicatedStorage" then noeud("src") else assert(ecran.services[nom], `service {nom} à imiter`)
+	end },
+}
+
+function ecran.charger(chemin: string): any
+	if ecran.modules[chemin] == nil then
+		local ici = table.clone(env)
+		ici.script = noeud((chemin:gsub("%.luau$", "")))
+		ici.require = function(module: any): any
+			return ecran.charger(`{module.Chemin}.luau`)
+		end
+		setmetatable(ici :: any, { __index = getfenv() })
+		ecran.modules[chemin] = luau.load(fs.readFile(chemin), { debugName = chemin, environment = ici })()
+	end
+	return ecran.modules[chemin]
+end
+
+-- ---- Pour l'aperçu
+
+local VUES = {
+	"Position", "Size", "AnchorPoint", "Rotation", "BackgroundColor3", "BackgroundTransparency", "Visible", "ZIndex", "LayoutOrder", "ClipsDescendants", "Text",
+	"TextSize", "TextColor3", "TextXAlignment", "TextYAlignment", "PlaceholderText", "Image", "ImageColor3", "ImageTransparency", "Color", "Thickness", "Transparency",
+	"CornerRadius", "Enabled", "Padding", "PaddingLeft", "PaddingRight",
+}
+
+local function simple(x: any): any
+	local type = typeof(x)
+	if type == "UDim2" then
+		return { x.X.Scale, x.X.Offset, x.Y.Scale, x.Y.Offset }
+	elseif type == "UDim" then
+		return { x.Scale, x.Offset }
+	elseif type == "Vector2" then
+		return { x.X, x.Y }
+	elseif type == "Color3" then
+		return { math.round(x.R * 255), math.round(x.G * 255), math.round(x.B * 255) }
+	elseif type == "ColorSequence" then
+		local points = {}
+		for _, p in x.Keypoints do
+			table.insert(points, { p.Time, simple(p.Value) })
+		end
+		return points
+	elseif type == "EnumItem" then
+		return x.Name
+	end
+	return if type == "number" or type == "string" or type == "boolean" then x else nil
+end
+
+function ecran.arbre(o: any): any
+	local i = infos[o]
+	local t: any = { Classe = i.Vrai.ClassName, Enfants = {} }
+	for _, cle in VUES do
+		local ok, x = pcall(function()
+			return o[cle]
+		end)
+		if ok and x ~= nil then
+			t[cle] = simple(x)
+		end
+	end
+	for _, e in i.Enfants do
+		table.insert(t.Enfants, ecran.arbre(e))
+	end
+	return t
+end
+
+return ecran

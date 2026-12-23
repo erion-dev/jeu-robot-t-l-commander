@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau` et `film.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau` et `film.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -57,7 +57,12 @@
   `Preferences_v1`) ; `PreferencesController` les donne aux autres (`valeurs`, `surChangement`) ; `ReglagesController` est le menu (P, engrenage).
 - Une action du jeu se branche avec `PreferencesController.lier("Action", ...)`, jamais directement sur une touche, et le nom de sa touche à l'écran vient
   de `indice` ou `nomDe`. Nouvelle action : l'ajouter dans `Preferences.Actions`. Menu ou film ouvert : `bloquer(nom, oui)`.
-- Tous les sons passent par `SonController` (groupe `PreferencesController.sons()`, volume). Viseur : `Reticule`. Sensibilité du stick et du doigt : `Regard`.
+- Tous les sons passent par `SonController` (groupe `PreferencesController.sons()`, volume). Sensibilité du stick et du doigt : `Regard`.
+- Viseur : `Viseur` (pur, testé) donne le dessin de chaque forme, le code à partager (`MR1...`), le hasard et la lecture d'un lien d'image ; `Reticule` le montre, en jeu
+  et dans le menu. Nouvelle forme, couleur ou option : toujours à la fin des listes (`Formes`, `Couleurs`, `ORDRE`), sinon les codes déjà donnés changent de sens.
+  Image d'un joueur : montrée par `rbxthumb` (un décal ne marche pas avec `rbxassetid`), vérifiée par `mettreImage`, vue par lui seul ; un point la remplace tant qu'elle n'est
+  pas là. Galerie : `tools/viseurs.py` puis `envoyer_modele.py --viseurs`.
+- Menu sans Studio : `dev/tests/menu.test.luau` fait tourner le vrai code sur un faux écran (`lib/ecran`) et appuie sur tout ; image avec `tools/apercu_menu.py`.
 - Dans une arène, on ne quitte pas son robot (seulement « Retour au hangar ») ; notre personnage est ancré au bord, dans le public. `TribuneController` lui met la
   `Telecommande` dans les mains (bras pliés par `Posture.tenir`, manches qui suivent le robot), pour tous les joueurs de l'arène.
 - À pied : `MarcheController` (dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.

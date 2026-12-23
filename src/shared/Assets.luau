@@ -8,6 +8,19 @@ return {
 		Forge = 117564479140153,
 		Telecommande = 105609435752099,
 	},
+	-- Galerie des viseurs (tools/viseurs.py).
+	Viseurs = {
+		ViseurAraignee = 132641625021610,
+		ViseurEngrenage = 124275415815001,
+		ViseurCible = 139750815387370,
+		ViseurPilote = 104874994258052,
+		ViseurPrecision = 90584174190078,
+		ViseurGriffes = 127663277169038,
+		ViseurLames = 129760508261859,
+		ViseurCoeur = 113875088939861,
+		ViseurNoyau = 115487052545200,
+		ViseurCrane = 124697261914139,
+	},
 	Effets = {
 		Halo = 72677364374085,
 		Eclat = 101239745536765,
