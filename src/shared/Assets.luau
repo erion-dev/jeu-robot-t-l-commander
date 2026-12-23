@@ -53,5 +53,6 @@ return {
 		FilmLampe = 93156221777903,
 		FilmMoteur = 127183997761004,
 		FilmTitre = 111838416975800,
+		FilmTension = 125994665462156,
 	},
 }

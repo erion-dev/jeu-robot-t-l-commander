@@ -23,14 +23,23 @@ def instant(a):
 
 
 # Les mêmes sons que FilmController : nom, force, vitesse.
-SONS = {"Nuit": ("FilmNuit", .9, 1), "Clic": ("Marque", .6, .8), "Antenne": ("Lame", .2, 1.9), "Signal": ("Charge", .3, 1.5), "Reveil": ("FilmReveil", .9, 1),
-        "Pince": ("Impact", .3, 1.5), "Oeil": ("Charge", .4, .8), "Leve": ("FilmMoteur", .7, 1), "Pied": ("Ecrase", .35, 1.2), "Manche": ("Marque", .4, .6),
+SONS = {"Nuit": ("FilmNuit", .9, 1), "Clic": ("Marque", .6, .8), "Antenne": ("Lame", .2, 1.9), "Signal": ("Charge", .3, 1.5), "Reveil": ("FilmReveil", .6, 1),
+        "Pince": ("Impact", .3, 1.5), "Oeil": ("Charge", .4, .8), "Leve": ("FilmMoteur", .35, 1), "Pas": ("Impact", .22, .65), "Pied": ("Ecrase", .35, 1.2), "Manche": ("Marque", .4, .6),
         "Elan": ("Dash", .7, 1), "Saut": ("Dash", .6, .7), "Impact": ("Ecrase", 1, .8), "Titre": ("FilmTitre", .9, 1)}
+def lire(son, vitesse=1):
+    brut = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", os.path.join(ROOT, "assets/sons", son + ".ogg"), "-f", "f32le", "-ac", "1", "-ar", str(int(F / vitesse)), "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(brut, np.float32)
+
+
 piste = np.zeros(int(F * (len(film) / ips + 1)))
+# Musique en boucle : force de chaque image, ralentie avec elle.
+boucle = lire("FilmTension"); quand = np.arange(len(film)) / ips; ici = np.arange(int(F * len(film) / ips)) / F
+rythme = np.array([1] + [(b["T"] - a["T"]) * ips for a, b in zip(film, film[1:])]); allure = np.where((rythme > .02) & (rythme < .5), .55, 1)
+place = np.cumsum(np.interp(ici, quand, allure)).astype(int) % len(boucle)
+piste[:len(ici)] += .85 * np.interp(ici, quand, [f["Musique"] for f in film]) * boucle[place]
 for a, nom, n in evenements:
     son, force, vitesse = ("FilmLampe", .55 + .07 * n, 1.08 - .05 * n) if nom == "Lampes" else SONS[nom]
-    brut = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", os.path.join(ROOT, "assets/sons", son + ".ogg"), "-f", "f32le", "-ac", "1", "-ar", str(int(F / vitesse)), "-"], capture_output=True, check=True).stdout
-    x = np.frombuffer(brut, np.float32) * force; d = int(F * instant(a)); x = x[:len(piste) - d]; piste[d:d + len(x)] += x
+    x = lire(son, vitesse) * force; d = int(F * instant(a)); x = x[:len(piste) - d]; piste[d:d + len(x)] += x
 piste = np.tanh(piste * .9)
 wav = sortie + ".f32"; piste.astype(np.float32).tofile(wav)
 
@@ -50,8 +59,8 @@ for i, f in enumerate(film):
     u = i / ips - titre
     if u > 0:
         e = 1 - (1 - min(u / .5, 1)) ** 3; k = 1.35 + (.98 - 1.35) * e + .008 * u; al = int(255 * min(u / .22, 1))
-        d.text((w / 2, h * .235), "MECHA ROBOTNICS", font=police(int(w / 11.5 * k)), fill=(255, 255, 255, al), anchor="mm")
-        d.rectangle((w / 2 - w * .215 * e, h * .345, w / 2 + w * .215 * e, h * .345 + 2), fill=(255, 122, 26, al))
+        d.text((w / 2, h * .22), "MECHA ROBOTNICS", font=police(int(w / 14 * k)), fill=(255, 255, 255, al), anchor="mm")
+        d.rectangle((w / 2 - w * .19 * e, h * .31, w / 2 + w * .19 * e, h * .31 + 2), fill=(255, 122, 26, al))
     if f["Noir"] > 0: im = Image.blend(im, Image.new("RGB", (w, h)), min(f["Noir"], 1))
     ff.stdin.write(im.tobytes())
 ff.stdin.close(); ff.wait(); os.remove(wav); print(sortie, len(film), "images")

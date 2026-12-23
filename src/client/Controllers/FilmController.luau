@@ -111,8 +111,8 @@ local function interface(passer: () -> ()): Vue
 	groupe.Parent = gui
 	local lettres = texte(groupe, "MECHA ROBOTNICS", Enum.Font.GothamBlack, 40, BLANC)
 	lettres.AnchorPoint = Vector2.new(0.5, 0.5)
-	lettres.Position = UDim2.fromScale(0.5, 0.46)
-	lettres.Size = UDim2.fromScale(0.72, 0.5) -- il entre plus grand, sans être coupé
+	lettres.Position = UDim2.fromScale(0.5, 0.42)
+	lettres.Size = UDim2.fromScale(0.62, 0.44) -- il entre plus grand, sans être coupé
 	lettres.TextScaled = true
 	local grandeur = Instance.new("UIScale")
 	grandeur.Parent = lettres
@@ -128,7 +128,7 @@ local function interface(passer: () -> ()): Vue
 	reflet.Parent = lettres
 	local trait = cadre(groupe, Accent)
 	trait.AnchorPoint = Vector2.new(0.5, 0.5)
-	trait.Position = UDim2.fromScale(0.5, 0.78)
+	trait.Position = UDim2.fromScale(0.5, 0.68)
 
 	-- Ce qu'il faut faire : la touche dans un cadre, l'action à côté.
 	local invite = Instance.new("Frame")
@@ -635,7 +635,7 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 	local prets = false
 	task.spawn(function()
 		local sons: { Instance } = {}
-		for _, nom in { "FilmNuit", "FilmReveil", "FilmLampe", "FilmMoteur", "FilmTitre", "Ecrase", "Dash", "Turbo" } do
+		for _, nom in { "FilmNuit", "FilmReveil", "FilmLampe", "FilmMoteur", "FilmTitre", "FilmTension", "Ecrase", "Dash", "Turbo" } do
 			local s = Instance.new("Sound")
 			s.SoundId = `rbxassetid://{(Assets.Sons :: any)[nom]}`
 			table.insert(sons, s)
@@ -700,6 +700,15 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		s:Play()
 	end
 
+	-- La musique tourne en boucle : elle attend le joueur, et ralentit avec l'image.
+	local musique = Instance.new("Sound")
+	musique.Name = "Musique"
+	musique.SoundId = `rbxassetid://{Assets.Sons.FilmTension}`
+	musique.Looped = true
+	musique.Volume = 0
+	musique.SoundGroup = PreferencesController.sons()
+	musique.Parent = vue.Gui
+
 	local image = depart
 	local titreA: number? = nil
 	local eclat = 0
@@ -723,7 +732,7 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 			trembler(0.14)
 		end,
 		Reveil = function()
-			jouerSon("FilmReveil", 0.9)
+			jouerSon("FilmReveil", 0.6)
 		end,
 		Pince = function()
 			jouerSon("Impact", 0.3, 1.5)
@@ -732,12 +741,16 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 			jouerSon("Charge", 0.4, 0.8)
 		end,
 		Leve = function()
-			jouerSon("FilmMoteur", 0.7)
+			jouerSon("FilmMoteur", 0.35)
 			trembler(0.2)
 		end,
 		Pied = function()
 			jouerSon("Ecrase", 0.35, 1.2)
 			trembler(0.35)
+		end,
+		Pas = function()
+			jouerSon("Impact", 0.22, 0.6 + 0.1 * math.random())
+			trembler(0.16)
 		end,
 		Manche = function()
 			jouerSon("Marque", 0.4, 0.6)
@@ -872,6 +885,16 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		eclat *= math.exp(-9 * dt)
 		eclair.Brightness = 0.22 * eclat
 
+		musique.Volume = 0.85 * i.Musique
+		musique.PlaybackSpeed += ((if rythme > 0 and rythme < 1 then 0.55 else 1) - musique.PlaybackSpeed) * (1 - math.exp(-9 * dt))
+		if (i.Musique > 0) ~= musique.IsPlaying then
+			if i.Musique > 0 then
+				musique:Play()
+			else
+				musique:Stop()
+			end
+		end
+
 		-- Image, titre et invitation.
 		fondu = if saute() then fondu + dt / PASSE else 0
 		vue.Noir.BackgroundTransparency = 1 - math.max(i.Noir, math.min(fondu, 1))
@@ -891,7 +914,7 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 			local entre = 1 - (1 - math.clamp(u / 0.5, 0, 1)) ^ 3
 			vue.Titre.GroupTransparency = 1 - math.clamp(u / 0.22, 0, 1)
 			vue.Grandeur.Scale = mele(1.35, 0.98, entre) + 0.008 * u
-			vue.Trait.Size = UDim2.new(0.43 * entre, 0, 0, 4)
+			vue.Trait.Size = UDim2.new(0.38 * entre, 0, 0, 4)
 			vue.Reflet.Offset = Vector2.new(mele(-1, 1, math.clamp((u - 0.35) / 1.3, 0, 1)), 0)
 		end
 

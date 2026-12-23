@@ -24,7 +24,7 @@ local CLAIR = Color3.fromRGB(255, 226, 170)
 local ROUGE = Color3.fromRGB(255, 60, 40)
 local LASER = Color3.fromRGB(40, 190, 255)
 local COEUR = Color3.fromRGB(225, 250, 255)
-local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4, LaserTouche = 0.8, Marque = 0.45, Lame = 0.6, Fauche = 0.7, Plasma = 0.9, Soudure = 0.8, Brise = 1, FilmNuit = 0.7, FilmReveil = 0.9, FilmLampe = 0.8, FilmMoteur = 0.7, FilmTitre = 1 }
+local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4, LaserTouche = 0.8, Marque = 0.45, Lame = 0.6, Fauche = 0.7, Plasma = 0.9, Soudure = 0.8, Brise = 1 }
 
 local HAUT = Vector3.new(0, 1, 0)
 local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins d'objets

@@ -134,7 +134,7 @@ while t < Ouverture.Duree do
 			pieces[nom] = m(cf)
 		end
 		table.insert(images, {
-			T = t, Plan = i.Plan, Camera = m(i.Camera), Champ = i.Champ, Net = i.Net, Flou = i.Flou, Rangees = i.Rangees, Lampes = i.Lampes, Suit = { i.Suit.X, i.Suit.Y, i.Suit.Z }, Jour = i.Jour, Noir = i.Noir, Bandes = i.Bandes,
+			T = t, Plan = i.Plan, Camera = m(i.Camera), Champ = i.Champ, Net = i.Net, Flou = i.Flou, Rangees = i.Rangees, Lampes = i.Lampes, Suit = { i.Suit.X, i.Suit.Y, i.Suit.Z }, Jour = i.Jour, Musique = i.Musique, Noir = i.Noir, Bandes = i.Bandes,
 			Robot = { Corps = m(s.Corps), Tete = m(s.Tete), Tourelle = m(v.Tourelle), Canon = m(v.Canon), Pattes = pattes, Lumiere = r.Lumiere, Voyants = r.Canon, Charge = r.Charge, Vol = r.Vol },
 			Pilote = pieces, Tete = i.Pilote.Tete,
 			Tele = { Cadre = m(i.Tele.Cadre), Antenne = i.Tele.Antenne, Bouton = i.Tele.Bouton, Ecran = i.Tele.Ecran,

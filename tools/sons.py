@@ -126,3 +126,27 @@ for f, a in ((41.2, 1), (61.74, 0.7), (82.41, 0.75), (123.47, 0.4), (164.8, 0.3)
             cuivre = cuivre + a / h * np.sin(2 * np.pi * (f + ecart) * h * t + h * ecart) * np.exp(-t * (0.35 + 0.16 * h)) / 3
 clair = sum(np.sin(2 * np.pi * f * (t - d)) * np.exp(-np.maximum(t - d, 0) / 1.1) * (t >= d) for f, d in ((659.3, 0.12), (987.8, 0.24), (1318.5, 0.4)))
 enregistrer("FilmTitre", 0.62 * cuivre * np.minimum(t / 0.03, 1) + 1.0 * glisse(t, 90, 27, 0.12, 0.6) + 0.5 * souffle(t, 60, 3000, 0.25) + 0.07 * clair)
+t = temps(4.0)  # tension : tambours et basse, quatre secondes en boucle (120 à la minute) ; les queues reviennent au début
+piste = np.zeros(len(t))
+
+
+def poser(x, d, k):
+    i = (np.arange(len(x)) + int(F * d)) % len(piste)
+    np.add.at(piste, i, x * k)
+
+
+u = temps(0.9)
+tambour = glisse(u, 120, 38, 0.05, 0.2) + 0.3 * souffle(u, 80, 1200, 0.05)
+peau = glisse(u, 190, 95, 0.03, 0.09) + 0.35 * souffle(u, 200, 3500, 0.04)
+fer = metal(u, 620, 0.05) * 0.4 + 0.5 * souffle(u, 4000, 12000, 0.02)
+for mesure in (0, 2):
+    for d, k in ((0, 1), (0.75, 0.75), (1.0, 0.9), (1.5, 0.7)):
+        poser(tambour, mesure + d, k)
+    for d, k in ((0.5, 0.5), (1.25, 0.4), (1.75, 0.55), (1.875, 0.35)):
+        poser(peau, mesure + d, k)
+for n in range(16):  # basse en croches, qui monte d'un ton à la fin
+    f = 41.2 if n < 12 else 46.25; v = temps(0.32)
+    corde = sum(np.sin(2 * np.pi * f * h * v) / h * np.exp(-v * (3 + 1.6 * h)) for h in range(1, 10)) * np.minimum(v / 0.008, 1) * np.minimum((0.32 - v) / 0.03, 1)
+    poser(corde, n * 0.25, 0.5 if n % 4 else 0.7)
+    poser(fer, n * 0.25, 0.1 if n % 2 else 0.18)
+enregistrer("FilmTension", piste * 0.75, boucle=True)

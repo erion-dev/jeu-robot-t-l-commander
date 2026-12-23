@@ -74,6 +74,7 @@ export type Image = {
 	Lampes: { number }, -- niveau de chaque projecteur
 	Suit: Vector3, -- place du projecteur Poursuite
 	Jour: number, -- lumière générale
+	Musique: number, -- force de la musique de tension
 	Noir: number,
 	Bandes: number,
 	Plan: number,
@@ -245,10 +246,10 @@ local function camera(t: number, plan: number, r: Robot, p: Pilote, x: Tele, k: 
 		local oeil = p.Cadre * V(0, 4.85 * k, -0.62 * k)
 		local vers = x.Cadre * V(0, 0, 0.08)
 		local loin = V(0, 5, DORT)
-		local leve = if plan == 2 then 0.9 * doux(t, 6.15, 6.85) else 0.5
+		local leve = if plan == 2 then 0.9 * doux(t, 6.15, 6.85) else 0.64
 		local bas = (vers - oeil).Unit
 		local dir = bas:Lerp((loin - oeil).Unit, leve).Unit
-		local serre = if plan == 2 then mele(58, 50, doux(t, 4, 5.3)) + 8 * doux(t, 6.1, 6.9) else mele(66, 60, doux(t, 14.6, 15.2))
+		local serre = if plan == 2 then mele(58, 50, doux(t, 4, 5.3)) + 8 * doux(t, 6.1, 6.9) else mele(74, 68, doux(t, 14.6, 15.2))
 		return viser(oeil + flotte * 0.5, oeil + dir * 10 + flotte), serre, (vers - oeil).Magnitude, if plan == 2 then 0.7 * (1 - leve) else 0.12
 	elseif plan == 3 then
 		local d = V(-8.6, 7.6, 54.5):Lerp(V(-7, 6.4, 51.5), doux(t, 6.9, 9.9))
@@ -320,6 +321,7 @@ function Ouverture.image(t: number, veille: number, taille: number?): Image
 		Lampes = lampes,
 		Suit = r.Cadre.Position + V(4.5, 5.5, 9.5),
 		Jour = jour,
+		Musique = if t >= IMPACT then 0 else 0.4 * doux(t, 12.45, 13.4) + 0.2 * doux(t, 15.2, 15.5) + 0.4 * doux(t, 16.6, 17.8),
 		Noir = math.max(1 - doux(t, 0.15, 1.6), doux(t, 25.8, 26.3)),
 		Bandes = doux(t, 0, 0.6) * (1 - doux(t, 25.9, 26.4)),
 		Plan = plan,
@@ -346,6 +348,11 @@ Ouverture.Evenements = {
 	{ A = 14.02, Nom = "Pince" },
 	{ A = 14.2, Nom = "Pince" },
 	{ A = 15.22, Nom = "Manche" },
+	{ A = 15.7, Nom = "Pas" },
+	{ A = 16, Nom = "Pas" },
+	{ A = 16.27, Nom = "Pas" },
+	{ A = 16.5, Nom = "Pas" },
+	{ A = 16.7, Nom = "Pas" },
 	{ A = 16.85, Nom = "Elan" },
 	{ A = 18.04, Nom = "Manche" },
 	{ A = SAUT, Nom = "Saut" },
