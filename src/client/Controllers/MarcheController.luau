@@ -12,6 +12,7 @@ local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Eclair = require(ReplicatedStorage.Shared.Robots.Eclair)
 local Regard = require(ReplicatedStorage.Shared.Reglages.Regard)
 local EffetsController = require(script.Parent.EffetsController)
+local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
 local VisionController = require(script.Parent.VisionController)
 
@@ -24,14 +25,11 @@ local REPOS = 1.1 -- secondes entre deux dashs
 local RAPIDE = 60 -- studs/s : seul un dash va aussi vite ; un joueur marche à 16 et court à 26
 local COURSE = 1.6 -- fois plus vite en courant
 local ARRET = 0.35 -- au doigt : secondes sans bouger avant de ne plus courir
-local BLEU = Color3.fromRGB(28, 27, 33)
-local VIF = Color3.fromRGB(20, 130, 185) -- bouton allumé
 
 local joueur = Players.LocalPlayer
 local dernier = -REPOS
-local bouton: TextButton
-local boutonCourse: TextButton
-local plein: Frame
+local bouton: Habillage.Bouton
+local boutonCourse: Habillage.Bouton
 local tenue = false -- touche de course enfoncée
 local doigt = false -- course lancée au doigt : elle dure jusqu'à l'arrêt, ou un second appui
 local bouge = 0 -- dernière fois qu'il a bougé
@@ -196,57 +194,26 @@ local function regarder()
 end
 
 local function interface()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Marche"
-	gui.ResetOnSpawn = false
-	bouton = Instance.new("TextButton")
-	bouton.Name = "Dash" -- le bouton de course est sa copie
-	bouton.AnchorPoint = Vector2.new(0.5, 0.5)
-	bouton.BackgroundColor3 = BLEU
-	bouton.BackgroundTransparency = 0.25
-	bouton.TextColor3 = Color3.new(1, 1, 1)
-	bouton.Font = Enum.Font.GothamBold
-	bouton.Text = "DASH"
-	bouton.Selectable = false
-	bouton.Visible = false
-	bouton.ClipsDescendants = true
-	bouton.Parent = gui
-	local coin = Instance.new("UICorner")
-	coin.CornerRadius = UDim.new(1, 0)
-	coin.Parent = bouton
-	local trait = Instance.new("UIStroke")
-	trait.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	trait.Color = Color3.fromRGB(40, 190, 255)
-	trait.Thickness = 2
-	trait.Parent = bouton
-	boutonCourse = bouton:Clone()
-	boutonCourse.Name = "Sprint"
-	boutonCourse.Text = "SPRINT"
-	boutonCourse.Parent = gui
-	boutonCourse.Activated:Connect(function()
+	local gui = Habillage.ecran("Marche")
+	bouton = Habillage.tactile(gui, "Dash", "Dash", "DASH", Habillage.Couleurs.Mouvement)
+	boutonCourse = Habillage.tactile(gui, "Sprint", "Sprint", "SPRINT", Habillage.Couleurs.Mouvement)
+	bouton.Objet.Visible, boutonCourse.Objet.Visible = false, false
+	bouton.Objet.Activated:Connect(MarcheController.dash)
+	boutonCourse.Objet.Activated:Connect(function()
 		doigt = not doigt
 		bouge = os.clock()
 	end)
-	plein = Instance.new("Frame") -- pastille éteinte pendant le repos
-	plein.Size = UDim2.fromScale(1, 1)
-	plein.BackgroundColor3 = Color3.new(0, 0, 0)
-	plein.BackgroundTransparency = 0.5
-	plein.BorderSizePixel = 0
-	plein.Parent = bouton
-	coin:Clone().Parent = plein
-	bouton.Activated:Connect(MarcheController.dash)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 	-- À gauche du bouton de saut de Roblox, qui grandit sur tablette.
 	local function placer()
 		local petit = math.min(gui.AbsoluteSize.X, gui.AbsoluteSize.Y) <= 500
 		local k = PreferencesController.valeurs().BoutonsTactiles / 100
 		local cote = (if petit then 62 else 92) * k
-		bouton.Size = UDim2.fromOffset(cote, cote)
-		bouton.TextSize = cote * 0.22
-		bouton.Position = if petit then UDim2.new(1, -108 - cote / 2, 1, -52) else UDim2.new(1, -186 - cote / 2, 1, -140)
+		bouton.Objet.Size, boutonCourse.Objet.Size = UDim2.fromOffset(cote, cote), UDim2.fromOffset(cote, cote)
+		bouton.Texte.TextSize, boutonCourse.Texte.TextSize = math.max(cote * 0.2, 13), math.max(cote * 0.2, 13)
+		bouton.Objet.Position = if petit then UDim2.new(1, -108 - cote / 2, 1, -52) else UDim2.new(1, -186 - cote / 2, 1, -140)
 		-- La course au-dessus du dash.
-		boutonCourse.Size, boutonCourse.TextSize = bouton.Size, cote * 0.19
-		boutonCourse.Position = bouton.Position - UDim2.fromOffset(0, cote + 10)
+		boutonCourse.Objet.Position = bouton.Objet.Position - UDim2.fromOffset(0, cote + 10)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placer)
 	PreferencesController.surChangement(placer)
@@ -262,10 +229,10 @@ function MarcheController.demarrer()
 		regarder()
 		trainer(dt)
 		allure()
-		bouton.Visible = aPied and UserInputService.TouchEnabled and PreferencesController.appareil() == "Tactile"
-		boutonCourse.Visible = bouton.Visible
-		boutonCourse.BackgroundColor3 = if doigt then VIF else BLEU
-		plein.Visible = os.clock() - dernier < REPOS
+		local vu = aPied and UserInputService.TouchEnabled and PreferencesController.appareil() == "Tactile"
+		bouton.Objet.Visible, boutonCourse.Objet.Visible = vu, vu
+		Habillage.allumer(boutonCourse, if doigt then Habillage.Couleurs.Accent else Habillage.Couleurs.Mouvement, true)
+		Habillage.allumer(bouton, Habillage.Couleurs.Mouvement, os.clock() - dernier >= REPOS)
 	end)
 end
 

@@ -10,25 +10,25 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
 local Assets = require(ReplicatedStorage.Shared.Assets)
 local Preferences = require(ReplicatedStorage.Shared.Reglages.Preferences)
 local Viseur = require(ReplicatedStorage.Shared.Reglages.Viseur)
 local DecorController = require(script.Parent.DecorController)
+local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
 local Reticule = require(script.Parent.Reticule)
 local ViseeController = require(script.Parent.ViseeController)
 
 local ReglagesController = {}
 
-local FOND = Color3.fromRGB(24, 27, 33)
-local CASE = Color3.fromRGB(36, 40, 48)
-local GRIS = Color3.fromRGB(55, 60, 70)
-local PALE = Color3.fromRGB(165, 172, 184)
-local BLANC = Color3.new(1, 1, 1)
-local LARGEUR, HAUTEUR, ONGLETS = 660, 440, 150
+local C, P = Habillage.Couleurs, Habillage.Polices
+local Accent, GRIS, PALE, BLANC = C.Accent, C.Acier, C.Pale, C.Blanc
+local LARGEUR, HAUTEUR, ONGLETS = 700, 456, 158
+local HAUT = 60 -- où commencent les pages, sous le titre
+local GAUCHE = 20 + ONGLETS + 12
 local LIGNE = 44
 local PAGES = { "Touches", "Caméra", "Viseur", "Son et écran" }
+local ICONES = { "Touches", "Camera", "Viseur", "Son" }
 local FORMES: { [string]: string } = {
 	Rond = "Rond", Croix = "Croix", CroixPoint = "Croix + point", Point = "Point", Cercle = "Cercle", Chevron = "Chevron", Te = "T",
 	Diagonale = "Diagonale", Lunette = "Lunette", Radar = "Radar", Hexagone = "Hexagone", Losange = "Losange", Triangle = "Triangle",
@@ -48,13 +48,12 @@ local ARC = ColorSequence.new(arc)
 
 local ouvert = false
 local souris = true -- état du curseur avant l'ouverture
-local cadre: Frame
-local boutonOuvrir: TextButton
-local engrenage: Frame
+local cadre: ImageLabel
+local boutonOuvrir: Habillage.Bouton
 local pages: { [string]: ScrollingFrame } = {}
-local onglets: { [string]: TextButton } = {}
+local onglets: { [string]: Habillage.Bouton } = {}
 local relire: { () -> () } = {} -- remet chaque ligne à jour
-local attente: { Cle: string, Appareil: Preferences.Appareil, Bouton: TextButton }? -- touche qu'on est en train de choisir
+local attente: { Cle: string, Appareil: Preferences.Appareil, Bouton: Habillage.Bouton }? -- touche qu'on est en train de choisir
 local choisiA = 0 -- quand la dernière touche a été choisie
 local avis: TextLabel
 local actionFilm: (() -> ())?
@@ -79,48 +78,14 @@ local function dire(texte: string, alerte: boolean?)
 	avis.TextColor3 = if alerte then Color3.fromRGB(255, 150, 110) else PALE
 end
 
-local function arrondir(objet: Instance, rayon: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, rayon)
-	c.Parent = objet
-end
-
-local function border(objet: Instance, couleur: Color3, epais: number): UIStroke
-	local s = Instance.new("UIStroke")
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Color = couleur
-	s.Thickness = epais
-	s.Parent = objet
-	return s
-end
-
 local function ecrire(parent: Instance, texte: string, corps: number, place: UDim2, taille: UDim2): TextLabel
-	local t = Instance.new("TextLabel")
-	t.BackgroundTransparency = 1
-	t.Font = Enum.Font.GothamMedium
-	t.TextSize = corps
-	t.TextColor3 = BLANC
-	t.TextXAlignment = Enum.TextXAlignment.Left
-	t.TextTruncate = Enum.TextTruncate.AtEnd
-	t.Position, t.Size = place, taille
-	t.Text = texte
-	t.Parent = parent
-	return t
+	return Habillage.texte(parent, texte, corps, P.Texte, place, taille)
 end
 
-local function bouton(parent: Instance, texte: string, place: UDim2, taille: UDim2, couleur: Color3, action: () -> ()): TextButton
-	local b = Instance.new("TextButton")
-	b.Position, b.Size = place, taille
-	b.BackgroundColor3 = couleur
-	b.BorderSizePixel = 0
-	b.TextColor3 = BLANC
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 14
-	b.Text = texte
-	b.TextTruncate = Enum.TextTruncate.AtEnd
-	b.Parent = parent
-	arrondir(b, 8)
-	b.Activated:Connect(function()
+local function bouton(parent: Instance, texte: string, place: UDim2, taille: UDim2, couleur: Color3, action: () -> (), icone: string?): Habillage.Bouton
+	local b = Habillage.bouton(parent, "Bouton", texte, place, taille, couleur, icone)
+	b.Texte.FontFace, b.Texte.TextSize = P.Gras, 17
+	b.Objet.Activated:Connect(function()
 		action()
 	end)
 	return b
@@ -143,20 +108,16 @@ end
 
 -- ---- Lignes
 
-local function ligne(page: ScrollingFrame, haut: number?): Frame
-	local f = Instance.new("Frame")
-	f.Size = UDim2.new(1, -12, 0, haut or LIGNE)
-	f.BackgroundColor3 = CASE
-	f.BorderSizePixel = 0
+local function ligne(page: ScrollingFrame, haut: number?): ImageLabel
+	local f = Habillage.plaque(nil, "Case", UDim2.new(), UDim2.new(1, -12, 0, haut or LIGNE), C.Ligne)
 	f.LayoutOrder = #page:GetChildren()
 	f.Parent = page
-	arrondir(f, 8)
 	return f
 end
 
 local function intertitre(page: ScrollingFrame, texte: string)
-	local t = ecrire(page, texte, 13, UDim2.new(), UDim2.new(1, -12, 0, 24))
-	t.Font = Enum.Font.GothamBold
+	local t = ecrire(page, texte, 16, UDim2.new(), UDim2.new(1, -12, 0, 26))
+	t.FontFace = P.Titre
 	t.TextColor3 = Accent
 	t.TextYAlignment = Enum.TextYAlignment.Bottom
 	t.LayoutOrder = #page:GetChildren()
@@ -166,10 +127,9 @@ end
 local function curseur(page: ScrollingFrame, cle: string, texte: string, montrer: (number) -> string, utile: (() -> boolean)?, rampe: (() -> ColorSequence)?)
 	local r = Preferences.Nombres[cle]
 	local f = ligne(page)
-	ecrire(f, texte, 14, UDim2.fromOffset(12, 0), UDim2.new(0, 170, 1, 0))
-	local valeur = ecrire(f, "", 14, UDim2.new(1, -106, 0, 0), UDim2.new(0, 54, 1, 0))
-	valeur.Font = Enum.Font.GothamBold
-	valeur.TextXAlignment = Enum.TextXAlignment.Center
+	ecrire(f, texte, 17, UDim2.fromOffset(12, 0), UDim2.new(0, 172, 1, 0))
+	local valeur = Habillage.centrer(ecrire(f, "", 18, UDim2.new(1, -106, 0, 0), UDim2.new(0, 54, 1, 0)))
+	valeur.FontFace = P.Gras
 	local function cran(sens: number)
 		changer(cle, math.clamp(v()[cle] + sens * r.Pas, r.Min, r.Max))
 	end
@@ -188,26 +148,11 @@ local function curseur(page: ScrollingFrame, cle: string, texte: string, montrer
 	zone.Position = UDim2.new(0, 186, 0, 0)
 	zone.Size = UDim2.new(1, -186 - 158, 1, 0)
 	zone.Parent = f
-	local rail = Instance.new("Frame")
+	local jauge = Habillage.jauge(zone, UDim2.fromScale(0, 0.5), UDim.new(1, 0), 12)
+	local rail, plein = jauge.Fond, jauge.Plein
 	rail.AnchorPoint = Vector2.new(0, 0.5)
-	rail.Position = UDim2.fromScale(0, 0.5)
-	rail.Size = UDim2.new(1, 0, 0, 6)
-	rail.BackgroundColor3 = GRIS
-	rail.BorderSizePixel = 0
-	rail.Parent = zone
-	arrondir(rail, 3)
-	local plein = Instance.new("Frame")
-	plein.BackgroundColor3 = Accent
-	plein.BorderSizePixel = 0
-	plein.Parent = rail
-	arrondir(plein, 3)
-	local rond = Instance.new("Frame")
-	rond.AnchorPoint = Vector2.new(0.5, 0.5)
-	rond.Size = UDim2.fromOffset(16, 16)
-	rond.BackgroundColor3 = BLANC
-	rond.BorderSizePixel = 0
-	rond.Parent = rail
-	arrondir(rond, 8)
+	local tirette = Habillage.plaque(rail, "Touche", UDim2.new(), UDim2.fromOffset(16, 28), C.Touche)
+	tirette.AnchorPoint = Vector2.new(0.5, 0.5)
 	local tient: InputObject?
 	local function suivre(x: number)
 		local part = math.clamp((x - rail.AbsolutePosition.X) / math.max(rail.AbsoluteSize.X, 1), 0, 1)
@@ -236,8 +181,7 @@ local function curseur(page: ScrollingFrame, cle: string, texte: string, montrer
 	if rampe then
 		local g = Instance.new("UIGradient")
 		g.Parent = rail
-		rail.Size = UDim2.new(1, 0, 0, 12)
-		rail.BackgroundColor3 = BLANC
+		rail.BackgroundColor3, rail.BackgroundTransparency = BLANC, 0
 		plein.Visible = false
 		couleurs = g
 	end
@@ -251,14 +195,14 @@ local function curseur(page: ScrollingFrame, cle: string, texte: string, montrer
 		local x = v()[cle]
 		local part = (x - r.Min) / (r.Max - r.Min)
 		valeur.Text = montrer(x)
-		plein.Size = UDim2.fromScale(part, 1)
-		rond.Position = UDim2.fromScale(part, 0.5)
+		Habillage.remplir(jauge, part)
+		tirette.Position = UDim2.fromScale(part, 0.5)
 	end)
 end
 
 local function bascule(page: ScrollingFrame, cle: string, texte: string, utile: (() -> boolean)?)
 	local f = ligne(page)
-	ecrire(f, texte, 14, UDim2.fromOffset(12, 0), UDim2.new(1, -120, 1, 0))
+	ecrire(f, texte, 17, UDim2.fromOffset(12, 0), UDim2.new(1, -120, 1, 0))
 	local b = bouton(f, "", UDim2.new(1, -98, 0.5, -16), UDim2.fromOffset(84, 32), GRIS, function()
 		changer(cle, not v()[cle])
 	end)
@@ -266,8 +210,8 @@ local function bascule(page: ScrollingFrame, cle: string, texte: string, utile: 
 		if utile then
 			f.Visible = utile()
 		end
-		b.Text = if v()[cle] then "OUI" else "NON"
-		b.BackgroundColor3 = if v()[cle] then Accent else GRIS
+		b.Texte.Text = if v()[cle] then "OUI" else "NON"
+		b.Peindre(if v()[cle] then Accent else C.Sombre)
 	end)
 end
 
@@ -301,7 +245,7 @@ local function capter(entree: InputObject)
 	local manette = type.Name:match("^Gamepad") ~= nil
 	if type == Enum.UserInputType.MouseButton1 then
 		-- Un clic ailleurs annule ; le clic gauche lui-même se choisit en cliquant sur la case.
-		local b, p = a.Bouton, entree.Position
+		local b, p = a.Bouton.Objet, entree.Position
 		local dans = p.X >= b.AbsolutePosition.X and p.X <= b.AbsolutePosition.X + b.AbsoluteSize.X
 			and p.Y >= b.AbsolutePosition.Y and p.Y <= b.AbsolutePosition.Y + b.AbsoluteSize.Y
 		nom = if dans then nom else "Escape"
@@ -347,24 +291,23 @@ local function touches(page: ScrollingFrame)
 	entete.LayoutOrder = 0
 	entete.Parent = page
 	for i, nom in { "Clavier, souris", "Manette" } do
-		local t = ecrire(entete, nom, 13, UDim2.new(1, if i == 1 then -270 else -132, 0, 0), UDim2.fromOffset(if i == 1 then 130 else 124, 24))
-		t.Font = Enum.Font.GothamBold
+		local t = Habillage.centrer(ecrire(entete, nom, 16, UDim2.new(1, if i == 1 then -276 else -138, 0, 0), UDim2.fromOffset(130, 24)))
+		t.FontFace = P.Titre
 		t.TextColor3 = Accent
-		t.TextXAlignment = Enum.TextXAlignment.Center
 	end
 	for _, a in Preferences.Actions do
 		local f = ligne(page, 40)
-		ecrire(f, a.Texte, 14, UDim2.fromOffset(12, 0), UDim2.new(1, -286, 1, 0))
+		ecrire(f, a.Texte, 17, UDim2.fromOffset(12, 0), UDim2.new(1, -292, 1, 0))
 		for i, appareil in { "Clavier", "Manette" } :: { Preferences.Appareil } do
-			local b: TextButton
-			b = bouton(f, "", UDim2.new(1, if i == 1 then -270 else -132, 0.5, -15), UDim2.fromOffset(if i == 1 then 130 else 124, 30), GRIS, function()
+			local b: Habillage.Bouton
+			b = bouton(f, "", UDim2.new(1, if i == 1 then -276 else -138, 0.5, -16), UDim2.fromOffset(130, 32), GRIS, function()
 				if occupe() then
 					return
 				end
 				task.wait(0.05) -- le clic qui ouvre l'attente n'est pas la touche choisie
 				attente = { Cle = a.Cle, Appareil = appareil, Bouton = b }
-				b.Text = "Appuie..."
-				b.BackgroundColor3 = Accent
+				b.Texte.Text = "Appuie..."
+				b.Peindre(Accent)
 				dire(if appareil == "Manette" then "Appuie sur un bouton de la manette." else "Appuie sur une touche, ou clique ici avec le bouton voulu.")
 				-- Personne n'appuie : on laisse comme avant.
 				local ici = attente
@@ -375,17 +318,16 @@ local function touches(page: ScrollingFrame)
 					end
 				end)
 			end)
-			b.TextSize = 13
 			table.insert(relire, function()
 				local t = (v().Touches[a.Cle] :: any)[appareil] :: string
-				b.Text = PreferencesController.nomDe(t)
-				b.BackgroundColor3 = GRIS
-				b.TextColor3 = if t == "" then PALE else BLANC
+				b.Texte.Text = PreferencesController.nomDe(t)
+				b.Peindre(if t == "" then C.Sombre else GRIS)
+				b.Texte.TextColor3 = if t == "" then PALE else BLANC
 			end)
 		end
 	end
 	local f = ligne(page, 40)
-	ecrire(f, "Marcher : touches de Roblox (ne changent pas)", 13, UDim2.fromOffset(12, 0), UDim2.new(1, -20, 1, 0)).TextColor3 = PALE
+	ecrire(f, "Marcher : touches de Roblox (ne changent pas)", 16, UDim2.fromOffset(12, 0), UDim2.new(1, -20, 1, 0)).TextColor3 = PALE
 end
 
 -- ---- Viseur
@@ -403,10 +345,10 @@ end
 local function saisie(parent: Instance, place: UDim2, taille: UDim2, fantome: string): TextBox
 	local t = Instance.new("TextBox")
 	t.Position, t.Size = place, taille
-	t.BackgroundColor3 = FOND
+	t.BackgroundColor3 = C.Noir
 	t.BorderSizePixel = 0
-	t.Font = Enum.Font.GothamMedium
-	t.TextSize = 13
+	t.FontFace = P.Texte
+	t.TextSize = 16
 	t.TextColor3 = BLANC
 	t.PlaceholderColor3 = PALE
 	t.PlaceholderText = fantome
@@ -416,8 +358,10 @@ local function saisie(parent: Instance, place: UDim2, taille: UDim2, fantome: st
 	t.ClearTextOnFocus = false
 	t.ClipsDescendants = true
 	t.Parent = parent
-	arrondir(t, 6)
-	border(t, GRIS, 1)
+	local bord = Instance.new("UIStroke")
+	bord.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bord.Color = GRIS
+	bord.Parent = t
 	local marge = Instance.new("UIPadding")
 	marge.PaddingLeft, marge.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
 	marge.Parent = t
@@ -474,18 +418,31 @@ end
 -- Une ligne de pastilles de couleur. `pareil` : la première case garde la couleur du viseur.
 local function palette(page: ScrollingFrame, cle: string, texte: string, pareil: boolean)
 	local f = ligne(page, 74)
-	ecrire(f, texte, 14, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 22))
+	ecrire(f, texte, 17, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 22))
 	local cases: { string } = if pareil then { Preferences.Pareil } else {}
 	for _, c in Preferences.Couleurs do
 		table.insert(cases, c.Nom)
 	end
-	local pas = 436 / #cases
+	local pas = 464 / #cases
 	for i, nom in cases do
-		local b = bouton(f, if nom == Preferences.Pareil then "=" elseif nom == "Perso" then "+" else "", UDim2.fromOffset(12 + (i - 1) * pas, 32), UDim2.fromOffset(31, 31), if nom == Preferences.Pareil then GRIS else BLANC, function()
+		-- Une couleur se montre telle quelle : un carré uni, sans relief.
+		local b = Instance.new("TextButton")
+		b.Name = nom
+		b.Position, b.Size = UDim2.fromOffset(12 + (i - 1) * pas, 33), UDim2.fromOffset(32, 32)
+		b.BackgroundColor3 = if nom == Preferences.Pareil then GRIS else BLANC
+		b.BorderSizePixel = 0
+		b.FontFace, b.TextSize = P.Choc, 22
+		b.TextColor3 = if nom == "Perso" then C.Noir else BLANC
+		b.Text = if nom == Preferences.Pareil then "=" elseif nom == "Perso" then "+" else ""
+		b.Parent = f
+		b.Activated:Connect(function()
 			changer(cle, nom)
 		end)
-		b.TextColor3 = if nom == "Perso" then FOND else BLANC
-		local bord = border(b, BLANC, 3)
+		local bord = Instance.new("UIStroke")
+		bord.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		bord.LineJoinMode = Enum.LineJoinMode.Miter
+		bord.Color, bord.Thickness = BLANC, 3
+		bord.Parent = b
 		if nom == "ArcEnCiel" then
 			local g = Instance.new("UIGradient")
 			g.Color = ARC
@@ -509,7 +466,10 @@ local function enteteViseur(tete: Frame)
 	vue.ClipsDescendants = true
 	vue.BackgroundColor3 = BLANC
 	vue.Parent = tete
-	arrondir(vue, 8)
+	local bord = Instance.new("UIStroke")
+	bord.LineJoinMode = Enum.LineJoinMode.Miter
+	bord.Color, bord.Thickness = C.Acier, 2
+	bord.Parent = vue
 	-- Moitié claire, moitié sombre : on voit s'il reste lisible partout.
 	local fond = Instance.new("UIGradient")
 	fond.Color = ColorSequence.new({
@@ -529,7 +489,7 @@ local function enteteViseur(tete: Frame)
 	bouton(tete, "Viseur de départ", UDim2.new(0.5, 91, 0, 0), UDim2.new(0.5, -103, 0, 34), GRIS, function()
 		prendre(Viseur.depart(PreferencesController.valeurs()))
 	end)
-	ecrire(tete, "Code à copier, ou colle celui d'un ami :", 12, UDim2.fromOffset(180, 44), UDim2.new(1, -192, 0, 18)).TextColor3 = PALE
+	ecrire(tete, "Code à copier, ou colle celui d'un ami :", 16, UDim2.fromOffset(180, 42), UDim2.new(1, -192, 0, 20)).TextColor3 = PALE
 	local code = saisie(tete, UDim2.fromOffset(180, 66), UDim2.new(1, -192, 0, 32), "MR1...")
 	code.Focused:Connect(function()
 		-- Tout est choisi d'avance : il ne reste qu'à copier, ou à coller par-dessus.
@@ -562,10 +522,12 @@ end
 
 local function viseur(page: ScrollingFrame)
 	-- Cases d'une grille de cinq : la largeur de la page est connue (LARGEUR).
-	local function case(f: Frame, i: number, faire: () -> ()): (TextButton, UIStroke)
+	local function case(f: ImageLabel, i: number, faire: () -> ()): (ImageButton, ImageLabel)
 		local x, y = (i - 1) % 5, (i - 1) // 5
-		local b = bouton(f, "", UDim2.fromOffset(10 + x * 89, 10 + y * 64), UDim2.fromOffset(83, 58), GRIS, faire)
-		return b, border(b, Accent, 2)
+		local b = bouton(f, "", UDim2.fromOffset(10 + x * 94, 10 + y * 64), UDim2.fromOffset(88, 58), C.Sombre, faire)
+		b.Choisi.ImageColor3 = Accent
+		b.Choisi.ZIndex = 3
+		return b.Objet, b.Choisi
 	end
 
 	intertitre(page, "FORME")
@@ -579,13 +541,12 @@ local function viseur(page: ScrollingFrame)
 		end)
 		local dessin = Instance.new("Frame")
 		dessin.BackgroundTransparency = 1
-		dessin.Size = UDim2.new(1, 0, 1, -16)
+		dessin.Size = UDim2.new(1, 0, 1, -18)
 		dessin.Parent = b
-		local nom = ecrire(b, FORMES[forme], 11, UDim2.new(0, 0, 1, -17), UDim2.new(1, 0, 0, 14))
-		nom.TextXAlignment = Enum.TextXAlignment.Center
+		Habillage.centrer(ecrire(b, FORMES[forme], 14, UDim2.new(0, 0, 1, -21), UDim2.new(1, 0, 0, 16)))
 		local peint = ""
 		table.insert(relire, function()
-			bord.Enabled = v().ViseurForme == forme and not v().ViseurAvecImage
+			bord.Visible = v().ViseurForme == forme and not v().ViseurAvecImage
 			local r, g, bleu = Preferences.couleur(PreferencesController.valeurs())
 			local couleur = `{v().ViseurCouleur}{r}/{g}/{bleu}`
 			if couleur ~= peint then
@@ -611,13 +572,13 @@ local function viseur(page: ScrollingFrame)
 		end)
 		local dessin = Instance.new("ImageLabel")
 		dessin.AnchorPoint = Vector2.new(0.5, 0.5)
-		dessin.Position = UDim2.fromScale(0.5, 0.5)
-		dessin.Size = UDim2.fromOffset(46, 46)
+		dessin.Position = UDim2.new(0.5, 0, 0.5, -2)
+		dessin.Size = UDim2.fromOffset(44, 44)
 		dessin.BackgroundTransparency = 1
 		dessin.Image = Reticule.adresse(id)
 		dessin.Parent = b
 		table.insert(relire, function()
-			bord.Enabled = v().ViseurAvecImage and v().ViseurImage == id
+			bord.Visible = v().ViseurAvecImage and v().ViseurImage == id
 		end)
 	end
 	local f = ligne(page, 72)
@@ -631,7 +592,7 @@ local function viseur(page: ScrollingFrame)
 			mettre()
 		end
 	end)
-	ecrire(f, "Cherche un décal sur create.roblox.com/store, copie son lien.", 12, UDim2.fromOffset(12, 46), UDim2.new(1, -24, 0, 18)).TextColor3 = PALE
+	ecrire(f, "Cherche un décal sur create.roblox.com/store, copie son lien.", 15, UDim2.fromOffset(12, 45), UDim2.new(1, -24, 0, 20)).TextColor3 = PALE
 	table.insert(relire, function()
 		if not lien:IsFocused() and v().ViseurImage > 0 then
 			lien.Text = string.format("%d", v().ViseurImage)
@@ -720,17 +681,13 @@ local function montrerPage(nom: string)
 		if entetes[autre] then
 			entetes[autre].Visible = autre == nom
 		end
-		onglets[autre].BackgroundColor3 = if autre == nom then Accent else CASE
+		local b = onglets[autre]
+		b.Peindre(if autre == nom then Accent else C.Sombre)
 	end
 end
 
 local function placerBouton()
-	local arene = DecorController.arene()
-	-- Dans une arène, les boutons du robot prennent le milieu.
-	engrenage.Visible = arene
-	boutonOuvrir.Text = if arene then "" else "Paramètres" .. PreferencesController.indice("Reglages")
-	boutonOuvrir.Size = UDim2.fromOffset(if arene then 44 else 180, 44)
-	boutonOuvrir.Position = UDim2.new(0.5, if arene then 220 else 0, 0, 8)
+	Habillage.ranger(boutonOuvrir, "Reglages", DecorController.arene())
 end
 
 function ReglagesController.montrer(oui: boolean)
@@ -747,7 +704,7 @@ function ReglagesController.montrer(oui: boolean)
 		UserInputService.MouseIconEnabled = true
 		dire(AVIS)
 		rafraichir()
-		GuiService.SelectedObject = if PreferencesController.appareil() == "Manette" then onglets[PAGES[1]] else nil
+		GuiService.SelectedObject = if PreferencesController.appareil() == "Manette" then onglets[PAGES[1]].Objet else nil
 		ContextActionService:BindActionAtPriority("FermerReglages", function(_, etat)
 			if occupe() then
 				return Enum.ContextActionResult.Pass
@@ -765,69 +722,38 @@ function ReglagesController.montrer(oui: boolean)
 end
 
 local function interface()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Reglages"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 8
-
-	boutonOuvrir = bouton(gui, "", UDim2.new(), UDim2.fromOffset(180, 44), Color3.fromRGB(32, 35, 42), function()
+	local gui = Habillage.ecran("Reglages", 8)
+	boutonOuvrir = Habillage.bouton(gui, "Ouvrir", "", UDim2.new(), UDim2.fromOffset(46, 38), C.Sombre, "Reglages")
+	boutonOuvrir.Objet.Selectable = false
+	boutonOuvrir.Objet.Activated:Connect(function()
 		ReglagesController.montrer(not ouvert)
 	end)
-	boutonOuvrir.Name = "Ouvrir"
-	boutonOuvrir.AnchorPoint = Vector2.new(0.5, 0)
-	boutonOuvrir.Selectable = false
-	border(boutonOuvrir, Accent, 2)
-	engrenage = Instance.new("Frame")
-	engrenage.AnchorPoint = Vector2.new(0.5, 0.5)
-	engrenage.Position = UDim2.fromScale(0.5, 0.5)
-	engrenage.BackgroundTransparency = 1
-	engrenage.Parent = boutonOuvrir
-	for i = 1, 6 do
-		local f = Instance.new("Frame")
-		f.AnchorPoint = Vector2.new(0.5, 0.5)
-		f.Rotation = if i <= 4 then i * 45 else 0
-		f.Size = if i <= 4 then UDim2.fromOffset(26, 6) elseif i == 5 then UDim2.fromOffset(19, 19) else UDim2.fromOffset(8, 8)
-		f.BackgroundColor3 = if i == 6 then Color3.fromRGB(32, 35, 42) else BLANC
-		f.BorderSizePixel = 0
-		f.ZIndex = 1 + i
-		f.Parent = engrenage
-		arrondir(f, if i <= 4 then 2 else 10)
-	end
 
-	cadre = Instance.new("Frame")
+	cadre = Habillage.plaque(gui, "Panneau", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(LARGEUR, HAUTEUR))
 	cadre.Name = "Menu"
 	cadre.AnchorPoint = Vector2.new(0.5, 0.5)
-	cadre.Position = UDim2.fromScale(0.5, 0.5)
-	cadre.Size = UDim2.fromOffset(LARGEUR, HAUTEUR)
-	cadre.BackgroundColor3 = FOND
-	cadre.BackgroundTransparency = 0.03
-	cadre.BorderSizePixel = 0
 	cadre.Active = true -- un clic sur le menu ne traverse pas
 	cadre.Visible = false
-	cadre.Parent = gui
-	arrondir(cadre, 14)
-	border(cadre, GRIS, 1)
 	local echelle = Instance.new("UIScale")
 	echelle.Parent = cadre
+	-- Il rétrécit pour tenir sur un téléphone, et grandit sur un grand écran.
 	local function ajuster()
-		echelle.Scale = math.clamp(math.min((gui.AbsoluteSize.Y - 16) / HAUTEUR, (gui.AbsoluteSize.X - 16) / LARGEUR), 0.45, 1.25)
+		echelle.Scale = math.clamp(math.min((gui.AbsoluteSize.Y - 12) / HAUTEUR, (gui.AbsoluteSize.X - 12) / LARGEUR), 0.45, 1.5)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajuster)
 
-	local titre = ecrire(cadre, "PARAMÈTRES", 18, UDim2.fromOffset(16, 8), UDim2.fromOffset(300, 36))
-	titre.Font = Enum.Font.GothamBold
-	local fermer = bouton(cadre, "X", UDim2.new(1, -46, 0, 10), UDim2.fromOffset(34, 34), GRIS, function()
+	Habillage.entete(cadre, "PARAMÈTRES", 216, function()
 		ReglagesController.montrer(false)
 	end)
-	fermer.Modal = true -- rend la souris libre pendant le pilotage
-	avis = ecrire(cadre, "", 13, UDim2.new(0, 16, 1, -38), UDim2.new(1, -32, 0, 30))
+	avis = ecrire(cadre, "", 16, UDim2.new(0, GAUCHE, 1, -46), UDim2.new(1, -GAUCHE - 44, 0, 34))
+	avis.Name = "Avis"
 	avis.TextWrapped = true
 
 	for i, nom in PAGES do
 		local page = Instance.new("ScrollingFrame")
 		page.Name = nom
-		page.Position = UDim2.fromOffset(ONGLETS + 26, 54)
-		page.Size = UDim2.new(1, -ONGLETS - 38, 1, -98)
+		page.Position = UDim2.fromOffset(GAUCHE, HAUT)
+		page.Size = UDim2.new(1, -GAUCHE - 18, 1, -HAUT - 50)
 		page.BackgroundTransparency = 1
 		page.BorderSizePixel = 0
 		page.ScrollBarThickness = 6
@@ -842,21 +768,22 @@ local function interface()
 		pile.Padding = UDim.new(0, 6)
 		pile.Parent = page
 		pages[nom] = page
-		onglets[nom] = bouton(cadre, nom, UDim2.fromOffset(14, 54 + (i - 1) * 46), UDim2.fromOffset(ONGLETS, 40), CASE, function()
+		onglets[nom] = bouton(cadre, nom, UDim2.fromOffset(20, HAUT + (i - 1) * 50), UDim2.fromOffset(ONGLETS, 44), C.Sombre, function()
 			montrerPage(nom)
-		end)
+		end, ICONES[i])
+		onglets[nom].Texte.TextXAlignment = Enum.TextXAlignment.Left
 	end
-	local remettre: TextButton
+	local remettre: Habillage.Bouton
 	local sur = 0
-	remettre = bouton(cadre, "Tout remettre\npar défaut", UDim2.new(0, 14, 1, -98), UDim2.fromOffset(ONGLETS, 46), GRIS, function()
+	remettre = bouton(cadre, "Tout remettre\npar défaut", UDim2.new(0, 20, 1, -72), UDim2.fromOffset(ONGLETS, 50), C.Sombre, function()
 		-- Deux appuis : on ne perd pas tous ses réglages d'un doigt qui glisse.
 		if os.clock() - sur > 3 then
 			sur = os.clock()
-			remettre.Text = "Sûr ? Appuie\nencore"
-			remettre.BackgroundColor3 = Color3.fromRGB(190, 60, 50)
+			remettre.Texte.Text = "Sûr ? Appuie\nencore"
+			remettre.Peindre(C.Rouge)
 			task.delay(3, function()
-				remettre.Text = "Tout remettre\npar défaut"
-				remettre.BackgroundColor3 = GRIS
+				remettre.Texte.Text = "Tout remettre\npar défaut"
+				remettre.Peindre(C.Sombre)
 			end)
 			return
 		end
@@ -865,7 +792,7 @@ local function interface()
 		rafraichir()
 		dire("Tous les réglages sont revenus à ceux du départ.")
 	end)
-	remettre.TextSize = 13
+	remettre.Texte.TextSize = 16
 
 	touches(pages["Touches"])
 
@@ -890,7 +817,7 @@ local function interface()
 	local tete = Instance.new("Frame")
 	tete.BackgroundTransparency = 1
 	tete.Position = page.Position
-	tete.Size = UDim2.new(1, -ONGLETS - 38, 0, TETE)
+	tete.Size = UDim2.new(1, -GAUCHE - 18, 0, TETE)
 	tete.Parent = cadre
 	entetes["Viseur"] = tete
 	page.Position += UDim2.fromOffset(0, TETE + 8)
@@ -917,7 +844,7 @@ local function interface()
 	end
 	bascule(son, "Film", "Cinématique au début")
 	local f = ligne(son)
-	ecrire(f, "Revoir la cinématique", 14, UDim2.fromOffset(12, 0), UDim2.new(1, -120, 1, 0))
+	ecrire(f, "Revoir la cinématique", 17, UDim2.fromOffset(12, 0), UDim2.new(1, -120, 1, 0))
 	local voir = bouton(f, "VOIR", UDim2.new(1, -98, 0.5, -16), UDim2.fromOffset(84, 32), Accent, function()
 		local faire = actionFilm
 		if DecorController.arene() then
@@ -928,7 +855,7 @@ local function interface()
 		end
 	end)
 	table.insert(relire, function()
-		voir.BackgroundColor3 = if DecorController.arene() then GRIS else Accent
+		voir.Peindre(if DecorController.arene() then C.Sombre else Accent)
 	end)
 
 	montrerPage(PAGES[1])

@@ -15,12 +15,12 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local task = require("@lune/task")
 
-local ecran = { horloge = nil :: number?, communs = {} :: { [string]: any }, services = {} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
+local ecran = { horloge = nil :: number?, communs = {} :: { [string]: any }, services = { ContentProvider = { PreloadAsync = function() end } } :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
 
 local SIGNAUX = {}
 for _, nom in {
 	"Activated", "InputBegan", "InputChanged", "InputEnded", "Focused", "FocusLost", "RenderStepped", "Heartbeat", "ChildAdded", "LastInputTypeChanged",
-	"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "SelectionGained", "SelectionLost", "AttributeChanged",
+	"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "AttributeChanged",
 } do
 	SIGNAUX[nom] = true
 end
@@ -163,7 +163,13 @@ function objet.__index(o: any, cle: string): any
 	elseif i.Valeurs[cle] ~= nil then
 		return i.Valeurs[cle]
 	end
-	return i.Vrai[cle]
+	local ok, valeur = pcall(function()
+		return i.Vrai[cle]
+	end)
+	if ok then
+		return valeur
+	end
+	return methodes.FindFirstChild(o, cle) or error(`{i.Vrai.ClassName} n'a rien qui s'appelle {cle}`)
 end
 function objet.__newindex(o: any, cle: string, valeur: any)
 	local i = infos[o]
@@ -261,9 +267,9 @@ local env: { [string]: any } = {
 		end
 		return o
 	end },
-	Enum = roblox.Enum, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
+	Enum = roblox.Enum, Rect = roblox.Rect, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
 	UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange,
-	TweenInfo = { new = function() return {} end },
+	TweenInfo = { new = function() return {} end }, RaycastParams = { new = function() return {} end },
 	os = setmetatable({ clock = function()
 		return ecran.horloge or os.clock()
 	end }, { __index = os }),
@@ -297,7 +303,8 @@ end
 local VUES = {
 	"Position", "Size", "AnchorPoint", "Rotation", "BackgroundColor3", "BackgroundTransparency", "Visible", "ZIndex", "LayoutOrder", "ClipsDescendants", "Text",
 	"TextSize", "TextColor3", "TextXAlignment", "TextYAlignment", "PlaceholderText", "Image", "ImageColor3", "ImageTransparency", "Color", "Thickness", "Transparency",
-	"TextWrapped", "ApplyStrokeMode", "CornerRadius", "Enabled", "Padding", "PaddingLeft", "PaddingRight",
+	"TextWrapped", "ApplyStrokeMode", "CornerRadius", "Enabled", "Padding", "PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom", "FontFace", "TextScaled", "MaxTextSize",
+	"TextTransparency", "ScaleType", "SliceCenter", "SliceScale", "TileSize", "ImageRectOffset", "ImageRectSize", "AutomaticSize", "FillDirection", "Scale", "GroupTransparency", "Name",
 }
 
 local function simple(x: any): any
@@ -316,6 +323,16 @@ local function simple(x: any): any
 			table.insert(points, { p.Time, simple(p.Value) })
 		end
 		return points
+	elseif type == "NumberSequence" then
+		local points = {}
+		for _, p in x.Keypoints do
+			table.insert(points, { p.Time, p.Value })
+		end
+		return points
+	elseif type == "Rect" then
+		return { x.Min.X, x.Min.Y, x.Max.X, x.Max.Y }
+	elseif type == "Font" then
+		return { x.Family:match("([^/]+)%.json$"), x.Weight.Value }
 	elseif type == "EnumItem" then
 		return x.Name
 	end

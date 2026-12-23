@@ -22,6 +22,22 @@ return {
 		ViseurNoyau = 115487052545200,
 		ViseurCrane = 124697261914139,
 	},
+	-- Interface (tools/interface.py), habillée par Habillage.luau.
+	Interface = {
+		Panneau = 140616924959523,
+		Plaque = 85598539207001,
+		Bouton = 89375291410417,
+		Contour = 132635560896304,
+		Case = 125124940317322,
+		Touche = 90165847167541,
+		Rond = 85075956010159,
+		Danger = 130530207374666,
+		Jauge = 89599273435050,
+		Tole = 93759065193712,
+		Icones = 76284184094736,
+		Schema = 135801410900435,
+		Arenes = 89173219055523,
+	},
 	Effets = {
 		Halo = 72677364374085,
 		Eclat = 101239745536765,

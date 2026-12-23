@@ -9,6 +9,7 @@ local Fiche = require(Shared.Film.TelecommandeFiche)
 local Ouverture = require(Shared.Film.Ouverture)
 local Posture = require(Shared.Film.Posture)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
+local Habillage = require(script.Parent.Habillage)
 local RobotPieces = require(script.Parent.RobotPieces)
 
 local Telecommande = {}
@@ -17,7 +18,7 @@ local NOIR = Color3.fromRGB(8, 9, 12)
 local BLANC = Color3.new(1, 1, 1)
 
 type Morceau = { Part: BasePart, Place: CFrame, Segment: string, Cote: number, Neon: boolean }
-export type Tele = { Modele: Model, Morceaux: { Morceau }, Ecran: BasePart, Lampe: PointLight, Texte: TextLabel, Barre: Frame, Liaison: TextLabel }
+export type Tele = { Modele: Model, Morceaux: { Morceau }, Ecran: BasePart, Lampe: PointLight, Texte: TextLabel, Barre: ImageLabel, Liaison: TextLabel }
 
 local function cadre(parent: Instance, couleur: Color3): Frame
 	local f = Instance.new("Frame")
@@ -27,15 +28,8 @@ local function cadre(parent: Instance, couleur: Color3): Frame
 	return f
 end
 
-local function texte(parent: Instance, contenu: string, police: Enum.Font, taille: number, couleur: Color3): TextLabel
-	local t = Instance.new("TextLabel")
-	t.BackgroundTransparency = 1
-	t.Font = police
-	t.Text = contenu
-	t.TextSize = taille
-	t.TextColor3 = couleur
-	t.Parent = parent
-	return t
+local function texte(parent: Instance, contenu: string, police: Font, taille: number, couleur: Color3): TextLabel
+	return Habillage.centrer(Habillage.texte(parent, contenu, taille, police, nil, nil, couleur))
 end
 
 local function articulation(porteur: BasePart, porte: BasePart, attache: string): Posture.Lien?
@@ -112,11 +106,9 @@ function Telecommande.prendre(k: number): Tele?
 	gui.Parent = ecran
 	local fond = cadre(gui, Color3.fromRGB(26, 13, 4))
 	fond.Size = UDim2.fromScale(1, 1)
-	local nom = texte(fond, "MECHA ROBOTNICS", Enum.Font.GothamBlack, 44, Accent)
+	local nom = texte(fond, "MECHA ROBOTNICS", Habillage.Polices.Choc, 58, Accent)
 	nom.Size = UDim2.new(1, 0, 0, 90)
-	local barre = cadre(fond, Accent)
-	barre.Position = UDim2.fromOffset(40, 122)
-	barre.Size = UDim2.fromOffset(0, 26)
+	local barre = Habillage.danger(fond, UDim2.fromOffset(40, 122), UDim2.fromOffset(0, 26), Accent, 26)
 	local contour = cadre(fond, NOIR)
 	contour.BackgroundTransparency = 1
 	contour.Position = UDim2.fromOffset(34, 116)
@@ -125,7 +117,7 @@ function Telecommande.prendre(k: number): Tele?
 	bord.Color = Accent
 	bord.Thickness = 3
 	bord.Parent = contour
-	local liaison = texte(fond, "", Enum.Font.GothamBold, 40, BLANC)
+	local liaison = texte(fond, "", Habillage.Polices.Titre, 48, BLANC)
 	liaison.Position = UDim2.fromOffset(0, 178)
 	liaison.Size = UDim2.new(1, 0, 0, 70)
 	return { Modele = modele, Morceaux = morceaux, Ecran = ecran, Lampe = lampe, Texte = nom, Barre = barre, Liaison = liaison }

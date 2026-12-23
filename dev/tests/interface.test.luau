@@ -1,0 +1,310 @@
+--[[
+	Écran de combat : fait tourner le vrai code (état du robot, jauges, touches, boutons tactiles, boutons du haut, étiquettes, nom des cartes) sur un
+	faux écran (lib/ecran), sur PC et sur téléphone. Vérifie ce qu'on lit et que rien ne se recouvre.
+	  lune run dev/tests/interface.test.luau [vues.json]    puis python3 tools/apercu_menu.py vues.json image.png 1 1280x720
+]]
+
+local fs = require("@lune/fs")
+local process = require("@lune/process")
+local serde = require("@lune/serde")
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+local ecran = require("./lib/ecran")
+
+local Enum = roblox.Enum :: any
+local Vector3, Color3 = roblox.Vector3, roblox.Color3
+local rien = function() end
+local PC, TELEPHONE = { 1280, 720 }, { 844, 354 } -- téléphone de 844 x 390, sans la barre de Roblox (36 pixels)
+
+local function service(o: any, plus: any): any
+	return setmetatable(plus, { __index = o })
+end
+local joueur = ecran.creer("Folder", { Name = "Moi", UserId = 42 })
+local dossier = ecran.creer("Folder")
+dossier.Name = "PlayerGui"
+dossier.Parent = joueur
+ecran.services.Players = { LocalPlayer = joueur, GetPlayers = function()
+	return { joueur }
+end }
+local images: { [string]: any } = {}
+ecran.services.RunService = service(ecran.creer("Folder"), { BindToRenderStep = function(_, nom, _, faire)
+	images[nom] = faire
+end })
+ecran.services.GuiService = {}
+ecran.services.SoundService = ecran.creer("Folder")
+ecran.services.TweenService = { Create = function(_, o, _, buts) -- on est tout de suite à l'arrivée
+	return { Play = function()
+		for cle, x in buts do
+			o[cle] = x
+		end
+	end }
+end }
+ecran.services.ContextActionService = { BindAction = rien, BindActionAtPriority = rien, UnbindAction = rien }
+ecran.services.MarketplaceService = {}
+local tactile = false
+ecran.services.UserInputService = setmetatable({ KeyboardEnabled = true, MouseEnabled = true, MouseIconEnabled = false, GetLastInputType = function()
+	return if tactile then Enum.UserInputType.Touch else Enum.UserInputType.Keyboard
+end, GetStringForKeyCode = function()
+	return ""
+end }, { __index = function(_, nom)
+	return if nom == "TouchEnabled" then tactile else ecran.services.Entrees[nom]
+end })
+ecran.services.Entrees = ecran.creer("Folder")
+
+local robots = ecran.creer("Folder")
+robots.Name = "Robots"
+local camera = { ViewportSize = roblox.Vector2.new(1280, 720), CFrame = roblox.CFrame.new() }
+ecran.services.Workspace = { Terrain = ecran.creer("Folder"), CurrentCamera = camera, GetServerTimeNow = os.clock, FindFirstChild = function(_, nom)
+	return if nom == "Robots" then robots else nil
+end, WaitForChild = function()
+	return robots
+end, Raycast = rien }
+
+local function robot(nom: string, x: number, attributs: { [string]: any }): any
+	local m = ecran.creer("Model")
+	m.Name = nom
+	local r = ecran.creer("Part")
+	r.Name = "Racine"
+	r.Position = Vector3.new(x, 4, 0)
+	r.Parent = m
+	m.PrimaryPart = r
+	for cle, v in attributs do
+		m:SetAttribute(cle, v)
+	end
+	m.Parent = robots
+	return m
+end
+local moi = robot("1", 0, { Pilote = 42, Titre = "Moi" })
+local lui = robot("2", 20, { Titre = "Étincelle", Tete = 20, PattesPourcent = "100,80,0,45,100,20,100,100", Pattes = "99099999", Eliminations = 2 })
+
+-- ---- Ce qui n'est pas de l'interface est imité
+local C = "src/client/Controllers/"
+local pilote: any = nil
+local tenu: any, arene = nil, true
+ecran.modules[C .. "DecorController.luau"] = { arene = function()
+	return arene
+end, carte = function()
+	return { Nom = if arene then "Arene" else "Hangar" }
+end }
+ecran.modules[C .. "SonController.luau"] = { jouer = rien }
+ecran.modules[C .. "ZoneController.luau"] = { montrer = rien, cacher = rien }
+ecran.modules[C .. "EffetsController.luau"] = setmetatable({ couleurBouclier = function(part: number)
+	return if part > 0.5 then Color3.fromRGB(90, 190, 255) else Color3.fromRGB(235, 70, 60)
+end }, { __index = function()
+	return rien
+end })
+ecran.modules[C .. "AnimationController.luau"] = setmetatable({}, { __index = function()
+	return rien
+end })
+ecran.modules[C .. "VisionController.luau"] = ecran.modules[C .. "AnimationController.luau"]
+ecran.modules[C .. "MembreController.luau"] = setmetatable({ porte = function()
+	return tenu
+end, arme = function()
+	return { Nom = "Marteau", Special = "séisme", Recharge = 1, Portee = 10 }
+end, genre = function()
+	return "Marteau"
+end }, { __index = function()
+	return rien
+end })
+ecran.modules[C .. "PilotageController.luau"] = setmetatable({ turbo = function()
+	return 0.7, 0.4
+end }, { __index = function()
+	return rien
+end })
+local sousViseur: any = {}
+ecran.modules[C .. "ViseeController.luau"] = setmetatable({ tir = function()
+	return pilote, if pilote then roblox.CFrame.new() else nil
+end, regard = function()
+	return 0, 0
+end, bouclier = function(part: number, _: any, vu: boolean)
+	sousViseur = { Part = part, Vu = vu }
+end }, { __index = function()
+	return rien
+end })
+
+for _, nom in { "Invoquer", "Partie" } do
+	ecran.communs[nom] = ecran.creer("Folder", { Name = nom, FireServer = rien })
+end
+local Preferences = ecran.charger(C .. "PreferencesController.luau")
+Preferences.demarrer()
+ecran.modules[C .. "PartieController.luau"] = setmetatable({ couleur = function(m: any)
+	return if m == lui then Color3.fromRGB(235, 70, 60) else nil
+end }, { __index = function()
+	return rien
+end })
+ecran.charger(C .. "ReglagesController.luau").demarrer()
+ecran.charger(C .. "MenuController.luau").demarrer()
+ecran.charger(C .. "AideController.luau").demarrer()
+local Combat = ecran.charger(C .. "CombatController.luau")
+Combat.demarrer()
+local gui = dossier:WaitForChild("Combat")
+
+local vues: { any } = {}
+local function photo(nom: string, taille: { number })
+	local arbre = { Classe = "ScreenGui", Enfants = {}, Size = { 1, 0, 1, 0 }, Position = { 0, 0, 0, 0 }, AnchorPoint = { 0, 0 }, BackgroundTransparency = 1, Visible = true }
+	for _, g in dossier:GetChildren() do
+		for _, e in ecran.arbre(g).Enfants do
+			table.insert(arbre.Enfants, e)
+		end
+	end
+	table.insert(vues, { Nom = nom, Bas = 0, Taille = taille, Arbre = arbre })
+end
+local function image()
+	ecran.taille = roblox.Vector2.new(460, 40) -- largeur de la rangée de conseils
+	for _ = 1, 3 do
+		images.Combat(1 / 60)
+	end
+end
+-- Rectangle d'un objet posé sur l'écran, avec son échelle.
+local function place(o: any, taille: { number }): (number, number, number, number)
+	local e = o:FindFirstChildWhichIsA("UIScale")
+	local k = if e then e.Scale else 1
+	local l, h = (o.Size.X.Scale * taille[1] + o.Size.X.Offset) * k, (o.Size.Y.Scale * taille[2] + o.Size.Y.Offset) * k
+	local x = o.Position.X.Scale * taille[1] + o.Position.X.Offset - o.AnchorPoint.X * l
+	local y = o.Position.Y.Scale * taille[2] + o.Position.Y.Offset - o.AnchorPoint.Y * h
+	return x, y, x + l, y + h
+end
+-- Rien ne se recouvre et rien ne sort. Les boutons tactiles sont ronds : on compare les cercles.
+local function verifier(taille: { number }): number
+	local poses: { any } = {}
+	for _, g in dossier:GetChildren() do
+		for _, o in g:GetChildren() do
+			local fond = o:IsA("ImageLabel") or o:IsA("ImageButton")
+			if fond and o.Visible and o.Name ~= "Menu" and o.AutomaticSize == Enum.AutomaticSize.None then
+				local x, y, x2, y2 = place(o, taille)
+				assert(x >= -1 and y >= -1 and x2 <= taille[1] + 1 and y2 <= taille[2] + 1, `{g.Name}.{o.Name} sort de l'écran`)
+				local rond = o:IsA("ImageButton") and o.AnchorPoint.Y == 0.5
+				for _, a in poses do
+					local touche
+					if rond and a.Rond then
+						touche = math.sqrt(((x + x2) - (a.X + a.X2)) ^ 2 + ((y + y2) - (a.Y + a.Y2)) ^ 2) < (x2 - x) + (a.X2 - a.X) - 2
+					else
+						touche = math.min(x2, a.X2) - math.max(x, a.X) > 1 and math.min(y2, a.Y2) - math.max(y, a.Y) > 1
+					end
+					assert(not touche, `{a.Nom} et {g.Name}.{o.Name} se recouvrent`)
+				end
+				table.insert(poses, { Nom = `{g.Name}.{o.Name}`, X = x, Y = y, X2 = x2, Y2 = y2, Rond = rond })
+			end
+		end
+	end
+	return #poses
+end
+local function lire(o: any): string
+	return if o.Visible then o.Text else ""
+end
+
+-- ---- À pied, dans le hangar : les boutons du haut ne se cachent plus l'un l'autre
+arene = false
+joueur:SetAttribute("Carte", "Hangar")
+Preferences.changer()
+image()
+assert(verifier(PC) == 2, "dans le hangar : jouer et paramètres")
+assert(not gui:WaitForChild("Etat").Visible)
+photo("À pied, dans le hangar", PC)
+
+-- La rangée du haut, dans l'arène, sur le plus petit téléphone (667 de large, l'état du robot à gauche).
+for lieu, rangee in ecran.charger(C .. "Habillage.luau").Rangee do
+	for a, x in rangee do
+		assert(x[1] - x[2] / 2 >= -178 and x[1] + x[2] / 2 <= 333, `{lieu} : {a} sort`)
+		for b, y in rangee do
+			assert(a == b or math.abs(x[1] - y[1]) >= (x[2] + y[2]) / 2 + 4, `{lieu} : {a} et {b} se recouvrent`)
+		end
+	end
+end
+
+-- ---- En combat, sur PC
+arene, pilote = true, moi
+joueur:SetAttribute("Carte", "Arene")
+Preferences.changer()
+image()
+local mien, sien = gui:WaitForChild("MonRobot"), gui:WaitForChild("Adversaire")
+local function pourcents(schema: any): string
+	local t = {}
+	for _, x in ecran.tous(schema, "TextLabel") do
+		table.insert(t, x.Text)
+	end
+	return table.concat(t, " ")
+end
+assert(mien.Visible and sien.Visible)
+assert(pourcents(mien):find("Tête 100 %%") and pourcents(mien):find("Corps 100 %%") and pourcents(mien):find("Bouclier 100 %%"), pourcents(mien))
+assert(select(2, pourcents(mien):gsub("100 %%", "")) == 11, "huit pattes, la tête, le corps et le bouclier")
+assert(pourcents(sien):find("Étincelle") and pourcents(sien):find("—") and pourcents(sien):find("45 %%") and pourcents(sien):find("80 %%"), pourcents(sien))
+verifier(PC)
+photo("En combat, tout va bien", PC)
+
+-- Abîmé, avec un marteau, une grenade, une série, bouclier brisé.
+for cle, v in { Tete = 14, Corps = 60, PattesPourcent = "0,55,100,25,80,100,0,100", Pattes = "09999909", Equilibre = 30, Eliminations = 4, Grenades = 1, Bouclier = 10, BouclierCasse = true } :: any do
+	moi:SetAttribute(cle, v)
+end
+tenu = {}
+image()
+assert(gui:WaitForChild("Serie").Visible and pourcents(gui:WaitForChild("Serie")):find("SÉRIE 4 · GRENADE"))
+assert(pourcents(mien):find("Bouclier brisé") and sousViseur.Vu)
+verifier(PC)
+local aide = dossier:WaitForChild("Aide")
+assert(aide:WaitForChild("Touches").Visible and #aide:WaitForChild("Conseils"):GetChildren() > 2)
+photo("Abîmé, un marteau en main, une grenade prête", PC)
+
+-- Étiquette au-dessus de l'autre robot.
+local etiquette = lui.PrimaryPart:WaitForChild("Etiquette")
+assert(pourcents(etiquette):find("Étincelle · série 2") and pourcents(etiquette):find("Tête %d+ %%"))
+local vue = ecran.arbre(etiquette)
+vue.Position, vue.AnchorPoint, vue.Classe = { 0.5, 0, 0.5, 0 }, { 0.5, 0.5 }, "Frame"
+vue.BackgroundTransparency = 1
+table.insert(vues, { Nom = "Au-dessus d'un robot", Bas = 0, Taille = { 300, 120 }, Arbre = vue })
+
+-- ---- En combat, au doigt, sur un téléphone, avec chaque taille de boutons
+tactile = true
+Preferences.changer()
+ecran.tirer(ecran.services.Entrees, "LastInputTypeChanged", Enum.UserInputType.Touch)
+image()
+for nom, taille in { Petit = { 667, 339 }, Tablette = { 1024, 732 }, Moyen = TELEPHONE } do
+	camera.ViewportSize = roblox.Vector2.new(taille[1], taille[2] + 36)
+	image()
+	verifier(taille)
+	for _, b in gui:GetChildren() do
+		assert(not b:IsA("ImageButton") or b.Size.X.Offset >= 44, `{nom} : bouton {b.Name} trop petit`)
+	end
+	photo(`Au doigt : {nom}`, taille)
+end
+local boutons = 0
+for _, b in gui:GetChildren() do
+	if b:IsA("ImageButton") then
+		assert(b.Visible, `bouton {b.Name} caché`)
+		boutons += 1
+	end
+end
+assert(boutons == 10)
+assert(lire(gui:WaitForChild("Arracher").Texte) == "LANCER" and not sien.Visible)
+tenu = nil
+moi:SetAttribute("Grenades", 0)
+image()
+assert(not gui:WaitForChild("Grenade").Visible and lire(gui:WaitForChild("Arracher").Texte) == "ARRACHER")
+
+-- ---- Nom de la carte à l'arrivée : il part en entier, contour compris
+local voyage = ecran.creer("ScreenGui")
+voyage.Name = "Voyage"
+voyage.Parent = dossier
+local Annonce = ecran.charger(C .. "Annonce.luau")
+Annonce.preparer(voyage)
+assert(not voyage:WaitForChild("Annonce").Visible)
+Annonce.Duree = 0.2
+Annonce.montrer("LA FONDERIE", "Attention au métal en fusion")
+local annonce = voyage:WaitForChild("Annonce")
+assert(#voyage:GetChildren() == 1 and annonce.Visible and annonce.GroupTransparency == 0 and pourcents(annonce) == "LA FONDERIE Attention au métal en fusion")
+for _, g in dossier:GetChildren() do
+	g.Enabled = g == voyage
+end
+table.insert(vues, { Nom = "Arrivée dans une carte", Bas = 0, Taille = PC, Arbre = ecran.arbre(voyage) })
+task.wait(0.3)
+Annonce.montrer("LES ABYSSES", "") -- on repart avant la fin : la première ne cache pas la deuxième
+task.wait(0.4)
+assert(annonce.Visible)
+task.wait(0.8)
+assert(not annonce.Visible and annonce.GroupTransparency == 1, "le nom de la carte reste à l'écran")
+
+if process.args[1] then
+	fs.writeFile(process.args[1], serde.encode("json", vues))
+end
+print(`interface : OK`)
+process.exit(0)

@@ -15,6 +15,7 @@ local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
+local Habillage = require(script.Parent.Habillage)
 local MarcheController = require(script.Parent.MarcheController)
 local MenuController = require(script.Parent.MenuController)
 local PartieController = require(script.Parent.PartieController)
@@ -30,7 +31,7 @@ local commandes: any
 local racine: BasePart?
 local pilote = false -- dans une arène ; dans le hangar, on marche
 local conduite: Conduite.Conduite?
-local boutonHangar: TextButton
+local boutonHangar: Habillage.Bouton
 local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
 local tenue = false -- touche de course enfoncée
 local doigt = false -- course lancée au doigt : elle dure jusqu'à l'arrêt, ou un second appui
@@ -77,8 +78,8 @@ local function appliquer()
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 30
 	end
-	boutonHangar.Text = "Retour au hangar" .. PreferencesController.indice("Hangar")
-	boutonHangar.Visible = pilote
+	boutonHangar.Texte.Text = "Hangar" .. PreferencesController.indice("Hangar")
+	boutonHangar.Objet.Visible = pilote
 end
 
 -- Coup reçu par notre robot. `haut` : rebond, après avoir écrasé quelqu'un.
@@ -187,35 +188,12 @@ local function conduire(dt: number)
 end
 
 local function interface()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Telecommande"
-	gui.ResetOnSpawn = false
-	local function creer(nom: string, x: number, action: () -> ()): TextButton
-		local b = Instance.new("TextButton")
-		b.Name = nom
-		b.AnchorPoint = Vector2.new(0.5, 0)
-		b.Position = UDim2.new(0.5, x, 0, 6)
-		b.Size = UDim2.fromOffset(162, 34)
-		b.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
-		b.TextColor3 = Color3.fromRGB(255, 255, 255)
-		b.Font = Enum.Font.GothamBold
-		b.TextSize = 14
-		b.Selectable = false -- à la manette : une touche
-		b.Parent = gui
-		local coin = Instance.new("UICorner")
-		coin.CornerRadius = UDim.new(0, 10)
-		coin.Parent = b
-		local trait = Instance.new("UIStroke")
-		trait.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		trait.Color = Reglages.Couleurs.Accent
-		trait.Thickness = 2
-		trait.Parent = b
-		b.Activated:Connect(function()
-			action()
-		end)
-		return b
-	end
-	boutonHangar = creer("Hangar", 84, MenuController.rentrer)
+	local gui = Habillage.ecran("Telecommande")
+	boutonHangar = Habillage.bouton(gui, "Hangar", " ", UDim2.new(), UDim2.fromOffset(170, 38), Habillage.Couleurs.Sombre, "Hangar")
+	Habillage.ajuster(boutonHangar.Texte, 18) -- le nom d'un bouton de manette est long
+	Habillage.ranger(boutonHangar, "Hangar", true)
+	boutonHangar.Objet.Selectable = false -- à la manette : une touche
+	boutonHangar.Objet.Activated:Connect(MenuController.rentrer)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 

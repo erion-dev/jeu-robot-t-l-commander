@@ -1,5 +1,5 @@
 --!strict
--- Schéma d'un robot vu de dessus (l'avant en haut), avec l'état de chaque partie en pourcentage.
+-- État d'un robot : sa silhouette vue de dessus (l'avant en haut), chaque partie teintée selon ce qu'il en reste, avec son pourcentage.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
@@ -7,21 +7,27 @@ local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Equilibre = require(ReplicatedStorage.Shared.Robots.Equilibre)
 
 local EffetsController = require(script.Parent.EffetsController)
+local Habillage = require(script.Parent.Habillage)
 
 local EtatRobot = {}
 
-local FOND = Color3.fromRGB(24, 27, 33)
-local PERDU = Color3.fromRGB(70, 74, 82)
-local VERT = Color3.fromRGB(60, 165, 95)
-local ORANGE = Color3.fromRGB(205, 115, 25)
-local ROUGE = Color3.fromRGB(205, 50, 42)
+local C, P = Habillage.Couleurs, Habillage.Polices
+local PERDU = Color3.fromRGB(62, 67, 77)
+local ENTIER = Color3.fromRGB(196, 204, 216) -- acier : rien à signaler
+local ABIME = Color3.fromRGB(255, 150, 40)
+local CRITIQUE = Color3.fromRGB(245, 70, 58)
+local SILHOUETTE = Vector2.new(140, 157.5) -- même forme que l'image
+local MILIEU = Vector2.new(116, 144) -- son centre dans le panneau
+local PIXELS = 157.5 / 13.4 -- pixels par stud : l'image montre 13,4 studs
 
-EtatRobot.Taille = Vector2.new(216, 224)
+EtatRobot.Taille = Vector2.new(232, 268)
 
-export type Schema = { Cadre: Frame, Titre: TextLabel, Tete: TextLabel, Corps: TextLabel, Pattes: { TextLabel }, Bouclier: Frame, TexteBouclier: TextLabel }
+export type Schema = {
+	Textes: { TextLabel }, Cadre: ImageLabel, Titre: TextLabel, Tete: TextLabel, Corps: TextLabel, Pattes: { TextLabel }, Morceaux: { ImageLabel }, Bouclier: Habillage.Jauge, TexteBouclier: TextLabel,
+}
 
 function EtatRobot.couleur(part: number): Color3
-	return if part <= 0 then PERDU elseif part > 0.6 then VERT elseif part > 0.3 then ORANGE else ROUGE
+	return if part <= 0 then PERDU elseif part > 0.6 then ENTIER elseif part > 0.3 then ABIME else CRITIQUE
 end
 
 function EtatRobot.vies(modele: Model): (number, number, { number })
@@ -35,64 +41,59 @@ function EtatRobot.vies(modele: Model): (number, number, { number })
 end
 
 function EtatRobot.nouveau(parent: Instance, nom: string): Schema
-	local cadre = Instance.new("Frame")
+	local cadre = Habillage.plaque(nil, "Plaque", UDim2.new(), UDim2.fromOffset(EtatRobot.Taille.X, EtatRobot.Taille.Y))
 	cadre.Name = nom
-	cadre.Size = UDim2.fromOffset(EtatRobot.Taille.X, EtatRobot.Taille.Y)
-	cadre.BackgroundColor3 = FOND
-	cadre.BackgroundTransparency = 0.3
 	cadre.Visible = false
-	local coin = Instance.new("UICorner")
-	coin.CornerRadius = UDim.new(0, 12)
-	coin.Parent = cadre
-
-	local function case(x: number, y: number, largeur: number, hauteur: number, taille: number): TextLabel
-		local t = Instance.new("TextLabel")
+	local textes: { TextLabel } = {}
+	local function case(x: number, y: number, large: number, corps: number, police: Font): TextLabel
+		local t = Habillage.centrer(Habillage.texte(cadre, "", corps, police, UDim2.fromOffset(x, y), UDim2.fromOffset(large, corps + 2)))
 		t.AnchorPoint = Vector2.new(0.5, 0.5)
-		t.Position = UDim2.new(0.5, x, 0, 112 + y)
-		t.Size = UDim2.fromOffset(largeur, hauteur)
-		t.BorderSizePixel = 0
-		t.Font = Enum.Font.GothamBold
-		t.TextSize = taille
-		t.TextColor3 = Color3.new(1, 1, 1)
-		t.Parent = cadre
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 6)
-		c.Parent = t
+		t.TextTruncate = Enum.TextTruncate.None
+		if police == P.Gras then
+			table.insert(textes, t)
+		end
 		return t
 	end
-	local titre = case(0, -99, 200, 18, 13)
-	titre.BackgroundTransparency = 1
-	titre.TextTruncate = Enum.TextTruncate.AtEnd
+	local titre = case(116, 20, 176, 17, P.Titre)
+	-- La silhouette : les pattes, puis la coque, puis la tête par-dessus.
+	local image = Instance.new("Frame")
+	image.Name = "Silhouette"
+	image.BackgroundTransparency = 1
+	image.AnchorPoint = Vector2.new(0.5, 0.5)
+	image.Position, image.Size = UDim2.fromOffset(MILIEU.X, MILIEU.Y), UDim2.fromOffset(SILHOUETTE.X, SILHOUETTE.Y)
+	image.Parent = cadre
+	local morceaux: { ImageLabel } = {}
+	for i = 1, 2 + #Arachnide.Pattes do
+		local m = Habillage.morceau(image, i)
+		m.ZIndex = if i == 1 then 2 elseif i == 2 then 3 else 1
+		morceaux[i] = m
+	end
 	local pattes = {}
 	for i in Arachnide.Pattes do
+		-- Le pourcentage au bout de la patte ; celles de devant et de derrière le portent au-dessus ou au-dessous.
 		local pied = Equilibre.pied(i)
-		pattes[i] = case(pied.X * 15, pied.Z * 11.5, 46, 20, 12)
+		local x, y = pied.X * PIXELS, pied.Z * PIXELS
+		local cote = math.abs(x) > math.abs(y)
+		pattes[i] = case(MILIEU.X + (if cote then math.sign(x) * 88 else x * 1.05), MILIEU.Y + (if cote then y * 1.35 else math.sign(y) * 84), 46, 17, P.Gras)
 	end
-	-- Vie du bouclier : une barre sous le robot.
-	local fond = case(0, 98, 196, 18, 12)
-	fond.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
-	fond.Text = ""
-	local plein = Instance.new("Frame")
-	plein.BorderSizePixel = 0
-	plein.Parent = fond
-	local rond = Instance.new("UICorner")
-	rond.CornerRadius = UDim.new(0, 6)
-	rond.Parent = plein
-	local texte = case(0, 98, 196, 18, 12)
-	texte.BackgroundTransparency = 1
-	texte.TextStrokeTransparency = 0.5
-	texte.ZIndex = 2
-	local schema = {
-		Cadre = cadre,
-		Titre = titre,
-		Tete = case(0, -13, 118, 24, 14),
-		Corps = case(0, 14, 118, 24, 14),
-		Pattes = pattes,
-		Bouclier = plein,
-		TexteBouclier = texte,
-	}
+	Habillage.icone(cadre, "Bloquer", UDim2.fromOffset(22, 249), 16, C.Pale)
+	local bouclier = Habillage.jauge(cadre, UDim2.fromOffset(34, 244), UDim.new(1, -48), 10)
+	local texte = case(116, 249, 176, 17, P.Gras)
+	texte.ZIndex = 3
+	Habillage.cerner(texte, 1.5)
 	cadre.Parent = parent
-	return schema
+	return {
+		Textes = textes, Cadre = cadre, Titre = titre, Tete = case(64, 41, 104, 17, P.Gras), Corps = case(168, 41, 104, 17, P.Gras), Pattes = pattes, Morceaux = morceaux,
+		Bouclier = bouclier, TexteBouclier = texte,
+	}
+end
+
+-- Le schéma rétrécit sur un téléphone : ses chiffres, moins.
+function EtatRobot.grossir(schema: Schema, echelle: number)
+	local corps = math.clamp(math.round(13 / echelle), 17, 20)
+	for _, t in schema.Textes do
+		t.TextSize = corps
+	end
 end
 
 -- Vie du bouclier (0 à 1), et s'il est brisé.
@@ -101,9 +102,16 @@ function EtatRobot.bouclier(modele: Model): (number, boolean)
 end
 
 -- Remplit une barre de bouclier : grise tant qu'il est brisé.
-function EtatRobot.remplir(plein: Frame, part: number, casse: boolean)
-	plein.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
-	plein.BackgroundColor3 = if casse then Color3.fromRGB(120, 126, 138) else EffetsController.couleurBouclier(part)
+function EtatRobot.remplir(jauge: Habillage.Jauge, part: number, casse: boolean)
+	Habillage.remplir(jauge, part, if casse then Color3.fromRGB(120, 126, 138) else EffetsController.couleurBouclier(part))
+end
+
+-- Teinte un morceau et écrit ce qu'il en reste. La couleur ne dit rien toute seule : le pourcentage est toujours là.
+local function peindre(morceau: ImageLabel, texte: TextLabel, part: number)
+	local couleur = EtatRobot.couleur(part)
+	morceau.ImageColor3 = couleur
+	morceau.ImageTransparency = if part <= 0 then 0.55 else 0
+	texte.TextColor3 = if part <= 0 then C.Pale elseif part > 0.6 then C.Blanc else couleur
 end
 
 -- Affiche l'état d'un robot ; nil cache le schéma.
@@ -115,17 +123,16 @@ function EtatRobot.montrer(schema: Schema, modele: Model?, titre: string)
 	schema.Titre.Text = titre
 	local tete, corps, pattes = EtatRobot.vies(modele)
 	schema.Tete.Text = `Tête {math.ceil(tete * 100)} %`
-	schema.Tete.BackgroundColor3 = EtatRobot.couleur(tete)
 	schema.Corps.Text = `Corps {math.ceil(corps * 100)} %`
-	schema.Corps.BackgroundColor3 = EtatRobot.couleur(corps)
+	peindre(schema.Morceaux[1], schema.Corps, corps)
+	peindre(schema.Morceaux[2], schema.Tete, tete)
 	local part, casse = EtatRobot.bouclier(modele)
 	EtatRobot.remplir(schema.Bouclier, part, casse)
 	schema.TexteBouclier.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" elseif casse then `Bouclier brisé {math.ceil(part * 100)} %` else `Bouclier {math.ceil(part * 100)} %`
 	for i, case in schema.Pattes do
 		local n = pattes[i] or 100
 		case.Text = if n <= 0 then "—" else `{n} %`
-		case.BackgroundColor3 = EtatRobot.couleur(n / 100)
-		case.BackgroundTransparency = if n <= 0 then 0.5 else 0
+		peindre(schema.Morceaux[i + 2], case, n / 100)
 	end
 end
 

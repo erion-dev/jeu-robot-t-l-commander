@@ -10,9 +10,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Regard = require(ReplicatedStorage.Shared.Reglages.Regard)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
+local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
 local Reticule = require(script.Parent.Reticule)
-local Accent = Reglages.Couleurs.Accent
 
 local ViseeController = {}
 
@@ -32,8 +32,8 @@ local suivi: Vector3? -- sol sous le robot, lissé
 local libre = false -- un menu est ouvert : la souris n'est plus prise
 local lacetVue, regardeA = 0, 0
 local regardAvant: Vector3? -- direction de la vue à l'image d'avant
-local jaugeTir: Frame
-local jaugeBouclier: Frame
+local jaugeTir: Habillage.Jauge
+local jaugeBouclier: Habillage.Jauge
 local viseur: Frame
 local reticule: Reticule.Reticule
 local marque: Frame -- croix qui s'ouvre quand un de nos coups porte
@@ -118,8 +118,8 @@ end
 -- Couleur du viseur : celle des réglages quand on peut tirer, gris en recharge. `charge` : 0 vide, 1 prêt.
 function ViseeController.etat(charge: number)
 	local pret = charge >= 1
-	jaugeTir.Size = UDim2.fromScale(math.clamp(charge, 0, 1), 1)
-	;(jaugeTir.Parent :: Frame).Visible = not pret
+	Habillage.remplir(jaugeTir, charge)
+	jaugeTir.Fond.Visible = not pret
 	reticule.Peindre(pret)
 	if pretAvant and not pret then
 		recul = 1
@@ -129,9 +129,8 @@ end
 
 -- Vie du bouclier sous le viseur, seulement quand elle compte : en garde ou entamé.
 function ViseeController.bouclier(part: number, couleur: Color3, vu: boolean)
-	jaugeBouclier.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
-	jaugeBouclier.BackgroundColor3 = couleur
-	;(jaugeBouclier.Parent :: Frame).Visible = vu
+	Habillage.remplir(jaugeBouclier, part, couleur)
+	jaugeBouclier.Fond.Visible = vu
 end
 
 -- `r` : robot piloté, nil quand on marche avec son personnage.
@@ -306,24 +305,14 @@ function ViseeController.demarrer()
 		b.Parent = marque
 		table.insert(barres, b)
 	end
-	local function jauge(y: number, large: number, haut: number): Frame
-		local fond = Instance.new("Frame")
-		fond.AnchorPoint = Vector2.new(0.5, 0)
-		fond.Position = UDim2.new(0.5, 0, 1, y)
-		fond.Size = UDim2.fromOffset(large, haut)
-		fond.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
-		fond.BackgroundTransparency = 0.3
-		fond.BorderSizePixel = 0
-		fond.Visible = false
-		fond.Parent = viseur
-		local plein = Instance.new("Frame")
-		plein.BackgroundColor3 = Accent
-		plein.BorderSizePixel = 0
-		plein.Parent = fond
-		return plein
+	local function jauge(y: number, large: number, haut: number): Habillage.Jauge
+		local j = Habillage.jauge(viseur, UDim2.new(0.5, 0, 1, y), UDim.new(0, large), haut)
+		j.Fond.AnchorPoint = Vector2.new(0.5, 0)
+		j.Fond.Visible = false
+		return j
 	end
-	jaugeTir = jauge(6, 44, 5)
-	jaugeBouclier = jauge(15, 84, 7)
+	jaugeTir = jauge(6, 48, 6)
+	jaugeBouclier = jauge(16, 88, 8)
 	PreferencesController.surChangement(function(v)
 		reticule = Reticule.dessiner(viseur, v)
 		-- Les jauges et la croix des coups portés restent autour du dessin.

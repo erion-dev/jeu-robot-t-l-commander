@@ -235,8 +235,8 @@ local ok, erreur = xpcall(function()
 	images(1)
 	assert(math.abs(plan() - 2.4) < 0.11, "Échap, ou un clic sur un bouton, a lancé le film")
 	-- PASSER, en bas à droite de l'écran.
-	local passer = ecran.tous(vue(), "TextButton")[1]
-	assert(passer.Text == "PASSER" and passer.AnchorPoint == roblox.Vector2.new(1, 1) and passer.Position.X.Scale == 1 and passer.Position.Y.Scale == 1, "PASSER n'est pas en bas à droite")
+	local passer = vue():WaitForChild("Passer")
+	assert(passer.Texte.Text == "PASSER" and passer.AnchorPoint == roblox.Vector2.new(1, 1) and passer.Position.X.Scale == 1 and passer.Position.Y.Scale == 1, "PASSER n'est pas en bas à droite")
 	assert(passer.Position.X.Offset < 0 and passer.Position.Y.Offset < 0)
 
 	-- Ce que porte le double, du début à la fin.
@@ -273,7 +273,7 @@ local ok, erreur = xpcall(function()
 	images(10.2, coiffure)
 	appareil = MANETTE
 	images(0.1, coiffure)
-	assert(ligne("N'IMPORTE QUEL BOUTON") and ligne("AVANCER") and passer.Text == "PASSER (B)")
+	assert(ligne("N'IMPORTE QUEL BOUTON") and ligne("AVANCER") and passer.Texte.Text == "PASSER (B)")
 	appuyer(MANETTE, Enum.KeyCode.ButtonY)
 	images(2.9, coiffure)
 	appareil = Enum.UserInputType.Touch
@@ -296,13 +296,13 @@ local ok, erreur = xpcall(function()
 	-- 3. PASSER pendant l'accueil ; et revoir la cinématique depuis les paramètres commence tout de suite.
 	lancer(true)
 	images(3)
-	ecran.tirer(ecran.tous(vue(), "TextButton")[1], "Activated")
+	ecran.tirer(vue():WaitForChild("Passer"), "Activated")
 	images(0.6)
 	fini()
 	lancer(false)
 	images(4.5)
 	assert(plan() > 4 and not ligne("APPUIE"), "revoir le film passe par l'accueil")
-	ecran.tirer(ecran.tous(vue(), "TextButton")[1], "Activated")
+	ecran.tirer(vue():WaitForChild("Passer"), "Activated")
 	images(0.6)
 	fini()
 	print("cinematique : OK")

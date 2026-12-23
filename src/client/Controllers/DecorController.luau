@@ -17,6 +17,8 @@ local Liste = require(Shared.Cartes.Liste)
 local Modes = require(Shared.Modes)
 local Plan = require(Shared.Cartes.Plan)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
+local Annonce = require(script.Parent.Annonce)
+local Habillage = require(script.Parent.Habillage)
 local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
 local RobotPieces = require(script.Parent.RobotPieces)
@@ -54,9 +56,6 @@ local rideau: Frame
 local avantOuverture: ((Folder) -> ())? -- la cinématique, avant d'ouvrir le rideau la première fois
 local premiere = true
 local impair = false
-local titre: TextLabel
-local sousTitre: TextLabel
-local trait: Frame
 
 function DecorController.carte(): Plan.Carte
 	return Liste.Cartes[(joueur:GetAttribute("Carte") or Liste.Accueil) :: string]
@@ -305,7 +304,7 @@ local function ecrire(dans: Instance, texte: string, place: UDim2, taille: UDim2
 	t.BackgroundTransparency = 1
 	t.Position = place
 	t.Size = taille
-	t.Font = Enum.Font.GothamBlack
+	t.FontFace = Habillage.Polices.Choc
 	t.TextScaled = true
 	t.TextColor3 = couleur
 	t.Text = texte
@@ -337,9 +336,10 @@ local function ouvrir(porte: Plan.Porte, centre: Vector3, prete: Prete)
 	ecran.LightInfluence = 0
 	ecran.Brightness = 1.4
 	ecran.Parent = panneau
-	ecrire(ecran, but.Titre, UDim2.fromScale(0.04, 0.08), UDim2.fromScale(0.92, 0.56), Accent)
+	ecrire(ecran, but.Titre, UDim2.fromScale(0.04, 0.1), UDim2.fromScale(0.92, 0.56), Accent)
 	local compte = ecrire(ecran, "", UDim2.fromScale(0.04, 0.66), UDim2.fromScale(0.92, 0.24), BLANC)
-	compte.Font = Enum.Font.GothamBold
+	compte.FontFace = Habillage.Polices.Gras
+	Habillage.danger(ecran, UDim2.new(), UDim2.new(1, 0, 0, 12), Accent, 24)
 	table.insert(prete.Panneaux, { Carte = but.Nom, Texte = compte })
 end
 
@@ -495,23 +495,6 @@ local function compter()
 	end
 end
 
--- Titre qui s'écrit puis s'efface tout seul.
-local function annoncer(c: Plan.Carte, ici: number)
-	titre.Text, sousTitre.Text = c.Titre, c.Texte
-	local function fondre(vers: number, duree: number)
-		local info = TweenInfo.new(duree, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		TweenService:Create(titre, info, { TextTransparency = vers }):Play()
-		TweenService:Create(sousTitre, info, { TextTransparency = vers }):Play()
-		TweenService:Create(trait, info, { BackgroundTransparency = vers, Size = UDim2.fromOffset(if vers == 0 then 260 else 0, 3) }):Play()
-	end
-	fondre(0, 0.4)
-	task.delay(2.2, function()
-		if numero == ici then
-			fondre(1, 0.7)
-		end
-	end)
-end
-
 local function sonner(prete: Prete, oui: boolean)
 	for _, x in prete.Bruits do
 		SonController.doser(x, if oui then 1 else 0)
@@ -523,7 +506,7 @@ local function voyager()
 	local ici = numero
 	local c = DecorController.carte()
 	rideau.BackgroundTransparency = 0
-	titre.TextTransparency, sousTitre.TextTransparency, trait.BackgroundTransparency = 1, 1, 1
+	Annonce.cacher()
 	local debut = os.clock()
 	ciel(c.Ambiance)
 	cacher(c.Nom)
@@ -569,46 +552,19 @@ local function voyager()
 	end
 	if numero == ici then
 		TweenService:Create(rideau, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
-		annoncer(c, ici)
+		Annonce.montrer(c.Titre, c.Texte)
 	end
 end
 
 local function interface()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Voyage"
-	gui.ResetOnSpawn = false
+	local gui = Habillage.ecran("Voyage", 20)
 	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = 20
 	rideau = Instance.new("Frame")
 	rideau.Size = UDim2.fromScale(1, 1)
 	rideau.BackgroundColor3 = NOIR
 	rideau.BorderSizePixel = 0
 	rideau.Parent = gui
-	local cadre = Instance.new("Frame")
-	cadre.AnchorPoint = Vector2.new(0.5, 0.5)
-	cadre.Position = UDim2.fromScale(0.5, 0.32)
-	cadre.Size = UDim2.new(0.8, 0, 0, 110)
-	cadre.BackgroundTransparency = 1
-	cadre.Parent = gui
-	titre = ecrire(cadre, "", UDim2.fromScale(0, 0), UDim2.new(1, 0, 0, 58), BLANC)
-	trait = Instance.new("Frame")
-	trait.AnchorPoint = Vector2.new(0.5, 0)
-	trait.Position = UDim2.new(0.5, 0, 0, 66)
-	trait.Size = UDim2.fromOffset(0, 3)
-	trait.BackgroundColor3 = Accent
-	trait.BorderSizePixel = 0
-	trait.Parent = cadre
-	sousTitre = ecrire(cadre, "", UDim2.fromOffset(0, 78), UDim2.new(1, 0, 0, 22), Color3.fromRGB(255, 205, 160))
-	sousTitre.Font = Enum.Font.GothamBold
-	for _, t in { titre, sousTitre } do
-		t.TextTransparency = 1
-		local bord = Instance.new("UIStroke")
-		bord.Color = NOIR
-		bord.Thickness = 2
-		bord.Transparency = 0.6
-		bord.Parent = t
-	end
-	trait.BackgroundTransparency = 1
+	Annonce.preparer(gui)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 

@@ -26,14 +26,13 @@ local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
 local VisionController = require(script.Parent.VisionController)
 local EtatRobot = require(script.Parent.EtatRobot)
+local Habillage = require(script.Parent.Habillage)
 
 local CombatController = {}
 
-local FOND = Color3.fromRGB(24, 27, 33)
-local ORANGE = Arachnide.Couleurs.Accent
-local ROUGE = Color3.fromRGB(235, 70, 60)
-local BLEU = Color3.fromRGB(90, 170, 255)
-local MOUVEMENT = Color3.fromRGB(20, 130, 185) -- boutons tactiles pour bouger
+local C, P = Habillage.Couleurs, Habillage.Polices
+local ORANGE, ROUGE, BLEU, MOUVEMENT = C.Accent, C.Rouge, C.Bleu, C.Mouvement
+local GARDE, SOIN = Color3.fromRGB(62, 128, 215), Color3.fromRGB(66, 180, 105) -- boutons tactiles pour bloquer et se remettre une patte
 
 local joueur = Players.LocalPlayer
 local MAINTIEN = 0.22 -- secondes d'appui avant que la pince reste ouverte devant
@@ -49,38 +48,36 @@ local prochainTir, prochainArrache, numero = 0, 0, 0
 local messageJusqua = 0
 local mode: Combat.Mode = "Rafale"
 local salve: Combat.Salve?
-local barreTurbo: Frame
-local boutonSaut: TextButton
-local boutonDash: TextButton
-local boutonSprint: TextButton
-local boutonMode: TextButton
+local barreTurbo: Habillage.Jauge
+local boutonSaut: Habillage.Bouton
+local boutonDash: Habillage.Bouton
+local boutonSprint: Habillage.Bouton
+local boutonMode: Habillage.Bouton
 
-local panneau: Frame
+local panneau: ImageLabel
+local taillePanneau: UIScale
+local tailleSerie: UIScale
+local tactiles: { { Bouton: Habillage.Bouton, Taille: number, X: number, Y: number, Texte: number } } = {}
+local grosseur = 0 -- échelle des boutons tactiles
 local schemaMoi: EtatRobot.Schema
 local schemaEnnemi: EtatRobot.Schema
 local echelles: { UIScale } = {}
-local barreEquilibre: Frame
+local barreEquilibre: Habillage.Jauge
 local message: TextLabel
-local boutonTir: TextButton
-local boutonCoup: TextButton
-local boutonArrache: TextButton
+local boutonTir: Habillage.Bouton
+local boutonCoup: Habillage.Bouton
+local boutonArrache: Habillage.Bouton
 local ecrasePret, aEcrase = false, false
 local rayonSol = RaycastParams.new()
 rayonSol.FilterType = Enum.RaycastFilterType.Include
-local boutonBloque: TextButton
-local boutonGrenade: TextButton
-local cadreSerie: Frame
+local boutonBloque: Habillage.Bouton
+local boutonGrenade: Habillage.Bouton
+local cadreSerie: ImageLabel
 local texteSerie: TextLabel
 local gardes: { [any]: boolean } = {} -- ce qui maintient la garde
 local etaitSonne = false
-local boutonRemettre: TextButton
+local boutonRemettre: Habillage.Bouton
 local gardeEnvoyee: Model? -- robot pour lequel le serveur nous sait en garde
-
-local function arrondir(objet: GuiObject, rayon: UDim)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = rayon
-	c.Parent = objet
-end
 
 local function dire(texte: string, duree: number)
 	message.Text = texte
@@ -134,14 +131,14 @@ local function compter(modele: Model?)
 	local serie = (if modele then modele:GetAttribute("Eliminations") or 0 else 0) :: number
 	local grenades = (if modele then modele:GetAttribute("Grenades") or 0 else 0) :: number
 	cadreSerie.Visible = modele ~= nil and (serie > 0 or grenades > 0)
-	boutonGrenade.Visible = boutonGrenade.Visible and grenades > 0
+	boutonGrenade.Objet.Visible = boutonGrenade.Objet.Visible and grenades > 0
 	if not cadreSerie.Visible then
 		return
 	end
 	local pret = grenades > 0
 	texteSerie.Text = if pret then `SÉRIE {serie} · GRENADE{if grenades > 1 then ` x{grenades}` else ""}`
 		else `SÉRIE {serie} · grenade dans {Combat.Grenade.Serie - serie % Combat.Grenade.Serie}`
-	cadreSerie.BackgroundColor3 = if pret then ORANGE:Lerp(ROUGE, 0.5 + 0.5 * math.sin(os.clock() * 6)) else FOND
+	cadreSerie.ImageColor3 = if pret then ORANGE:Lerp(ROUGE, 0.5 + 0.5 * math.sin(os.clock() * 6)) else C.Sombre
 end
 
 local function changerMode()
@@ -301,14 +298,35 @@ local function garder(modele: Model?)
 	end
 end
 
--- PC et manette : en bas à gauche. Téléphone : en haut à gauche, plus petit, hors des pouces.
+-- PC et manette : en bas à gauche. Téléphone : en haut à gauche, plus petit, hors des pouces ; les jauges entre les deux pouces, rien sur le viseur.
 local function placer(tactile: boolean)
+	local camera = workspace.CurrentCamera
+	local ecran = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local k, milieu, large = Habillage.doigt(ecran, PreferencesController.valeurs().BoutonsTactiles)
+	if k ~= grosseur then
+		grosseur = k
+		for _, x in tactiles do
+			x.Bouton.Objet.Size = UDim2.fromOffset(x.Taille * k, x.Taille * k)
+			x.Bouton.Objet.Position = UDim2.new(1, x.X * k, 1, x.Y * k)
+			x.Bouton.Texte.TextSize = math.max(x.Texte * k, 12)
+		end
+	end
 	local cadre = schemaMoi.Cadre
 	cadre.AnchorPoint = Vector2.new(0, if tactile then 0 else 1)
-	cadre.Position = if tactile then UDim2.fromOffset(8, 4) else UDim2.new(0, 12, 1, -12)
-	for _, e in echelles do
-		e.Scale = if tactile then 0.72 else 1
+	cadre.Position = if tactile then UDim2.fromOffset(6, 2) else UDim2.new(0, 12, 1, -12)
+	local grand = if tactile then 0.64 else Habillage.grand(ecran)
+	if grand ~= echelles[1].Scale then
+		for _, e in echelles do
+			e.Scale = grand
+		end
+		EtatRobot.grossir(schemaMoi, grand)
+		EtatRobot.grossir(schemaEnnemi, grand)
 	end
+	panneau.Position = if tactile then UDim2.new(0, milieu, 1, -6) else UDim2.new(0.5, 0, 1, -10)
+	taillePanneau.Scale = if tactile then math.min(large / 324, 0.85) else grand
+	cadreSerie.Position = UDim2.new(0.5, 0, 0, select(2, Habillage.scores(ecran))) -- sous les scores
+	tailleSerie.Scale = if tactile then 0.8 else 1
+	message.Position = cadreSerie.Position + UDim2.fromOffset(0, if tactile then 30 else 44)
 end
 
 type Moment = { Membre: Instance?, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean, Sonne: boolean }
@@ -360,13 +378,8 @@ local function rafraichir(dt: number)
 	end
 	panneau.Visible = modele ~= nil
 	local tactile = UserInputService.TouchEnabled and UserInputService:GetLastInputType() == Enum.UserInputType.Touch
-	boutonTir.Visible = modele ~= nil and tactile
-	boutonCoup.Visible = modele ~= nil and tactile
-	boutonArrache.Visible = modele ~= nil and tactile
-	boutonBloque.Visible = modele ~= nil and tactile
-	boutonRemettre.Visible = modele ~= nil and tactile
-	for _, b in { boutonSaut, boutonDash, boutonSprint, boutonMode, boutonGrenade } do
-		b.Visible = modele ~= nil and tactile
+	for _, b in { boutonTir, boutonCoup, boutonArrache, boutonBloque, boutonRemettre, boutonSaut, boutonDash, boutonSprint, boutonMode, boutonGrenade } do
+		b.Objet.Visible = modele ~= nil and tactile
 	end
 	compter(modele)
 	if PreferencesController.bloque() then
@@ -397,7 +410,7 @@ local function rafraichir(dt: number)
 	attaquer()
 	garder(modele)
 	local charge = 1 - (prochainTir - maintenant) / Combat.Recharge
-	boutonTir.BackgroundTransparency = if charge >= 1 then 0.1 else 0.65
+	Habillage.allumer(boutonTir, ORANGE, charge >= 1)
 	ViseeController.etat(charge)
 
 	local ici = (modele.PrimaryPart :: BasePart).Position
@@ -417,18 +430,17 @@ local function rafraichir(dt: number)
 	placer(tactile)
 
 	local equilibre = ((modele:GetAttribute("Equilibre") or 100) :: number) / 100
-	barreEquilibre.Size = UDim2.fromScale(math.clamp(equilibre, 0, 1), 1)
-	barreEquilibre.BackgroundColor3 = if equilibre > 0.35 then BLEU else ROUGE
+	Habillage.remplir(barreEquilibre, equilibre, if equilibre > 0.35 then BLEU else ROUGE)
 	local carburant, elan = PilotageController.turbo()
-	barreTurbo.Size = UDim2.fromScale(carburant, 1)
-	barreTurbo.BackgroundColor3 = if carburant > 0.3 then Color3.fromRGB(40, 190, 255) else ORANGE
-	boutonDash.BackgroundTransparency = if elan >= 1 then 0.1 else 0.65
-	boutonSprint.BackgroundColor3 = if PilotageController.lance() then ORANGE else MOUVEMENT
-	boutonMode.Text = if mode == "Rafale" then "RAFALE" else "RAYON"
+	Habillage.remplir(barreTurbo, carburant, if carburant > 0.3 then Color3.fromRGB(40, 190, 255) else ORANGE)
+	Habillage.allumer(boutonDash, MOUVEMENT, elan >= 1)
+	Habillage.allumer(boutonSprint, if PilotageController.lance() then ORANGE else MOUVEMENT, true)
+	boutonMode.Texte.Text = if mode == "Rafale" then "RAFALE" else "RAYON"
+	Habillage.dessiner(boutonMode.Icone :: ImageLabel, if mode == "Rafale" then "Rafale" else "Rayon")
 	local bouclier, casse = EtatRobot.bouclier(modele)
 	local sonne = modele:GetAttribute("Etourdi") == true
 	ViseeController.bouclier(bouclier, if casse then Color3.fromRGB(150, 156, 168) else EffetsController.couleurBouclier(bouclier), bouclier < 1 or next(gardes) ~= nil)
-	boutonBloque.BackgroundTransparency = if casse then 0.65 else 0.15
+	Habillage.allumer(boutonBloque, GARDE, not casse)
 	if sonne and not etaitSonne then
 		VisionController.troubler(0.55)
 	end
@@ -452,10 +464,11 @@ local function rafraichir(dt: number)
 		and not sonne
 		and not modele:GetAttribute("Prise")
 		and (if membre then MembreController.genre(membre) == "Patte" else MembreController.patteAutour(ici))
-	boutonRemettre.BackgroundTransparency = if remise then 0.1 else 0.65
+	Habillage.allumer(boutonRemettre, SOIN, remise)
 	MembreController.designer(auSol)
-	boutonArrache.Text = if membre then "LANCER" elseif auSol then "RAMASSER" else "ARRACHER"
-	boutonArrache.BackgroundTransparency = if pret or membre or auSol then 0.1 else 0.65
+	boutonArrache.Texte.Text = if membre then "LANCER" elseif auSol then "RAMASSER" else "ARRACHER"
+	Habillage.dessiner(boutonArrache.Icone :: ImageLabel, if membre then "Lancer" elseif auSol then "Ramasser" else "Arracher")
+	Habillage.allumer(boutonArrache, ORANGE, pret or membre ~= nil or auSol ~= nil)
 	conseiller(modele, {
 		Membre = membre,
 		AuSol = auSol,
@@ -468,48 +481,21 @@ local function rafraichir(dt: number)
 end
 
 local function interface()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Combat"
-	gui.ResetOnSpawn = false
-
-	panneau = Instance.new("Frame")
+	local gui = Habillage.ecran("Combat")
+	panneau = Habillage.plaque(gui, "Plaque", UDim2.new(0.5, 0, 1, -10), UDim2.fromOffset(324, 58))
 	panneau.Name = "Etat"
 	panneau.AnchorPoint = Vector2.new(0.5, 1)
-	panneau.Position = UDim2.new(0.5, 0, 1, -10)
-	panneau.Size = UDim2.fromOffset(290, 48)
-	panneau.BackgroundColor3 = FOND
-	panneau.BackgroundTransparency = 0.25
 	panneau.Visible = false
-	panneau.Parent = gui
-	arrondir(panneau, UDim.new(0, 12))
+	taillePanneau = Instance.new("UIScale")
+	taillePanneau.Parent = panneau
 
-	local function barre(nom: string, y: number): Frame
-		local titre = Instance.new("TextLabel")
-		titre.BackgroundTransparency = 1
-		titre.Position = UDim2.fromOffset(12, y)
-		titre.Size = UDim2.fromOffset(66, 14)
-		titre.Font = Enum.Font.GothamBold
-		titre.TextSize = 12
-		titre.TextColor3 = Color3.new(1, 1, 1)
-		titre.TextXAlignment = Enum.TextXAlignment.Left
-		titre.Text = nom
-		titre.Parent = panneau
-		local fond = Instance.new("Frame")
-		fond.Position = UDim2.fromOffset(84, y)
-		fond.Size = UDim2.fromOffset(194, 14)
-		fond.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
-		fond.BorderSizePixel = 0
-		fond.Parent = panneau
-		arrondir(fond, UDim.new(0, 5))
-		local plein = Instance.new("Frame")
-		plein.Size = UDim2.fromScale(1, 1)
-		plein.BorderSizePixel = 0
-		plein.Parent = fond
-		arrondir(plein, UDim.new(0, 5))
-		return plein
+	local function barre(nom: string, icone: string, y: number): Habillage.Jauge
+		Habillage.icone(panneau, icone, UDim2.fromOffset(25, y), 18, C.Pale)
+		Habillage.texte(panneau, nom, 17, P.Titre, UDim2.fromOffset(40, y - 10), UDim2.fromOffset(84, 20))
+		return Habillage.jauge(panneau, UDim2.fromOffset(126, y - 6), UDim.new(1, -142), 12)
 	end
-	barreEquilibre = barre("Équilibre", 8)
-	barreTurbo = barre("Turbos", 26)
+	barreEquilibre = barre("Équilibre", "Equilibre", 19)
+	barreTurbo = barre("Turbos", "Turbo", 40)
 	schemaMoi = EtatRobot.nouveau(gui, "MonRobot")
 	schemaEnnemi = EtatRobot.nouveau(gui, "Adversaire")
 	schemaEnnemi.Cadre.AnchorPoint = Vector2.new(1, 1)
@@ -520,94 +506,56 @@ local function interface()
 		table.insert(echelles, e)
 	end
 
-	local function texte(taille: number): TextLabel
-		local t = Instance.new("TextLabel")
-		t.BackgroundTransparency = 1
-		t.Font = Enum.Font.GothamBold
-		t.TextSize = taille
-		t.TextColor3 = Color3.new(1, 1, 1)
-		t.TextStrokeTransparency = 0.6
-		return t
-	end
-	cadreSerie = Instance.new("Frame")
+	cadreSerie = Habillage.plaque(gui, "Bouton", UDim2.new(0.5, 0, 0, 110), UDim2.fromOffset(300, 32), C.Sombre)
+	cadreSerie.Name = "Serie"
 	cadreSerie.AnchorPoint = Vector2.new(0.5, 0)
-	cadreSerie.Position = UDim2.new(0.5, 0, 0, 92) -- sous les scores
-	cadreSerie.Size = UDim2.fromOffset(250, 26)
-	cadreSerie.BackgroundColor3 = FOND
-	cadreSerie.BackgroundTransparency = 0.15
 	cadreSerie.Visible = false
-	cadreSerie.Parent = gui
-	arrondir(cadreSerie, UDim.new(1, 0))
-	texteSerie = texte(14)
-	texteSerie.Size = UDim2.fromScale(1, 1)
-	texteSerie.Parent = cadreSerie
-	message = texte(24)
+	tailleSerie = Instance.new("UIScale")
+	tailleSerie.Parent = cadreSerie
+	Habillage.icone(cadreSerie, "Serie", UDim2.fromOffset(23, 15), 20)
+	texteSerie = Habillage.centrer(Habillage.texte(cadreSerie, "", 16, P.Titre, UDim2.fromOffset(36, 0), UDim2.new(1, -46, 1, -3)))
+	message = Habillage.centrer(Habillage.texte(gui, "", 30, P.Choc, UDim2.new(0.5, 0, 0.2, 40), UDim2.new(0.9, 0, 0, 40)))
+	message.Name = "Message"
 	message.AnchorPoint = Vector2.new(0.5, 0)
-	message.Position = UDim2.new(0.5, 0, 0.2, 24)
-	message.Size = UDim2.new(0.9, 0, 0, 34)
+	Habillage.ajuster(message, 30) -- « SÉRIE DE 12 ! Grenade gagnée ! » tient sur un petit écran
+	Habillage.cerner(message, 2.5)
 	message.Visible = false
-	message.Parent = gui
 
-	local tactiles: { { Bouton: TextButton, Taille: number, X: number, Y: number, Texte: number } } = {}
-	local function bouton(nom: string, libelle: string, taille: number, x: number, y: number, corps: number?): TextButton
-		local b = Instance.new("TextButton")
-		b.Name = nom
-		b.AnchorPoint = Vector2.new(0.5, 0.5)
-		b.Position = UDim2.new(1, x, 1, y)
-		b.Size = UDim2.fromOffset(taille, taille)
-		b.BackgroundColor3 = ORANGE
-		b.BackgroundTransparency = 0.15
-		b.TextColor3 = Color3.new(1, 1, 1)
-		b.Font = Enum.Font.GothamBold
-		b.Text = libelle
-		b.Visible = false
-		b.Selectable = false
-		b.Parent = gui
-		arrondir(b, UDim.new(1, 0))
-		table.insert(tactiles, { Bouton = b, Taille = taille, X = x, Y = y, Texte = corps or 14 })
+	local function bouton(nom: string, icone: string, libelle: string, taille: number, x: number, y: number, couleur: Color3, corps: number?): Habillage.Bouton
+		local b = Habillage.tactile(gui, nom, icone, libelle, couleur)
+		b.Objet.Position = UDim2.new(1, x, 1, y)
+		b.Objet.Size = UDim2.fromOffset(taille, taille)
+		b.Objet.Visible = false
+		table.insert(tactiles, { Bouton = b, Taille = taille, X = x, Y = y, Texte = corps or 15 })
 		return b
 	end
-	boutonCoup = bouton("Coup", "COUP", 92, -75, -150)
-	boutonArrache = bouton("Arracher", "ARRACHER", 78, -170, -95)
-	boutonTir = bouton("Tir", "TIR", 66, -165, -190)
-	boutonBloque = bouton("Bloquer", "BLOQUER", 74, -75, -245)
-	boutonBloque.BackgroundColor3 = Color3.fromRGB(45, 110, 185)
-	boutonBloque.InputBegan:Connect(function(entree)
+	boutonCoup = bouton("Coup", "Coup", "COUP", 96, -75, -150, ORANGE, 18)
+	boutonArrache = bouton("Arracher", "Arracher", "ARRACHER", 80, -170, -95, ORANGE)
+	boutonTir = bouton("Tir", "Tir", "TIR", 68, -165, -190, ORANGE)
+	boutonBloque = bouton("Bloquer", "Bloquer", "BLOQUER", 76, -75, -245, GARDE)
+	boutonBloque.Objet.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
 			gardes[entree] = true
 		end
 	end)
-	boutonRemettre = bouton("Remettre", "REMETTRE", 66, -160, -262, 11)
-	boutonRemettre.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
-	boutonRemettre.Activated:Connect(remettre)
-	boutonSaut = bouton("Saut", "SAUT", 76, -258, -68)
-	boutonSaut.BackgroundColor3 = MOUVEMENT
-	boutonSaut.InputBegan:Connect(function(entree)
+	boutonRemettre = bouton("Remettre", "Remettre", "REMETTRE", 66, -160, -264, SOIN, 13)
+	boutonRemettre.Objet.Activated:Connect(remettre)
+	boutonSaut = bouton("Saut", "Saut", "SAUT", 78, -258, -68, MOUVEMENT)
+	boutonSaut.Objet.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
 			PilotageController.sauter(entree, true)
 		end
 	end)
-	boutonDash = bouton("Dash", "DASH", 62, -246, -156)
-	boutonDash.BackgroundColor3 = MOUVEMENT
-	boutonDash.Activated:Connect(PilotageController.dash)
-	boutonSprint = bouton("Sprint", "SPRINT", 62, -340, -62, 12)
-	boutonSprint.Activated:Connect(PilotageController.courir)
-	boutonGrenade = bouton("Grenade", "GRENADE", 70, -335, -130, 12)
-	boutonGrenade.BackgroundColor3 = ROUGE
-	boutonGrenade.Activated:Connect(grenader)
-	boutonMode = bouton("Mode", "RAFALE", 54, -228, -232, 11)
-	boutonMode.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
-	boutonMode.Activated:Connect(changerMode)
-	boutonTir.Activated:Connect(tirer)
-	PreferencesController.surChangement(function(v)
-		local k = v.BoutonsTactiles / 100
-		for _, x in tactiles do
-			x.Bouton.Size = UDim2.fromOffset(x.Taille * k, x.Taille * k)
-			x.Bouton.Position = UDim2.new(1, x.X * k, 1, x.Y * k)
-			x.Bouton.TextSize = x.Texte * k
-		end
-	end)
-	boutonCoup.InputBegan:Connect(function(entree)
+	boutonDash = bouton("Dash", "Dash", "DASH", 64, -246, -156, MOUVEMENT)
+	boutonDash.Objet.Activated:Connect(PilotageController.dash)
+	boutonSprint = bouton("Sprint", "Sprint", "SPRINT", 64, -340, -62, MOUVEMENT, 14)
+	boutonSprint.Objet.Activated:Connect(PilotageController.courir)
+	boutonGrenade = bouton("Grenade", "Grenade", "GRENADE", 70, -335, -134, ROUGE, 14)
+	boutonGrenade.Objet.Activated:Connect(grenader)
+	boutonMode = bouton("Mode", "Rafale", "RAFALE", 58, -232, -232, C.Acier, 13)
+	boutonMode.Objet.Activated:Connect(changerMode)
+	boutonTir.Objet.Activated:Connect(tirer)
+	boutonCoup.Objet.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
 			appuyer(entree)
 		end
@@ -618,7 +566,7 @@ local function interface()
 		tensions[entree] = nil
 		PilotageController.sauter(entree, false)
 	end)
-	boutonArrache.InputBegan:Connect(function(entree)
+	boutonArrache.Objet.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
 			tensions[entree] = true
 		end
@@ -634,17 +582,13 @@ local function etiquette(modele: Model)
 	end
 	local panneauVie = Instance.new("BillboardGui")
 	panneauVie.Name = "Etiquette"
-	panneauVie.Size = UDim2.fromOffset(170, 52)
+	panneauVie.Size = UDim2.fromOffset(180, 56)
 	panneauVie.StudsOffsetWorldSpace = Vector3.new(0, 11, 0)
 	panneauVie.AlwaysOnTop = true
 	panneauVie.MaxDistance = 160
-	local titre = Instance.new("TextLabel")
-	titre.BackgroundTransparency = 1
-	titre.Size = UDim2.new(1, 0, 0, 18)
-	titre.Font = Enum.Font.GothamBold
-	titre.TextSize = 14
-	titre.TextColor3 = Color3.new(1, 1, 1)
-	titre.TextStrokeTransparency = 0.5
+	panneauVie.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	local titre = Habillage.centrer(Habillage.texte(panneauVie, "", 16, P.Titre, UDim2.new(), UDim2.new(1, 0, 0, 20)))
+	Habillage.cerner(titre, 1.5)
 	local function nommer()
 		local serie = (modele:GetAttribute("Eliminations") or 0) :: number
 		titre.Text = `{modele:GetAttribute("Titre") or modele.Name}{if serie > 1 then ` · série {serie}` else ""}`
@@ -658,41 +602,16 @@ local function etiquette(modele: Model)
 	modele:GetAttributeChangedSignal("Eliminations"):Connect(nommer)
 	modele:GetAttributeChangedSignal("Equipe"):Connect(teindre)
 	task.delay(0.5, teindre) -- la fiche de la partie arrive parfois après le robot
-	titre.Parent = panneauVie
-	local fond = Instance.new("Frame")
-	fond.Position = UDim2.fromOffset(10, 20)
-	fond.Size = UDim2.new(1, -20, 0, 8)
-	fond.BackgroundColor3 = FOND
-	fond.BorderSizePixel = 0
-	fond.Parent = panneauVie
-	arrondir(fond, UDim.new(0, 4))
-	local plein = Instance.new("Frame")
-	plein.BorderSizePixel = 0
-	plein.Parent = fond
-	arrondir(plein, UDim.new(0, 4))
-	local fond2 = Instance.new("Frame")
-	fond2.Position = UDim2.fromOffset(10, 30)
-	fond2.Size = UDim2.new(1, -20, 0, 5)
-	fond2.BackgroundColor3 = FOND
-	fond2.BorderSizePixel = 0
-	fond2.Parent = panneauVie
-	arrondir(fond2, UDim.new(0, 3))
-	local plein2 = Instance.new("Frame")
-	plein2.BorderSizePixel = 0
-	plein2.Parent = fond2
-	arrondir(plein2, UDim.new(0, 3))
-	local detail = titre:Clone()
-	detail.Position = UDim2.fromOffset(0, 36)
-	detail.Size = UDim2.new(1, 0, 0, 16)
-	detail.TextSize = 12
-	detail.Parent = panneauVie
+	local plein = Habillage.jauge(panneauVie, UDim2.fromOffset(10, 21), UDim.new(1, -20), 9)
+	local plein2 = Habillage.jauge(panneauVie, UDim2.fromOffset(10, 32), UDim.new(1, -20), 5)
+	local detail = Habillage.centrer(Habillage.texte(panneauVie, "", 15, P.Gras, UDim2.fromOffset(0, 38), UDim2.new(1, 0, 0, 17)))
+	Habillage.cerner(detail, 1.5)
 	local function vie()
 		local part, corps = EtatRobot.vies(modele)
 		local ecran, casse = EtatRobot.bouclier(modele)
 		EtatRobot.remplir(plein2, ecran, casse)
 		detail.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" else `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
-		plein.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
-		plein.BackgroundColor3 = EtatRobot.couleur(part)
+		Habillage.remplir(plein, part, EtatRobot.couleur(part))
 		panneauVie.Enabled = part > 0
 	end
 	vie()

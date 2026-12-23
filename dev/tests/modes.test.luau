@@ -143,13 +143,21 @@ local function photo(nom: string, ...: any)
 			table.insert(arbre.Enfants, e)
 		end
 	end
-	table.insert(vues, { Nom = nom, Bas = 0, Arbre = arbre })
+	table.insert(vues, { Nom = nom, Bas = 0, Taille = { 1280, 720 }, Arbre = arbre })
+end
+-- Gauche, haut, droite et bas d'un objet, dans son parent.
+local function bords(e: any, o: any): (number, number, number, number)
+	local l, h = o.Size.X.Offset, o.Size.Y.Offset
+	local large, haut = e.Size.X.Scale * l + e.Size.X.Offset, e.Size.Y.Scale * h + e.Size.Y.Offset
+	local x = e.Position.X.Scale * l + e.Position.X.Offset - e.AnchorPoint.X * large
+	local y = e.Position.Y.Scale * h + e.Position.Y.Offset - e.AnchorPoint.Y * haut
+	return x, y, x + large, y + haut
 end
 local function dansLeCadre(o: any)
 	for _, e in o:GetChildren() do
 		if e:IsA("GuiObject") and e.Visible then
-			local p, t = e.Position, e.Size
-			assert(p.X.Offset >= 0 and p.Y.Offset >= 0 and p.X.Offset + t.X.Offset <= o.Size.X.Offset and p.Y.Offset + t.Y.Offset <= o.Size.Y.Offset, `{e.Name} dépasse du menu`)
+			local x, y, x2, y2 = bords(e, o)
+			assert(x >= 6 and y >= 6 and x2 <= o.Size.X.Offset - 6 and y2 <= o.Size.Y.Offset - 6, `{e.Name} dépasse du menu`)
 		end
 	end
 end
@@ -158,19 +166,18 @@ local function separes(o: any)
 	local liste = {}
 	for _, e in o:GetChildren() do
 		if e:IsA("GuiButton") and e.Visible then
+			local x, y, x2, y2 = bords(e, o)
 			for _, a in liste do
-				local dx = math.min(a.Position.X.Offset + a.Size.X.Offset, e.Position.X.Offset + e.Size.X.Offset) - math.max(a.Position.X.Offset, e.Position.X.Offset)
-				local dy = math.min(a.Position.Y.Offset + a.Size.Y.Offset, e.Position.Y.Offset + e.Size.Y.Offset) - math.max(a.Position.Y.Offset, e.Position.Y.Offset)
-				assert(dx <= 0 or dy <= 0, `{a.Name} et {e.Name} se recouvrent`)
+				assert(math.min(a[4], x2) <= math.max(a[2], x) or math.min(a[5], y2) <= math.max(a[3], y), `{a[1]} et {e.Name} se recouvrent`)
 			end
-			table.insert(liste, e)
+			table.insert(liste, { e.Name, x, y, x2, y2 })
 		end
 	end
 end
 
 -- ---- Dans le hangar : chaque mode, chaque niveau, chaque arène
 aller(Liste.Accueil)
-assert(ouvrir.Text:find("JOUER"), ouvrir.Text)
+assert(ouvrir.Texte.Text:find("JOUER"), ouvrir.Texte.Text)
 fiche = parties:WaitForChild("Arene")
 for i, mode in Modes.Liste do
 	ouvert()
@@ -190,7 +197,7 @@ end
 ecrire({ Mode = "Royale", Etat = "Jeu", Fin = HEURE, Meneur = 7 })
 ouvert()
 appuyer("Arene")
-assert(cadre:WaitForChild("Lancer").Text == "REJOINDRE : BATTLE ROYALE", cadre:WaitForChild("Lancer").Text)
+assert(cadre:WaitForChild("Lancer").Texte.Text == "REJOINDRE : BATTLE ROYALE", cadre:WaitForChild("Lancer").Texte.Text)
 appuyer("Lancer")
 
 -- ---- Dans une arène
@@ -200,7 +207,7 @@ ouvert()
 assert(not cadre:WaitForChild("Casse").Visible and not cadre:WaitForChild("Retirer").Visible)
 appuyer("Libre")
 appuyer("Extrême")
-assert(cadre:WaitForChild("Lancer").Text == "INVOQUER UN ROBOT : EXTRÊME", cadre:WaitForChild("Lancer").Text)
+assert(cadre:WaitForChild("Lancer").Texte.Text == "INVOQUER UN ROBOT : EXTRÊME", cadre:WaitForChild("Lancer").Texte.Text)
 local e = appuyer("Lancer")
 assert(e[1] == "Invoquer" and e[2] == 4)
 invoquer:SetAttribute("Niveau_Arene", 4)
@@ -226,7 +233,7 @@ local function partie(plus: { [string]: any })
 end
 local function texte(nom: string): string
 	local t = guiPartie:WaitForChild(nom)
-	return if t.Visible then t.Text else ""
+	return if not t.Visible then "" elseif t:IsA("GuiButton") then t.Texte.Text else t.Text
 end
 partie({ Etat = "Attente", Fin = HEURE + 8, Manche = 0 })
 photo("On attend les autres", guiMenu, guiPartie)
@@ -265,6 +272,16 @@ photo("Battle royale", guiMenu, guiPartie)
 partie({ Mode = "Royale", Etat = "Fin", Gagnant = "IA_Arene_8", GagnantTitre = "Étincelle", Vivants = 1, Total = 8, [`Camp_{moi}`] = 0, [`Rang_{moi}`] = 3 })
 assert(texte("Grand") == "3e SUR 8" and texte("Petit") == "Étincelle gagne la partie")
 photo("Battle royale, perdu", guiMenu, guiPartie)
+local grandEcran = ecran.taille
+-- Téléphone : un résultat ne s'écrit pas sur les scores.
+ecran.taille = roblox.Vector2.new(667, 339)
+ecran.tirer(guiPartie, "@AbsoluteSize")
+local barreHaut, bandeau = guiPartie:WaitForChild("Barre"), guiPartie:WaitForChild("Bande")
+assert(bandeau.Position.Y.Offset - bandeau.Size.Y.Offset / 2 >= barreHaut.Position.Y.Offset + barreHaut.Size.Y.Offset * barreHaut:FindFirstChildWhichIsA("UIScale").Scale, "le résultat recouvre les scores")
+photo("Téléphone", guiMenu, guiPartie)
+vues[#vues].Taille = { 667, 339 }
+ecran.taille = grandEcran
+ecran.tirer(guiPartie, "@AbsoluteSize")
 partie({ Mode = "Chacun", Etat = "Jeu", Premier = "Chalumeau", PremierPoints = 4, Total = 6, [`Camp_{moi}`] = 0 })
 photo("Chacun pour soi", guiMenu, guiPartie)
 partie({ Mode = "Survie", Etat = "Pause", Manche = 4, Vivants = 0, Fin = HEURE + 3 })
@@ -276,7 +293,7 @@ autre:SetAttribute("Carte", "Arene")
 table.insert(presents, autre)
 partie({ Etat = "Jeu", Meneur = 7 })
 ouvert()
-assert(cadre:WaitForChild("Lancer").Text == "PARTIE EN COURS : DUEL")
+assert(cadre:WaitForChild("Lancer").Texte.Text == "PARTIE EN COURS : DUEL")
 assert(appuyer("Lancer") == nil and cadre.Visible, "un bouton inactif agit")
 ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
 ecrire({})

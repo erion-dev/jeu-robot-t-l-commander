@@ -23,6 +23,7 @@ local Couleurs = require(Shared.Robots.Arachnide).Couleurs
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
+local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
 local ReglagesController = require(script.Parent.ReglagesController)
 local RobotPieces = require(script.Parent.RobotPieces)
@@ -32,6 +33,7 @@ local Telecommande = require(script.Parent.Telecommande)
 local FilmController = {}
 
 local Accent = Couleurs.Accent
+local P = Habillage.Polices
 local NOIR = Color3.fromRGB(8, 9, 12)
 local BLANC = Color3.new(1, 1, 1)
 local STATUE = Color3.fromRGB(87, 92, 107) -- le géant reste dans l'ombre : on voit mieux le robot devant lui
@@ -58,16 +60,16 @@ type Vue = {
 	Haut: Frame,
 	Bas: Frame,
 	Invite: Frame,
-	Touche: TextLabel,
+	Touche: Habillage.Capsule,
 	Action: TextLabel,
 	Anneau: UIStroke,
 	Accueil: TextLabel,
 	Ombre: UIStroke,
-	Passer: TextButton,
+	Passer: Habillage.Bouton,
 	Titre: CanvasGroup,
 	Lettres: TextLabel,
 	Grandeur: UIScale,
-	Trait: Frame,
+	Trait: ImageLabel,
 	Reflet: UIGradient,
 }
 
@@ -88,24 +90,13 @@ local function cadre(parent: Instance, couleur: Color3): Frame
 	return f
 end
 
-local function texte(parent: Instance, contenu: string, police: Enum.Font, taille: number, couleur: Color3): TextLabel
-	local t = Instance.new("TextLabel")
-	t.BackgroundTransparency = 1
-	t.Font = police
-	t.Text = contenu
-	t.TextSize = taille
-	t.TextColor3 = couleur
-	t.Parent = parent
-	return t
+local function texte(parent: Instance, contenu: string, police: Font, taille: number, couleur: Color3): TextLabel
+	return Habillage.centrer(Habillage.texte(parent, contenu, taille, police, nil, nil, couleur))
 end
 
 local function interface(passer: () -> ()): Vue
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "Film"
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.ResetOnSpawn = false
+	local gui = Habillage.ecran("Film", 30)
 	gui.IgnoreGuiInset = true
-	gui.DisplayOrder = 30
 	local haut, bas = cadre(gui, Color3.new()), cadre(gui, Color3.new())
 	bas.AnchorPoint = Vector2.new(0, 1)
 	bas.Position = UDim2.fromScale(0, 1)
@@ -120,7 +111,7 @@ local function interface(passer: () -> ()): Vue
 	groupe.GroupTransparency = 1
 	groupe.ZIndex = 3
 	groupe.Parent = gui
-	local lettres = texte(groupe, "MECHA ROBOTNICS", Enum.Font.GothamBlack, 40, BLANC)
+	local lettres = texte(groupe, "MECHA ROBOTNICS", P.Choc, 40, BLANC)
 	lettres.AnchorPoint = Vector2.new(0.5, 0.5)
 	lettres.Position = UDim2.fromScale(0.5, 0.42)
 	lettres.Size = UDim2.fromScale(0.62, 0.44) -- il entre plus grand, sans être coupé
@@ -137,9 +128,8 @@ local function interface(passer: () -> ()): Vue
 		ColorSequenceKeypoint.new(1, BLANC),
 	})
 	reflet.Parent = lettres
-	local trait = cadre(groupe, Accent)
+	local trait = Habillage.danger(groupe, UDim2.fromScale(0.5, 0.7), UDim2.new())
 	trait.AnchorPoint = Vector2.new(0.5, 0.5)
-	trait.Position = UDim2.fromScale(0.5, 0.68)
 
 	-- Ce qu'il faut faire : la touche dans un cadre, l'action à côté.
 	local invite = Instance.new("Frame")
@@ -157,76 +147,47 @@ local function interface(passer: () -> ()): Vue
 	file.SortOrder = Enum.SortOrder.LayoutOrder
 	file.Padding = UDim.new(0, 16)
 	file.Parent = invite
-	local touche = texte(invite, "", Enum.Font.GothamBlack, 20, NOIR)
-	touche.BackgroundTransparency = 0
-	touche.BackgroundColor3 = Accent
-	touche.AutomaticSize = Enum.AutomaticSize.X
-	touche.Size = UDim2.fromOffset(46, 46)
-	touche.LayoutOrder = 1
-	local marge = Instance.new("UIPadding")
-	marge.PaddingLeft, marge.PaddingRight = UDim.new(0, 16), UDim.new(0, 16)
-	marge.Parent = touche
-	local coin = Instance.new("UICorner")
-	coin.CornerRadius = UDim.new(0, 10)
-	coin.Parent = touche
+	local touche = Habillage.capsule(invite, 48, 25)
+	touche.Fond.ImageColor3 = Accent
+	touche.Fond.LayoutOrder = 1
+	local marge = touche.Fond:FindFirstChildOfClass("UIPadding") :: UIPadding
+	marge.PaddingLeft, marge.PaddingRight = UDim.new(0, 18), UDim.new(0, 18)
 	local anneau = Instance.new("UIStroke")
 	anneau.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	anneau.LineJoinMode = Enum.LineJoinMode.Miter
 	anneau.Color = Accent
-	anneau.Parent = touche
-	local action = texte(invite, "", Enum.Font.GothamBlack, 30, BLANC)
+	anneau.Parent = touche.Fond
+	local action = texte(invite, "", P.Choc, 36, BLANC)
+	action.TextTruncate = Enum.TextTruncate.None
 	action.AutomaticSize = Enum.AutomaticSize.X
-	action.Size = UDim2.fromOffset(0, 46)
+	action.Size = UDim2.fromOffset(0, 48)
 	action.LayoutOrder = 2
-	local bord = Instance.new("UIStroke")
-	bord.Color = NOIR
-	bord.Thickness = 2
-	bord.Transparency = 0.4
-	bord.Parent = action
+	Habillage.cerner(action, 2)
 
 	-- Écran d'accueil : une seule ligne, sur le hangar endormi.
-	local accueil = texte(gui, "", Enum.Font.GothamBlack, 30, BLANC)
+	local accueil = texte(gui, "", P.Choc, 36, BLANC)
 	accueil.AnchorPoint = Vector2.new(0.5, 0.5)
 	accueil.Position = UDim2.fromScale(0.5, 0.75)
-	accueil.Size = UDim2.new(0.9, 0, 0, 34)
+	accueil.Size = UDim2.new(0.9, 0, 0, 42)
 	accueil.TextScaled = true
 	accueil.TextTransparency = 1
 	accueil.ZIndex = 3
 	local corps = Instance.new("UITextSizeConstraint")
-	corps.MaxTextSize = 30
+	corps.MaxTextSize = 36
 	corps.Parent = accueil
-	local ombre = Instance.new("UIStroke")
-	ombre.Color = NOIR
-	ombre.Thickness = 2
-	ombre.Parent = accueil
+	local ombre = Habillage.cerner(accueil, 2)
 
 	local noir = cadre(gui, Color3.new())
 	noir.Size = UDim2.fromScale(1, 1)
 	noir.ZIndex = 4
 
-	local bouton = Instance.new("TextButton")
-	bouton.AnchorPoint = Vector2.new(1, 1)
-	bouton.Position = UDim2.new(1, -18, 1, -18)
-	bouton.AutomaticSize = Enum.AutomaticSize.X
-	bouton.Size = UDim2.fromOffset(96, 38)
-	bouton.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
-	bouton.BackgroundTransparency = 0.2
-	bouton.Font = Enum.Font.GothamBold
-	bouton.TextSize = 14
-	bouton.TextColor3 = BLANC
-	bouton.Text = "PASSER"
-	bouton.Selectable = false
-	bouton.ZIndex = 5
-	coin:Clone().Parent = bouton
-	marge:Clone().Parent = bouton
-	local contour = Instance.new("UIStroke") -- il se détache aussi de la bande noire
-	contour.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	contour.Color = BLANC
-	contour.Transparency = 0.6
-	contour.Parent = bouton
-	bouton.Activated:Connect(function()
+	local bouton = Habillage.bouton(gui, "Passer", "PASSER", UDim2.new(1, -18, 1, -18), UDim2.fromOffset(150, 44), Habillage.Couleurs.Acier) -- il se détache aussi de la bande noire
+	bouton.Objet.AnchorPoint = Vector2.new(1, 1)
+	bouton.Objet.Selectable = false
+	bouton.Objet.ZIndex = 5
+	bouton.Objet.Activated:Connect(function()
 		passer()
 	end)
-	bouton.Parent = gui
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 	return {
 		Gui = gui, Noir = noir, Haut = haut, Bas = bas, Invite = invite, Touche = touche, Action = action, Anneau = anneau, Accueil = accueil, Ombre = ombre, Passer = bouton,
@@ -828,10 +789,10 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 			vue.Accueil.TextTransparency = 1 - invitation * (0.72 + 0.28 * math.cos(maintenant * 3.2))
 			vue.Ombre.Transparency = 1 - 0.6 * invitation
 		end
-		vue.Passer.Text = if PreferencesController.appareil() == "Manette" then "PASSER (B)" else "PASSER"
+		vue.Passer.Texte.Text = if PreferencesController.appareil() == "Manette" then "PASSER (B)" else "PASSER"
 		vue.Invite.Visible = invite and p ~= nil and p.Texte ~= nil
 		if invite and p and p.Texte then
-			vue.Touche.Text = commande()
+			vue.Touche.Texte.Text = commande()
 			vue.Action.Text = p.Texte
 			local bat = (maintenant * 1.4) % 1
 			vue.Anneau.Thickness = 1 + 9 * bat
@@ -843,7 +804,7 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 			local entre = 1 - (1 - math.clamp(u / 0.5, 0, 1)) ^ 3
 			vue.Titre.GroupTransparency = 1 - math.clamp(u / 0.22, 0, 1)
 			vue.Grandeur.Scale = mele(1.35, 0.98, entre) + 0.008 * u
-			vue.Trait.Size = UDim2.new(0.38 * entre, 0, 0, 4)
+			vue.Trait.Size = UDim2.new(0.42 * entre, 0, 0, 10)
 			vue.Reflet.Offset = Vector2.new(mele(-1, 1, math.clamp((u - 0.35) / 1.3, 0, 1)), 0)
 		end
 
@@ -916,7 +877,7 @@ function FilmController.jouer(decor: Folder, accueil: boolean?)
 	end
 	-- Écran noir : on range tout, du dernier changement au premier.
 	vue.Noir.BackgroundTransparency = 0
-	vue.Invite.Visible, vue.Titre.Visible, vue.Accueil.Visible, vue.Passer.Visible = false, false, false, false
+	vue.Invite.Visible, vue.Titre.Visible, vue.Accueil.Visible, vue.Passer.Objet.Visible = false, false, false, false
 	for n = #retours, 1, -1 do
 		local range, pourquoi = pcall(retours[n])
 		if not range then

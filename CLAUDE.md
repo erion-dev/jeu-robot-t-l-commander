@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `partie.test.luau` et `modes.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `partie.test.luau`, `modes.test.luau` et `interface.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -72,6 +72,17 @@
 - Dans une arène, on ne quitte pas son robot (seulement « Retour au hangar ») ; notre personnage est ancré au bord, dans le public. `TribuneController` lui met la
   `Telecommande` dans les mains (bras pliés par `Posture.tenir`, manches qui suivent le robot), pour tous les joueurs de l'arène.
 - À pied : `MarcheController` (course, dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.
+
+## Interface
+- Tout l'écran a la DA du robot : acier sombre, coins coupés, liseré orange, bandes de danger. `Habillage` (client) est le seul endroit qui connaît les couleurs, les polices
+  (Sarpanch pour les titres, Titillium Web pour le reste ; Gotham n'existe plus chez Roblox), les plaques, boutons, jauges et icônes. Nouvel écran : passer par lui, jamais de
+  `Frame` ou de bouton nu.
+- Images : `python3 tools/interface.py` dessine `assets/interface/` (`--photos dossier` : vignettes des arènes), puis `envoyer_modele.py --interface [noms]`. `Schema` vient de
+  `tools/modeles/apercu.py --schema`.
+- Boutons du haut : leur place est dans `Habillage.Rangee` (`ranger`), sinon deux menus posent leurs boutons au même endroit. Écran tactile : `Habillage.doigt` donne la taille des
+  boutons de droite et la place libre entre les pouces. Texte de longueur variable : `Habillage.ajuster`.
+- `Annonce` : nom de la carte à l'arrivée, 2 s puis plus rien. Dans Roblox, rendre un texte transparent n'efface pas son contour (`UIStroke`) : tout passe par un `CanvasGroup`.
+- `interface.test.luau` pose l'écran de combat sur PC, petit téléphone, téléphone et tablette : rien ne se recouvre ni ne dépasse. Image : `tools/apercu_menu.py`.
 
 ## Cinématique d'ouverture
 - Scénario : `src/shared/Film/Ouverture.luau` (pur) dit pour chaque instant la caméra, le robot, le pilote, la télécommande, les lumières, les pauses où le

@@ -1,17 +1,18 @@
 --!strict
 -- Menu des modes de jeu : choisir le mode, le niveau des robots IA et (dans le hangar) l'arène, puis lancer. Dans une arène, il sert aussi
 -- à invoquer ou retirer un robot IA, à arrêter la partie, à rentrer au hangar et à ouvrir les paramètres. Le serveur décide (PartieService).
+-- Les boutons du haut de l'écran (jouer, paramètres, retour, aide) ont leur place dans `Habillage.Rangee`.
 
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
-local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
 local Difficultes = require(ReplicatedStorage.Shared.Robots.Difficultes)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Modes = require(ReplicatedStorage.Shared.Modes)
 local DecorController = require(script.Parent.DecorController)
+local Habillage = require(script.Parent.Habillage)
 local PartieController = require(script.Parent.PartieController)
 local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
@@ -20,30 +21,29 @@ local ViseeController = require(script.Parent.ViseeController)
 
 local MenuController = {}
 
-local FOND = Color3.fromRGB(24, 27, 33)
-local GRIS = Color3.fromRGB(55, 60, 70)
-local SOMBRE = Color3.fromRGB(36, 40, 48)
-local BLANC = Color3.new(1, 1, 1)
-local ROUGE = Color3.fromRGB(190, 55, 45)
-local LARGE, HAUT = 600, 352
-local DROITE = 318 -- où commence la colonne de droite
-
+local C, P = Habillage.Couleurs, Habillage.Polices
+local LARGE, HAUT = 700, 386
+local GAUCHE, COLONNE = 20, 318 -- la colonne des modes
+local DROITE, LARGEUR = 354, 326 -- celle des robots, des arènes et du gros bouton
 local ouvert = false
 local mode = Modes.ParCle.Duel
 local niveau = 2
 local arenes: { string } = {}
 local arene = ""
 local souris = true -- état du curseur avant l'ouverture
-local cadre: Frame
-local boutonMenu: TextButton
-local boutonLancer: TextButton
-local boutonRetirer: TextButton
-local boutonRentrer: TextButton
+local cadre: ImageLabel
+local boutonMenu: Habillage.Bouton
+local boutonLancer: Habillage.Bouton
+local boutonRetirer: Habillage.Bouton
+local boutonRentrer: Habillage.Bouton
+local consigne: Frame -- dans une arène : la règle du mode, à la place des photos
 local regle: TextLabel
+local nomMode: TextLabel
+local iconeMode: ImageLabel
 local titreArene: TextLabel
-local choixModes: { [string]: TextButton } = {}
-local choixNiveaux: { [number]: TextButton } = {}
-local choixArenes: { [string]: TextButton } = {}
+local choixModes: { [string]: Habillage.Bouton } = {}
+local choixNiveaux: { [number]: Habillage.Bouton } = {}
+local choixArenes: { [string]: Habillage.Bouton } = {}
 local evenement: RemoteEvent?
 
 local montrer: (boolean) -> ()
@@ -95,41 +95,39 @@ local function geste(): (Geste, string)
 	return "Invoquer", `{if niveauActuel() > 0 then "REMPLACER PAR" else "INVOQUER UN ROBOT"} : {PartieVue.majuscules(Difficultes[niveau].Nom)}`
 end
 
-local function allumer(b: TextButton, oui: boolean)
-	local trait = b:FindFirstChildOfClass("UIStroke")
-	if trait then
-		trait.Enabled = oui
-	end
-	b.BackgroundTransparency = if oui then 0 else 0.5
-end
-
 local function rafraichir()
 	local ici = DecorController.arene()
-	boutonMenu.Text = (if ici then "Modes de jeu" else "JOUER") .. PreferencesController.indice("Invoquer")
-	boutonMenu.Position = UDim2.new(0.5, if ici then -84 else 0, 0, 6)
-	boutonMenu.Size = UDim2.fromOffset(if ici then 162 else 200, 34)
-	boutonMenu.BackgroundColor3 = if ici then Color3.fromRGB(32, 35, 42) else Accent
+	boutonMenu.Texte.Text = (if ici then "Modes de jeu" else "JOUER") .. PreferencesController.indice("Invoquer")
+	Habillage.ranger(boutonMenu, "Jouer", ici)
+	boutonMenu.Peindre(if ici then C.Sombre else C.Accent)
 	if not ouvert then
 		return
 	end
 	for cle, b in choixModes do
-		allumer(b, cle == mode.Cle)
+		local oui = cle == mode.Cle
+		b.Choisi.Visible = oui
+		b.Peindre(if oui then C.Acier else C.Sombre, if oui then 0 else 0.25);
+		(b.Icone :: ImageLabel).ImageColor3 = if oui then C.Accent else C.Pale
 	end
 	for i, b in choixNiveaux do
-		allumer(b, i == niveau)
+		b.Choisi.Visible = i == niveau
+		b.Peindre(if i == niveau then Difficultes[i].Couleur else C.Sombre, if i == niveau then 0 else 0.25)
 	end
 	for nom, b in choixArenes do
-		b.Visible = not ici
-		allumer(b, nom == arene)
+		b.Objet.Visible = not ici
+		b.Choisi.Visible = nom == arene
+		b.Texte.TextColor3 = if nom == arene then C.Accent else C.Blanc
 	end
-	titreArene.Text = if ici then PartieVue.majuscules(mode.Nom) else "ARÈNE"
-	regle.Visible = ici
+	titreArene.Text = if ici then "RÈGLE DU JEU" else "ARÈNE"
+	consigne.Visible = ici
 	regle.Text = mode.Texte
+	nomMode.Text = PartieVue.majuscules(mode.Nom)
+	Habillage.dessiner(iconeMode, mode.Cle)
 	local quoi, texte = geste()
-	boutonLancer.Text = texte
-	boutonLancer.BackgroundColor3 = if quoi == "Attendre" then GRIS elseif quoi == "Arreter" then ROUGE else Accent
-	boutonRetirer.Visible = ici and niveauActuel() > 0
-	boutonRentrer.Visible = ici
+	boutonLancer.Texte.Text = texte
+	boutonLancer.Peindre(if quoi == "Attendre" then C.Sombre elseif quoi == "Arreter" then C.Rouge else C.Accent)
+	boutonRetirer.Objet.Visible = ici and niveauActuel() > 0
+	boutonRentrer.Objet.Visible = ici
 end
 
 function montrer(oui: boolean)
@@ -151,7 +149,7 @@ function montrer(oui: boolean)
 		UserInputService.MouseIconEnabled = true
 		rafraichir()
 		local manette = UserInputService:GetLastInputType().Name:match("^Gamepad") ~= nil
-		GuiService.SelectedObject = if manette then boutonLancer else nil
+		GuiService.SelectedObject = if manette then boutonLancer.Objet else nil
 	else
 		ContextActionService:UnbindAction("FermerMenuRobot")
 		UserInputService.MouseIconEnabled = souris
@@ -186,173 +184,151 @@ function MenuController.rentrer()
 	end
 end
 
-local function bouton(nom: string, parent: Instance, x: number, y: number, largeur: number, hauteur: number, couleur: Color3): TextButton
-	local b = Instance.new("TextButton")
-	b.Name = nom
-	b.Position = UDim2.fromOffset(x, y)
-	b.Size = UDim2.fromOffset(largeur, hauteur)
-	b.BackgroundColor3 = couleur
-	b.BorderSizePixel = 0
-	b.TextColor3 = BLANC
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 14
-	b.Parent = parent
-	local coin = Instance.new("UICorner")
-	coin.CornerRadius = UDim.new(0, 8)
-	coin.Parent = b
-	return b
-end
-
 -- Un bouton parmi plusieurs : celui qui est choisi est entouré.
-local function choix(nom: string, x: number, y: number, largeur: number, hauteur: number, couleur: Color3, texte: string, faire: () -> ()): TextButton
-	local b = bouton(nom, cadre, x, y, largeur, hauteur, couleur)
-	b.Text = texte
-	local trait = Instance.new("UIStroke")
-	trait.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	trait.Color = BLANC
-	trait.Thickness = 2
-	trait.Parent = b
-	b.Activated:Connect(function()
+local function choix(nom: string, texte: string, x: number, y: number, large: number, haut: number, icone: string?, faire: () -> ()): Habillage.Bouton
+	local b = Habillage.bouton(cadre, nom, texte, UDim2.fromOffset(x, y), UDim2.fromOffset(large, haut), C.Sombre, icone)
+	b.Objet.Activated:Connect(function()
 		faire()
 		rafraichir()
 	end)
 	return b
 end
 
-local function ecrire(texte: string, corps: number, x: number, y: number, largeur: number, hauteur: number): TextLabel
-	local t = Instance.new("TextLabel")
-	t.BackgroundTransparency = 1
-	t.Position = UDim2.fromOffset(x, y)
-	t.Size = UDim2.fromOffset(largeur, hauteur)
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = corps
-	t.TextColor3 = BLANC
-	t.TextXAlignment = Enum.TextXAlignment.Left
-	t.Text = texte
-	t.Parent = cadre
-	return t
+local function ecrire(parent: Instance, texte: string, corps: number, police: Font, x: number, y: number, large: number, haut: number, couleur: Color3?): TextLabel
+	return Habillage.texte(parent, texte, corps, police, UDim2.fromOffset(x, y), UDim2.fromOffset(large, haut), couleur)
 end
 
 local function remplir()
-	local colonne = DROITE - 28 -- largeur de la colonne de gauche
-	ecrire("MODES DE JEU", 16, 14, 10, 260, 26)
-	local fermer = bouton("Fermer", cadre, LARGE - 42, 8, 32, 30, GRIS)
-	fermer.Text = "X"
-	fermer.Modal = true -- rend la souris libre pendant le pilotage
-	fermer.Activated:Connect(function()
+	Habillage.entete(cadre, "MODES DE JEU", 236, function()
 		montrer(false)
 	end)
 
 	-- À gauche : les modes. Le combat libre prend toute la largeur.
 	for i, m in Modes.Liste do
 		local n = i - 2
-		local moitie = (colonne - 8) / 2
+		local moitie = (COLONNE - 8) / 2
 		local libre = m.Cle == "Libre"
-		local b = choix(m.Cle, if libre then 14 else 14 + n % 2 * (moitie + 8), if libre then 44 else 92 + n // 2 * 70, if libre then colonne else moitie, if libre then 42 else 62, GRIS, "", function()
+		local large, haut = if libre then COLONNE else moitie, if libre then 52 else 68
+		local b = choix(m.Cle, " ", if libre then GAUCHE else GAUCHE + n % 2 * (moitie + 8), if libre then 60 else 120 + n // 2 * 75, large, haut, m.Cle, function()
 			mode = m
 		end)
-		local nom = ecrire(m.Nom, 15, 0, if libre then 5 else 12, 0, 18)
-		local resume = ecrire(m.Resume, 12, 0, if libre then 22 else 33, 0, 15)
-		for _, t in { nom, resume } do
-			t.Size = UDim2.new(1, 0, 0, t.Size.Y.Offset)
-			t.TextXAlignment = Enum.TextXAlignment.Center
-			t.Parent = b
-		end
-		resume.Font = Enum.Font.GothamMedium
-		resume.TextColor3 = Color3.fromRGB(205, 210, 220)
+		local icone = b.Icone :: ImageLabel
+		icone.Position = UDim2.new(0, 25, 0.5, -1)
+		icone.Size = UDim2.fromOffset(32, 32)
+		local reste = large - 48
+		local nom = b.Texte
+		nom.TextXAlignment = Enum.TextXAlignment.Left
+		nom.Text = m.Nom
+		Habillage.ajuster(nom, 16)
+		nom.Position = UDim2.fromOffset(46, if libre then 6 else 13)
+		nom.Size = UDim2.fromOffset(reste, 20)
+		Habillage.ajuster(ecrire(b.Objet, m.Resume, 16, P.Texte, 46, if libre then 25 else 33, reste, 18, C.Pale), 16)
 		choixModes[m.Cle] = b
 	end
 
 	-- À droite : la force des robots, puis l'arène (dans le hangar) ou la règle du mode (dans une arène).
-	local large = LARGE - DROITE - 14
-	local moitie = (large - 8) / 2
-	ecrire("ROBOTS IA", 12, DROITE, 44, large, 16).TextColor3 = Accent
+	ecrire(cadre, "ROBOTS IA", 16, P.Titre, DROITE, 57, LARGEUR, 18, C.Accent)
 	for i, d in Difficultes do
-		choixNiveaux[i] = choix(d.Nom, DROITE + (i - 1) % 2 * (moitie + 8), 64 + (i - 1) // 2 * 36, moitie, 30, d.Couleur, d.Nom, function()
+		local large = (LARGEUR - 18) / 4
+		local b = choix(d.Nom, d.Nom, DROITE + (i - 1) * (large + 6), 78, large, 40, nil, function()
 			niveau = i
 		end)
+		b.Texte.TextSize = 16
+		b.Texte.Position = UDim2.fromOffset(2, 4)
+		b.Texte.Size = UDim2.new(1, -4, 0, 18)
+		-- Un cran de plus par niveau.
+		for n = 1, 4 do
+			local cran = Instance.new("Frame")
+			cran.BorderSizePixel = 0
+			cran.BackgroundColor3 = if n <= i then C.Blanc else C.Noir
+			cran.BackgroundTransparency = if n <= i then 0.1 else 0.55
+			cran.Position = UDim2.new(0.5, (n - 3) * 13 + 1, 0, 26)
+			cran.Size = UDim2.fromOffset(11, 4)
+			cran.Parent = b.Objet
+		end
 	end
-	titreArene = ecrire("ARÈNE", 12, DROITE, 142, large, 16)
-	titreArene.TextColor3 = Accent
+	titreArene = ecrire(cadre, "ARÈNE", 16, P.Titre, DROITE, 124, LARGEUR, 18, C.Accent)
 	for i, nom in arenes do
-		choixArenes[nom] = choix(nom, DROITE + (i - 1) % 2 * (moitie + 8), 162 + (i - 1) // 2 * 32, moitie, 27, GRIS, "", function()
+		local large = (LARGEUR - 16) / 3
+		local b = choix(nom, " ", DROITE + (i - 1) % 3 * (large + 8), 145 + (i - 1) // 3 * 67, large, 60, nil, function()
 			arene = nom
 		end)
-		choixArenes[nom].Text = Liste.Cartes[nom].Titre
-		choixArenes[nom].TextSize = 11
+		-- La photo remplit le bouton ; son nom est écrit sur le bas, déjà assombri.
+		local vue = Habillage.photo(b.Objet, nom)
+		vue.Position, vue.Size = UDim2.fromOffset(3, 3), UDim2.new(1, -6, 1, -8)
+		vue.ZIndex = 0
+		local t = b.Texte
+		t.FontFace, t.ZIndex = P.Gras, 2
+		Habillage.ajuster(t, 15)
+		t.Text = Liste.Cartes[nom].Titre
+		t.AnchorPoint = Vector2.new(0, 1)
+		t.Position, t.Size = UDim2.new(0, 3, 1, -5), UDim2.new(1, -6, 0, 17)
+		b.Choisi.ImageColor3 = C.Accent
+		b.Choisi.ZIndex = 3
+		choixArenes[nom] = b
 	end
-	regle = ecrire("", 14, DROITE, 162, large, 90)
-	regle.Font = Enum.Font.GothamMedium
+	consigne = Instance.new("Frame")
+	consigne.Name = "Consigne"
+	consigne.BackgroundTransparency = 1
+	consigne.Position, consigne.Size = UDim2.fromOffset(DROITE, 145), UDim2.fromOffset(LARGEUR, 127)
+	consigne.Parent = cadre
+	Habillage.plaque(consigne, "Case", UDim2.new(), UDim2.fromScale(1, 1), C.Ligne)
+	iconeMode = Habillage.icone(consigne, "Duel", UDim2.fromOffset(48, 62), 60, C.Accent)
+	nomMode = ecrire(consigne, "", 21, P.Choc, 94, 14, LARGEUR - 106, 24)
+	regle = ecrire(consigne, "", 18, P.Texte, 94, 42, LARGEUR - 106, 78, C.Pale)
 	regle.TextWrapped = true
 	regle.TextYAlignment = Enum.TextYAlignment.Top
-	boutonLancer = bouton("Lancer", cadre, DROITE, 260, large, 42, Accent)
-	boutonLancer.TextSize = 15
-	boutonLancer.Activated:Connect(agir)
+	regle.TextTruncate = Enum.TextTruncate.None
+	boutonLancer = Habillage.bouton(cadre, "Lancer", " ", UDim2.fromOffset(DROITE, 281), UDim2.fromOffset(LARGEUR, 50), C.Accent)
+	boutonLancer.Texte.FontFace = P.Choc
+	boutonLancer.Texte.TextSize = 21
+	boutonLancer.Texte.Position, boutonLancer.Texte.Size = UDim2.fromOffset(26, 0), UDim2.new(1, -52, 1, -3)
+	for _, x in { 12, LARGEUR - 24 } do -- deux bandes de chantier : c'est le bouton qui démarre tout
+		local bande = Habillage.danger(boutonLancer.Objet, UDim2.fromOffset(x, 11), UDim2.fromOffset(12, 26), C.Noir, 12)
+		bande.ImageTransparency = 0.45
+	end
+	boutonLancer.Objet.Activated:Connect(agir)
 
 	-- En bas : le reste.
-	local bas = HAUT - 40
-	local parametres = bouton("Parametres", cadre, 14, bas, 140, 28, SOMBRE)
-	parametres.Text = "Paramètres"
-	parametres.TextSize = 13
-	parametres.Activated:Connect(function()
+	local bas = 341
+	local parametres = Habillage.bouton(cadre, "Parametres", "Paramètres", UDim2.fromOffset(GAUCHE, bas), UDim2.fromOffset(145, 30), C.Sombre, "Reglages")
+	parametres.Objet.Activated:Connect(function()
 		montrer(false)
 		ReglagesController.montrer(true)
 	end)
-	boutonRetirer = bouton("Retirer", cadre, 162, bas, 142, 28, SOMBRE)
-	boutonRetirer.Text = "Retirer le robot IA"
-	boutonRetirer.TextSize = 13
-	boutonRetirer.Activated:Connect(function()
+	boutonRetirer = Habillage.bouton(cadre, "Retirer", "Retirer le robot IA", UDim2.fromOffset(GAUCHE + 151, bas), UDim2.fromOffset(167, 30), C.Sombre)
+	boutonRetirer.Objet.Activated:Connect(function()
 		if evenement then
 			evenement:FireServer(0)
 		end
 		montrer(false)
 	end)
-	boutonRentrer = bouton("Rentrer", cadre, DROITE, bas, large, 28, SOMBRE)
-	boutonRentrer.Text = "Retour au hangar"
-	boutonRentrer.TextSize = 13
-	boutonRentrer.Activated:Connect(MenuController.rentrer)
+	boutonRentrer = Habillage.bouton(cadre, "Rentrer", "Retour au hangar", UDim2.fromOffset(DROITE, bas), UDim2.fromOffset(LARGEUR - 26, 30), C.Sombre, "Hangar")
+	boutonRentrer.Objet.Activated:Connect(MenuController.rentrer)
+	for _, b in { parametres, boutonRetirer, boutonRentrer } do
+		b.Texte.TextSize = 16
+	end
 end
 
 local function interface()
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "MenuRobot"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 5
-
-	boutonMenu = bouton("Ouvrir", gui, 0, 6, 200, 34, Accent)
-	boutonMenu.AnchorPoint = Vector2.new(0.5, 0)
-	boutonMenu.TextScaled = true -- le nom d'un bouton de manette est long
-	local borne = Instance.new("UITextSizeConstraint")
-	borne.MaxTextSize = 14
-	borne.Parent = boutonMenu
-	boutonMenu.Selectable = false
-	local bord = Instance.new("UIStroke")
-	bord.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	bord.Color = Accent
-	bord.Thickness = 2
-	bord.Parent = boutonMenu
-	boutonMenu.Activated:Connect(function()
+	local gui = Habillage.ecran("MenuRobot", 5)
+	boutonMenu = Habillage.bouton(gui, "Ouvrir", " ", UDim2.new(), UDim2.fromOffset(210, 38), C.Accent, "Araignee")
+	boutonMenu.Objet.Selectable = false
+	Habillage.ajuster(boutonMenu.Texte, 18) -- le nom d'un bouton de manette est long
+	boutonMenu.Objet.Activated:Connect(function()
 		montrer(not ouvert)
 	end)
 
-	cadre = Instance.new("Frame")
+	cadre = Habillage.plaque(gui, "Panneau", UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(LARGE, HAUT))
 	cadre.Name = "Menu"
 	cadre.AnchorPoint = Vector2.new(0.5, 0.5)
-	cadre.Position = UDim2.fromScale(0.5, 0.5)
-	cadre.Size = UDim2.fromOffset(LARGE, HAUT)
-	cadre.BackgroundColor3 = FOND
-	cadre.BackgroundTransparency = 0.05
 	cadre.Active = true -- un clic sur le menu ne traverse pas
 	cadre.Visible = false
-	cadre.Parent = gui
-	local coin = Instance.new("UICorner")
-	coin.CornerRadius = UDim.new(0, 14)
-	coin.Parent = cadre
 	local echelle = Instance.new("UIScale")
 	echelle.Parent = cadre
-	-- Téléphone : le menu rétrécit pour tenir.
+	-- Il rétrécit pour tenir sur un téléphone, et grandit sur un grand écran.
 	local function ajuster()
-		echelle.Scale = math.clamp(math.min((gui.AbsoluteSize.Y - 12) / HAUT, (gui.AbsoluteSize.X - 12) / LARGE), 0.45, 1)
+		echelle.Scale = math.clamp(math.min((gui.AbsoluteSize.Y - 12) / HAUT, (gui.AbsoluteSize.X - 12) / LARGE), 0.45, 1.5)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajuster)
 	remplir()

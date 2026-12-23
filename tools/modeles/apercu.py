@@ -1,6 +1,7 @@
 """Aperçu du robot animé par le vrai code Luau, sans Roblox.
   lune run dev/tests/demarche.test.luau poses.json
   python3 tools/modeles/apercu.py poses.json dossier [--images 20,80] [--vue persp|cote|dessus|face] [--res 700]
+  python3 tools/modeles/apercu.py poses.json dossier --images 0 --schema     vu de dessus, une image détourée par partie (tools/interface.py)
 Écrit dossier/<vue>_<image>.png (toutes les images sans --images). Une image peut porter une arme
 (Arme = {Nom, Place}) ou un second robot, comme une épave tenue (Autre = {Corps, Tete...})."""
 import argparse, json, math, os, re
@@ -15,7 +16,7 @@ VUES = {"persp": (0.9, 1.1, 0.55), "cote": (1, 0, 0.08), "dessus": (0, -0.01, 1)
 a = argparse.ArgumentParser()
 for x in ("poses", "dossier"): a.add_argument(x)
 a.add_argument("--images"); a.add_argument("--vue", default="persp"); a.add_argument("--res", type=int, default=700)
-a.add_argument("--qualite", type=int, default=16); a.add_argument("--cadre", type=float, default=17); a.add_argument("--part", default="0/1")
+a.add_argument("--qualite", type=int, default=16); a.add_argument("--cadre", type=float, default=17); a.add_argument("--part", default="0/1"); a.add_argument("--schema", action="store_true")
 a = a.parse_args()
 
 def mat(nom, c, rough=.45, metal=0., emit=0.):
@@ -105,7 +106,7 @@ g.from_pydata([(x, y, f(y)) for y in ys for x in (-60, 60)], [], [(2 * i, 2 * i 
 gm = mat("sol", (.2, .23, .28), .9); nt = gm.node_tree; ch = nt.nodes.new("ShaderNodeTexChecker"); ch.inputs["Scale"].default_value = .25
 ch.inputs["Color1"].default_value = (.17, .19, .23, 1); ch.inputs["Color2"].default_value = (.23, .26, .31, 1)
 tc = nt.nodes.new("ShaderNodeTexCoord"); nt.links.new(tc.outputs["Object"], ch.inputs["Vector"]); nt.links.new(ch.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
-g.materials.append(gm); lien("sol", g)
+g.materials.append(gm); sol = lien("sol", g)
 
 s.render.engine = "CYCLES"; s.cycles.samples = a.qualite; s.cycles.use_denoising = True; s.cycles.max_bounces = 3
 s.render.threads_mode = "AUTO"; s.render.use_persistent_data = True
@@ -134,4 +135,13 @@ for i in nums[k::n]:
         if "Bras" in im: o.matrix_world = cf(im["Bras"]) @ Matrix.Translation((x, .15 - long / 2, 0)) @ Matrix.Diagonal((l, long, h, 1))
     r = im["Racine"]; cible = Vector((r[0], -r[2], r[1] + 1.6)); v = Vector(VUES.get(a.vue, (1, 0, 0))).normalized()
     cam.location = cible + v * 80; cam.rotation_euler = (-v).to_track_quat("-Z", "Y").to_euler()
+    if a.schema:  # Corps, Tete (avec le canon) et Patte1 à Patte8, chacun seul sur fond transparent
+        cible = Vector((r[0], -r[2], 0)); cam.location = cible + Vector((0, 0, 80)); cam.rotation_euler = (0, 0, 0)
+        sol.hide_render = True; s.render.film_transparent = True; s.render.resolution_y = int(a.res * 1.125); cam.data.sensor_fit = "HORIZONTAL"
+        for o, *_ in rails: o.hide_render = True
+        for partie in ["Corps", "Tete"] + [f"Patte{q + 1}" for q in range(8)]:
+            for o, seg, q, _ in objs:
+                o.hide_render = partie != (f"Patte{q + 1}" if q is not None else "Corps" if seg == "Corps" else "Tete")
+            s.render.filepath = os.path.abspath(os.path.join(a.dossier, partie + ".png")); bpy.ops.render.render(write_still=True)
+        break
     s.render.filepath = os.path.abspath(os.path.join(a.dossier, f"{a.vue}_{i:04}.png")); bpy.ops.render.render(write_still=True)

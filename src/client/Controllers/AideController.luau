@@ -3,19 +3,17 @@
 -- cache d'une touche, et au-dessus du panneau ce qu'on peut faire tout de suite. CombatController dit quoi montrer.
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
+local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
 
 local AideController = {}
 
 -- `Touche` : une action des paramètres, ou Bouger, Lancer. `Vif` : bat pour attirer l'œil.
 export type Conseil = { Touche: string, Texte: string, Vif: boolean? }
-type Ligne = { Cadre: Frame, Fond: Frame, Touche: TextLabel, Texte: TextLabel }
+type Ligne = { Cadre: Frame, Fond: ImageLabel, Touche: TextLabel, Texte: TextLabel }
 
-local FOND = Color3.fromRGB(24, 27, 33)
-local GRIS = Color3.fromRGB(55, 60, 70)
-local BLANC = Color3.new(1, 1, 1)
+local C, P = Habillage.Couleurs, Habillage.Polices
+local Accent, BLANC = C.Accent, C.Blanc
 
 -- Au clavier et à la manette, les touches sont celles des paramètres. Au doigt : le nom des boutons à l'écran.
 local TACTILE: { [string]: string } = {
@@ -41,19 +39,19 @@ local LISTE = {
 	{ "Reglages", "Paramètres" },
 	{ "Cacher", "Cacher les touches" },
 }
-local LARGEUR, HAUT_LIGNE = 268, 25
+local LARGEUR, HAUT_LIGNE = 290, 25
 
 local gui: ScreenGui
-local panneau: Frame
+local panneau: ImageLabel
 local taille: UIScale
-local boutonAide: TextButton
+local boutonAide: Habillage.Bouton
 local rangee: Frame
 local tailleRangee: UIScale
 local lignes: { [string]: Ligne } = {}
 local appareil: PreferencesController.Appareil = "Clavier"
 local ouvert: boolean? -- choix du joueur ; nil : celui des paramètres
 local affiche = "" -- conseils déjà dessinés
-local pastilles: { Frame } = {}
+local pastilles: { ImageLabel } = {}
 
 local function nomDe(cle: string): string
 	if appareil == "Tactile" then
@@ -84,44 +82,6 @@ local function nomDe(cle: string): string
 	return PreferencesController.nomDe(PreferencesController.touche(cle, appareil))
 end
 
-local function arrondir(objet: Instance, rayon: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, rayon)
-	c.Parent = objet
-end
-
-local function ecrire(parent: Instance, corps: number, gras: boolean): TextLabel
-	local t = Instance.new("TextLabel")
-	t.BackgroundTransparency = 1
-	t.Font = if gras then Enum.Font.GothamBold else Enum.Font.GothamMedium
-	t.TextSize = corps
-	t.TextColor3 = BLANC
-	t.Parent = parent
-	return t
-end
-
--- Dessin d'une touche de clavier, large comme son nom.
-local function capsule(parent: Instance, haut: number, corps: number): (Frame, TextLabel)
-	local f = Instance.new("Frame")
-	f.AutomaticSize = Enum.AutomaticSize.X
-	f.Size = UDim2.fromOffset(haut, haut)
-	f.BackgroundColor3 = GRIS
-	f.BorderSizePixel = 0
-	f.Parent = parent
-	arrondir(f, 6)
-	local bord = Instance.new("UIStroke")
-	bord.Color = BLANC
-	bord.Transparency = 0.6
-	bord.Parent = f
-	local marge = Instance.new("UIPadding")
-	marge.PaddingLeft, marge.PaddingRight = UDim.new(0, 7), UDim.new(0, 7)
-	marge.Parent = f
-	local t = ecrire(f, corps, true)
-	t.AutomaticSize = Enum.AutomaticSize.X
-	t.Size = UDim2.fromOffset(0, haut)
-	return f, t
-end
-
 local function nommer()
 	for cle, ligne in lignes do
 		ligne.Touche.Text = nomDe(cle)
@@ -138,31 +98,36 @@ end
 -- maintenant. `conseils` : ce qu'on peut faire tout de suite.
 function AideController.montrer(piloter: boolean, textes: { [string]: string }, vives: { [string]: boolean }, conseils: { Conseil })
 	local tactile = appareil == "Tactile"
+	if tactile and #conseils > 2 then
+		conseils = { conseils[1], conseils[2] } -- peu de place : l'essentiel, assez grand pour être lu
+	end
 	local montre = ouvert
 	if montre == nil then
 		montre = PreferencesController.valeurs().ListeTouches and not tactile
 	end
 	panneau.Visible = piloter and montre == true
-	boutonAide.Visible = piloter and tactile
+	boutonAide.Objet.Visible = piloter and tactile
 	rangee.Visible = #conseils > 0
 
 	local camera = workspace.CurrentCamera
 	local ecran = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-	local haut = #LISTE * HAUT_LIGNE + 40
+	local haut = #LISTE * HAUT_LIGNE + 56
 	-- PC et manette : à droite, au-dessus de l'état de l'adversaire. Téléphone : au milieu, le temps de lire.
 	panneau.AnchorPoint = if tactile then Vector2.new(0.5, 0.5) else Vector2.new(1, 1)
-	panneau.Position = if tactile then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 1, -224)
-	taille.Scale = math.clamp((ecran.Y - (if tactile then 60 else 300)) / haut, 0.55, 1)
-	-- La rangée tient entre les deux schémas du bas (ou du haut, sur téléphone) : elle rétrécit s'il le faut.
+	local grand = Habillage.grand(ecran)
+	panneau.Position = if tactile then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 1, -22 - 268 * grand)
+	taille.Scale = math.clamp((ecran.Y - (if tactile then 60 else 82 + 268 * grand)) / haut, 0.55, grand)
+	-- La rangée tient au-dessus des jauges, entre les deux schémas du bas (entre les pouces, sur téléphone) : elle rétrécit s'il le faut.
+	local _, milieu, place = Habillage.doigt(ecran, PreferencesController.valeurs().BoutonsTactiles)
 	local large = rangee.AbsoluteSize.X / tailleRangee.Scale
-	tailleRangee.Scale = math.clamp((ecran.X - (if tactile then 350 else 470)) / math.max(large, 1), 0.5, if tactile then 0.8 else 1)
-	rangee.Position = if tactile then UDim2.new(0.5, 0, 0, 172) else UDim2.new(0.5, 0, 1, -72)
+	tailleRangee.Scale = math.clamp((if tactile then place + 30 else ecran.X - 500 * grand) / math.max(large, 1), 0.5, if tactile then 0.8 else grand)
+	rangee.Position = if tactile then UDim2.new(0, milieu, 1, -62) else UDim2.new(0.5, 0, 1, -18 - 58 * grand)
 	if panneau.Visible then
 		for _, l in LISTE do
 			local cle = l[1]
 			local ligne = lignes[cle]
 			ligne.Texte.Text = textes[cle] or l[2]
-			ligne.Fond.BackgroundColor3 = if vives[cle] then battre(Accent, Color3.fromRGB(235, 70, 60)) else GRIS
+			ligne.Fond.ImageColor3 = if vives[cle] then battre(Accent, C.Rouge) else C.Touche
 			ligne.Texte.TextColor3 = if vives[cle] then Color3.fromRGB(255, 205, 150) else BLANC
 		end
 	end
@@ -180,14 +145,10 @@ function AideController.montrer(piloter: boolean, textes: { [string]: string }, 
 		end
 		table.clear(pastilles)
 		for i, c in conseils do
-			local groupe = Instance.new("Frame")
+			local groupe = Habillage.plaque(nil, "Bouton", UDim2.new(), UDim2.fromOffset(0, 40), C.Sombre)
 			groupe.AutomaticSize = Enum.AutomaticSize.X
-			groupe.Size = UDim2.fromOffset(0, 38)
-			groupe.BackgroundColor3 = FOND
-			groupe.BackgroundTransparency = 0.25
 			groupe.LayoutOrder = i
 			groupe.Parent = rangee
-			arrondir(groupe, 10)
 			local ordre = Instance.new("UIListLayout")
 			ordre.FillDirection = Enum.FillDirection.Horizontal
 			ordre.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -195,25 +156,22 @@ function AideController.montrer(piloter: boolean, textes: { [string]: string }, 
 			ordre.Padding = UDim.new(0, 8)
 			ordre.Parent = groupe
 			local marge = Instance.new("UIPadding")
-			marge.PaddingLeft, marge.PaddingRight = UDim.new(0, 6), UDim.new(0, 12)
+			marge.PaddingLeft, marge.PaddingRight, marge.PaddingBottom = UDim.new(0, 8), UDim.new(0, 14), UDim.new(0, 3)
 			marge.Parent = groupe
-			local fond, touche = capsule(groupe, 27, 15)
-			fond.LayoutOrder = 1
-			touche.Text = nomDe(c.Touche)
-			local t = ecrire(groupe, 16, true)
+			local touche = Habillage.capsule(groupe, 27, 17)
+			touche.Fond.LayoutOrder = 1
+			touche.Texte.Text = nomDe(c.Touche)
+			local t = Habillage.texte(groupe, c.Texte, 19, P.Gras, UDim2.new(), UDim2.fromOffset(0, 36))
+			t.TextTruncate = Enum.TextTruncate.None
 			t.AutomaticSize = Enum.AutomaticSize.X
-			t.Size = UDim2.fromOffset(0, 38)
 			t.LayoutOrder = 2
-			t.Text = c.Texte
 			if c.Vif then
 				table.insert(pastilles, groupe)
-				fond.BackgroundColor3 = FOND
 			end
 		end
 	end
 	for _, p in pastilles do
-		p.BackgroundColor3 = battre(Accent, Color3.fromRGB(235, 70, 60))
-		p.BackgroundTransparency = 0
+		p.ImageColor3 = battre(Accent, C.Rouge)
 	end
 end
 
@@ -222,38 +180,26 @@ local function basculer()
 end
 
 function AideController.demarrer()
-	gui = Instance.new("ScreenGui")
-	gui.Name = "Aide"
-	gui.ResetOnSpawn = false
-
-	panneau = Instance.new("Frame")
+	gui = Habillage.ecran("Aide")
+	panneau = Habillage.plaque(gui, "Plaque", UDim2.new(), UDim2.fromOffset(LARGEUR, 0))
 	panneau.Name = "Touches"
-	panneau.Size = UDim2.fromOffset(LARGEUR, 0)
 	panneau.AutomaticSize = Enum.AutomaticSize.XY
-	panneau.BackgroundColor3 = FOND
-	panneau.BackgroundTransparency = 0.25
 	panneau.Visible = false
-	panneau.Parent = gui
-	arrondir(panneau, 12)
 	taille = Instance.new("UIScale")
 	taille.Parent = panneau
 	local marge = Instance.new("UIPadding")
-	marge.PaddingTop, marge.PaddingBottom = UDim.new(0, 10), UDim.new(0, 10)
-	marge.PaddingLeft, marge.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
+	marge.PaddingTop, marge.PaddingBottom = UDim.new(0, 14), UDim.new(0, 14)
+	marge.PaddingLeft, marge.PaddingRight = UDim.new(0, 16), UDim.new(0, 16)
 	marge.Parent = panneau
 	local pile = Instance.new("UIListLayout")
 	pile.SortOrder = Enum.SortOrder.LayoutOrder
 	pile.Parent = panneau
-	local titre = ecrire(panneau, 14, true)
-	titre.Size = UDim2.fromOffset(LARGEUR - 24, 20)
-	titre.TextXAlignment = Enum.TextXAlignment.Left
-	titre.TextColor3 = Accent
-	titre.Text = "TOUCHES"
+	Habillage.texte(panneau, "TOUCHES", 18, P.Titre, UDim2.new(), UDim2.fromOffset(LARGEUR - 32, 24), Accent)
 	for i, l in LISTE do
 		local cadre = Instance.new("Frame")
 		cadre.BackgroundTransparency = 1
 		cadre.AutomaticSize = Enum.AutomaticSize.X
-		cadre.Size = UDim2.fromOffset(LARGEUR - 24, HAUT_LIGNE)
+		cadre.Size = UDim2.fromOffset(LARGEUR - 32, HAUT_LIGNE)
 		cadre.LayoutOrder = i
 		cadre.Parent = panneau
 		local ordre = Instance.new("UIListLayout")
@@ -262,20 +208,19 @@ function AideController.demarrer()
 		ordre.SortOrder = Enum.SortOrder.LayoutOrder
 		ordre.Padding = UDim.new(0, 8)
 		ordre.Parent = cadre
-		local fond, touche = capsule(cadre, 20, 12)
-		local texte = ecrire(cadre, 13, false)
+		local touche = Habillage.capsule(cadre, 21, 14)
+		local texte = Habillage.texte(cadre, "", 16, P.Texte, UDim2.new(), UDim2.fromOffset(0, HAUT_LIGNE))
+		texte.TextTruncate = Enum.TextTruncate.None
 		texte.AutomaticSize = Enum.AutomaticSize.X
-		texte.Size = UDim2.fromOffset(0, HAUT_LIGNE)
-		texte.TextXAlignment = Enum.TextXAlignment.Left
 		texte.LayoutOrder = 2
-		lignes[l[1]] = { Cadre = cadre, Fond = fond, Touche = touche, Texte = texte }
+		lignes[l[1]] = { Cadre = cadre, Fond = touche.Fond, Touche = touche.Texte, Texte = texte }
 	end
 
 	rangee = Instance.new("Frame")
 	rangee.Name = "Conseils"
 	rangee.AnchorPoint = Vector2.new(0.5, 1)
 	rangee.AutomaticSize = Enum.AutomaticSize.X
-	rangee.Size = UDim2.fromOffset(0, 38)
+	rangee.Size = UDim2.fromOffset(0, 40)
 	rangee.BackgroundTransparency = 1
 	rangee.Visible = false
 	rangee.Parent = gui
@@ -288,26 +233,11 @@ function AideController.demarrer()
 	ligne.Padding = UDim.new(0, 10)
 	ligne.Parent = rangee
 
-	boutonAide = Instance.new("TextButton")
-	boutonAide.Name = "Ouvrir"
-	boutonAide.AnchorPoint = Vector2.new(0.5, 0)
-	boutonAide.Position = UDim2.new(0.5, 192, 0, 5) -- à droite des boutons du haut
-	boutonAide.Size = UDim2.fromOffset(36, 36)
-	boutonAide.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
-	boutonAide.TextColor3 = BLANC
-	boutonAide.Font = Enum.Font.GothamBold
-	boutonAide.TextSize = 19
-	boutonAide.Text = "?"
-	boutonAide.Visible = false
-	boutonAide.Selectable = false
-	boutonAide.Parent = gui
-	arrondir(boutonAide, 18)
-	local bord = Instance.new("UIStroke")
-	bord.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	bord.Color = Accent
-	bord.Thickness = 2
-	bord.Parent = boutonAide
-	boutonAide.Activated:Connect(basculer)
+	boutonAide = Habillage.bouton(gui, "Ouvrir", "", UDim2.new(), UDim2.fromOffset(46, 38), C.Sombre, "Aide")
+	Habillage.ranger(boutonAide, "Aide", true)
+	boutonAide.Objet.Visible = false
+	boutonAide.Objet.Selectable = false
+	boutonAide.Objet.Activated:Connect(basculer)
 	PreferencesController.lier("Cacher", function(etat)
 		if etat == Enum.UserInputState.Begin then
 			basculer()

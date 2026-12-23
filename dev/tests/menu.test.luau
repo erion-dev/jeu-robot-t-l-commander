@@ -70,17 +70,12 @@ local function v(): any
 	return vraies.valeurs()
 end
 local function avis(): string
-	for _, t in ecran.tous(cadre, "TextLabel") do
-		if t.Parent == cadre and t.Text ~= "PARAMÈTRES" then
-			return t.Text
-		end
-	end
-	return ""
+	return cadre:WaitForChild("Avis").Text
 end
 local function appuyer(ou: any, texte: string)
-	for _, b in ecran.tous(ou, "TextButton") do
-		if b.Text == texte then
-			ecran.tirer(b, "Activated")
+	for _, t in ecran.tous(ou, "TextLabel") do
+		if t.Text == texte and t.Parent:IsA("ImageButton") then
+			ecran.tirer(t.Parent, "Activated")
 			return
 		end
 	end
@@ -99,7 +94,7 @@ local function visible(texte: string): boolean
 end
 local vues: { any } = {}
 local function photo(nom: string, bas: number?)
-	table.insert(vues, { Nom = nom, Bas = bas or 0, Arbre = ecran.arbre(cadre) })
+	table.insert(vues, { Nom = nom, Bas = bas or 0, Taille = { 1090, 712 }, Arbre = ecran.arbre(cadre) })
 end
 
 for _, nom in { "Touches", "Caméra", "Son et écran", "Viseur" } do
@@ -116,13 +111,16 @@ local function verifier()
 	ecran.tirer(images, "RenderStepped", 1 / 60)
 end
 local boutons = ecran.tous(page, "TextButton")
+for _, b in ecran.tous(page, "ImageButton") do
+	table.insert(boutons, b)
+end
 assert(#boutons > 80, `{#boutons} boutons`)
 for _, b in boutons do
 	ecran.tirer(b, "Activated")
 	verifier()
 end
 for _, z in boutons do
-	if z.Text == "" and not z.AutoButtonColor then
+	if z:IsA("TextButton") and z.Text == "" and not z.AutoButtonColor then
 		for _, x in { 5000, -5000, 640 } do
 			local doigt = { UserInputType = Enum.UserInputType.Touch, Position = { X = x, Y = 0 } }
 			ecran.tirer(z, "InputBegan", doigt)
@@ -208,7 +206,7 @@ end
 
 -- Taper dans une case ne ferme pas le menu ; tout remettre et fermer marchent encore.
 appuyer(cadre, "Tout remettre\npar défaut")
-appuyer(cadre, "X")
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
 assert(not Menu.ouvert() and #ecran.envois == 1 and ecran.envois[1][1] == "Preferences")
 
 if process.args[1] then

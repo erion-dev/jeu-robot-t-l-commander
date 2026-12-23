@@ -7,9 +7,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
 local Modes = require(ReplicatedStorage.Shared.Modes)
 local DecorController = require(script.Parent.DecorController)
+local Habillage = require(script.Parent.Habillage)
 local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
 local SonController = require(script.Parent.SonController)
@@ -17,15 +17,13 @@ local ZoneController = require(script.Parent.ZoneController)
 
 local PartieController = {}
 
-local FOND = Color3.fromRGB(24, 27, 33)
-local BLANC = Color3.new(1, 1, 1)
-local ROUGE = Color3.fromRGB(235, 70, 60)
-local BLEU = Color3.fromRGB(90, 170, 255)
+local C, P = Habillage.Couleurs, Habillage.Polices
+local BLANC, ROUGE, BLEU = C.Blanc, C.Rouge, C.Bleu
 local COULEURS: { [PartieVue.Camp]: Color3 } = { Moi = BLEU, Eux = ROUGE, Neutre = BLANC }
 local MENACE = Color3.fromRGB(255, 70, 50) -- le mur du battle royale
 local CADENCE = 0.1 -- secondes entre deux lectures de la fiche
 
-type Case = { Cadre: Frame, Titre: TextLabel, Valeur: TextLabel, Plein: Frame }
+type Case = { Cadre: ImageLabel, Titre: TextLabel, Valeur: TextLabel, Jauge: Habillage.Jauge }
 
 local joueur = Players.LocalPlayer
 local gui: ScreenGui
@@ -37,8 +35,10 @@ local sous: TextLabel
 local grand: TextLabel
 local petit: TextLabel
 local gonfle: UIScale
-local boutonRejouer: TextButton
-local boutonSuivant: TextButton
+local bande: Frame -- derrière un résultat, d'un bord à l'autre de l'écran
+local lignes: { ImageLabel } = {} -- ses deux bandes de chantier
+local boutonRejouer: Habillage.Bouton
+local boutonSuivant: Habillage.Bouton
 local repere: BillboardGui
 local but: Attachment -- où flotte le repère vers la zone
 local distance: TextLabel
@@ -208,76 +208,42 @@ end
 
 -- ---- L'écran
 
-local function ecrire(parent: Instance, nom: string, corps: number, place: UDim2, taille: UDim2): TextLabel
-	local t = Instance.new("TextLabel")
-	t.Name = nom
-	t.BackgroundTransparency = 1
-	t.Position = place
-	t.Size = taille
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = corps
-	t.TextColor3 = BLANC
-	t.Text = ""
-	t.Parent = parent
-	return t
-end
-
-local function arrondir(objet: Instance, rayon: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, rayon)
-	c.Parent = objet
+local function ecrire(parent: Instance, nom: string, corps: number, police: Font, place: UDim2, taille: UDim2): TextLabel
+	local e = Habillage.centrer(Habillage.texte(parent, "", corps, police, place, taille))
+	e.Name = nom
+	return e
 end
 
 local function case(x: number, aGauche: boolean): Case
-	local cadre = Instance.new("Frame")
+	local cadre = Habillage.plaque(barre, "Plaque", UDim2.fromOffset(x, 0), UDim2.fromOffset(160, 46))
 	cadre.Name = if aGauche then "Gauche" else "Droite"
-	cadre.Position = UDim2.fromOffset(x, 0)
-	cadre.Size = UDim2.fromOffset(118, 40)
-	cadre.BackgroundColor3 = FOND
-	cadre.BackgroundTransparency = 0.2
-	cadre.BorderSizePixel = 0
-	cadre.Parent = barre
-	arrondir(cadre, 10)
-	local titre = ecrire(cadre, "Titre", 12, UDim2.fromOffset(if aGauche then 10 else 44, 4), UDim2.fromOffset(64, 28))
+	local titre = ecrire(cadre, "Titre", 16, P.Titre, UDim2.fromOffset(if aGauche then 16 else 66, 9), UDim2.fromOffset(78, 20))
 	titre.TextXAlignment = if aGauche then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
-	titre.TextTruncate = Enum.TextTruncate.AtEnd
-	local valeur = ecrire(cadre, "Valeur", 22, UDim2.fromOffset(if aGauche then 62 else 6, 3), UDim2.fromOffset(50, 30))
+	titre.TextColor3 = C.Pale
+	local valeur = ecrire(cadre, "Valeur", 30, P.Choc, UDim2.fromOffset(if aGauche then 94 else 12, 3), UDim2.fromOffset(54, 32))
+	Habillage.ajuster(valeur, 30) -- « 10/10 » est long
 	valeur.TextXAlignment = if aGauche then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left
-	local plein = Instance.new("Frame")
-	plein.Name = "Plein"
-	plein.AnchorPoint = Vector2.new(if aGauche then 0 else 1, 0)
-	plein.Position = UDim2.fromOffset(if aGauche then 10 else 108, 34)
-	plein.Size = UDim2.fromOffset(0, 3)
-	plein.BorderSizePixel = 0
-	plein.Parent = cadre
-	return { Cadre = cadre, Titre = titre, Valeur = valeur, Plein = plein }
+	local jauge = Habillage.jauge(cadre, UDim2.fromOffset(12, 36), UDim.new(1, -24), 4)
+	jauge.Plein.AnchorPoint = Vector2.new(if aGauche then 0 else 1, 0)
+	jauge.Plein.Position = UDim2.fromScale(if aGauche then 0 else 1, 0)
+	return { Cadre = cadre, Titre = titre, Valeur = valeur, Jauge = jauge }
 end
 
 local function remplir(c: Case, x: PartieVue.Case?)
 	c.Cadre.Visible = x ~= nil
 	if x then
 		c.Titre.Text, c.Valeur.Text = x.Titre, x.Valeur
-		c.Valeur.TextColor3, c.Plein.BackgroundColor3 = COULEURS[x.Camp], COULEURS[x.Camp]
-		c.Plein.Size = UDim2.fromOffset(98 * math.clamp(x.Part, 0, 1), 3)
+		c.Valeur.TextColor3 = COULEURS[x.Camp]
+		Habillage.remplir(c.Jauge, x.Part, COULEURS[x.Camp])
 	end
 end
 
-local function bouton(nom: string, y: UDim, taille: UDim2, couleur: Color3, faire: () -> ()): TextButton
-	local b = Instance.new("TextButton")
-	b.Name = nom
-	b.AnchorPoint = Vector2.new(0.5, 0)
-	b.Position = UDim2.new(UDim.new(0.5, 0), y)
-	b.Size = taille
-	b.BackgroundColor3 = couleur
-	b.BorderSizePixel = 0
-	b.TextColor3 = BLANC
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 15
-	b.Visible = false
-	b.Selectable = false -- à la manette : une touche
-	b.Parent = gui
-	arrondir(b, 10)
-	b.Activated:Connect(function()
+local function bouton(nom: string, y: UDim, taille: UDim2, couleur: Color3, icone: string, faire: () -> ()): Habillage.Bouton
+	local b = Habillage.bouton(gui, nom, " ", UDim2.new(UDim.new(0.5, 0), y), taille, couleur, icone)
+	b.Objet.AnchorPoint = Vector2.new(0.5, 0)
+	b.Objet.Visible = false
+	b.Objet.Selectable = false -- à la manette : une touche
+	b.Objet.Activated:Connect(function()
 		faire()
 	end)
 	return b
@@ -303,12 +269,16 @@ function PartieController.dessiner(v: PartieVue.Vue?)
 	grand.Visible = texte ~= ""
 	petit.Text = if v and v.Petit then v.Petit else ""
 	petit.Visible = petit.Text ~= ""
-	boutonRejouer.Visible = v ~= nil and v.Rejouer
-	boutonRejouer.Text = "Rejouer" .. PreferencesController.indice("Invoquer")
+	bande.Visible = v ~= nil and grand.Visible and (v.Etat == "Fin" or v.Etat == "Pause")
+	boutonRejouer.Objet.Visible = v ~= nil and v.Rejouer
+	boutonRejouer.Texte.Text = "Rejouer" .. PreferencesController.indice("Invoquer")
 	if not v then
 		return
 	end
 	grand.TextColor3 = COULEURS[v.Ton]
+	for _, l in lignes do
+		l.ImageColor3 = if v.Ton == "Neutre" then C.Accent else COULEURS[v.Ton]
+	end
 	remplir(gauche, v.Gauche)
 	remplir(droite, v.Droite)
 	milieu.Text, sous.Text = v.Milieu, v.Sous
@@ -352,80 +322,87 @@ local function rafraichir()
 	choisir()
 	PartieController.dessiner(vue)
 	sonner(vue)
-	boutonSuivant.Visible = suivi ~= nil and vue ~= nil and vue.Etat ~= "Fin"
+	boutonSuivant.Objet.Visible = suivi ~= nil and vue ~= nil and vue.Etat ~= "Fin"
 	if suivi then
-		boutonSuivant.Text = `Tu regardes {suivi:GetAttribute("Titre") or "un robot"} · suivant{PreferencesController.indice("Frapper")}`
+		boutonSuivant.Texte.Text = `Tu regardes {suivi:GetAttribute("Titre") or "un robot"} · suivant{PreferencesController.indice("Frapper")}`
 	end
 end
 
 function PartieController.interface(parent: Instance)
-	gui = Instance.new("ScreenGui")
-	gui.Name = "Partie"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 2
+	gui = Habillage.ecran("Partie", 2)
 
 	barre = Instance.new("Frame")
 	barre.Name = "Barre"
 	barre.AnchorPoint = Vector2.new(0.5, 0)
-	barre.Position = UDim2.new(0.5, 0, 0, 46) -- sous les deux boutons du haut
-	barre.Size = UDim2.fromOffset(376, 40)
+	barre.Position = UDim2.new(0.5, 0, 0, 50) -- sous les boutons du haut
+	barre.Size = UDim2.fromOffset(476, 52)
 	barre.BackgroundTransparency = 1
 	barre.Visible = false
 	barre.Parent = gui
-	gauche, droite = case(0, true), case(258, false)
-	local centre = Instance.new("Frame")
+	gauche, droite = case(0, true), case(316, false)
+	local centre = Habillage.plaque(barre, "Bouton", UDim2.fromOffset(164, 0), UDim2.fromOffset(148, 52), C.Sombre)
 	centre.Name = "Milieu"
-	centre.Position = UDim2.fromOffset(122, 0)
-	centre.Size = UDim2.fromOffset(132, 40)
-	centre.BackgroundColor3 = FOND
-	centre.BackgroundTransparency = 0.2
-	centre.BorderSizePixel = 0
-	centre.Parent = barre
-	arrondir(centre, 10)
-	milieu = ecrire(centre, "Temps", 15, UDim2.fromOffset(0, 3), UDim2.new(1, 0, 0, 20))
-	sous = ecrire(centre, "Sous", 11, UDim2.fromOffset(0, 22), UDim2.new(1, 0, 0, 14))
-	sous.TextColor3 = Color3.fromRGB(200, 205, 214)
+	milieu = ecrire(centre, "Temps", 22, P.Choc, UDim2.fromOffset(6, 5), UDim2.new(1, -12, 0, 24))
+	Habillage.ajuster(milieu, 26) -- « CHACUN POUR SOI » est long
+	sous = ecrire(centre, "Sous", 16, P.Gras, UDim2.fromOffset(6, 28), UDim2.new(1, -12, 0, 17))
+	sous.TextColor3 = Color3.fromRGB(222, 227, 235)
 
-	grand = ecrire(gui, "Grand", 58, UDim2.fromScale(0.5, 0.36), UDim2.new(0.94, 0, 0, 64))
+	bande = Instance.new("Frame")
+	bande.Name = "Bande"
+	bande.AnchorPoint = Vector2.new(0.5, 0.5)
+	bande.Position = UDim2.new(0.5, 0, 0.36, 12)
+	bande.Size = UDim2.new(1, 0, 0, 142)
+	bande.BackgroundColor3 = C.Noir
+	bande.BackgroundTransparency = 0.25
+	bande.BorderSizePixel = 0
+	bande.Visible = false
+	bande.Parent = gui
+	local bords = Instance.new("UIGradient") -- elle s'efface vers les côtés
+	bords.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(0.7, 0), NumberSequenceKeypoint.new(1, 1) })
+	bords.Parent = bande
+	for _, y in { 0, 1 } do
+		local l = Habillage.danger(bande, UDim2.fromScale(0, y), UDim2.new(1, 0, 0, 9))
+		l.AnchorPoint = Vector2.new(0, y)
+		bords:Clone().Parent = l
+		table.insert(lignes, l)
+	end
+
+	grand = ecrire(gui, "Grand", 76, P.Choc, UDim2.fromScale(0.5, 0.36), UDim2.new(0.94, 0, 0, 78))
 	grand.AnchorPoint = Vector2.new(0.5, 0.5)
-	grand.Font = Enum.Font.GothamBlack
-	grand.TextScaled = true -- un nom long rétrécit sur un petit écran
-	local borne = Instance.new("UITextSizeConstraint")
-	borne.MaxTextSize = 58
-	borne.Parent = grand
+	Habillage.ajuster(grand, 76) -- un nom long rétrécit sur un petit écran
 	gonfle = Instance.new("UIScale")
 	gonfle.Parent = grand
-	petit = ecrire(gui, "Petit", 18, UDim2.new(0.5, 0, 0.36, 36), UDim2.new(0.9, 0, 0, 46))
+	petit = ecrire(gui, "Petit", 23, P.Gras, UDim2.new(0.5, 0, 0.36, 34), UDim2.new(0.9, 0, 0, 52))
 	petit.AnchorPoint = Vector2.new(0.5, 0)
 	petit.TextWrapped = true
+	petit.TextTruncate = Enum.TextTruncate.None
 	petit.TextYAlignment = Enum.TextYAlignment.Top
-	for _, t in { grand, petit } do
-		local bord = Instance.new("UIStroke")
-		bord.Color = FOND
-		bord.Thickness = 2
-		bord.Transparency = 0.35
-		bord.Parent = t
-	end
-	boutonRejouer = bouton("Rejouer", UDim.new(0.36, 86), UDim2.fromOffset(190, 40), Accent, PartieController.rejouer)
-	boutonSuivant = bouton("Suivant", UDim.new(0, 92), UDim2.fromOffset(340, 30), FOND, PartieController.suivant)
-	boutonSuivant.BackgroundTransparency = 0.2
-	boutonSuivant.TextSize = 13
+	Habillage.cerner(grand, 3)
+	Habillage.cerner(petit, 2)
+	boutonRejouer = bouton("Rejouer", UDim.new(0.36, 92), UDim2.fromOffset(210, 44), C.Accent, "Retour", PartieController.rejouer)
+	boutonSuivant = bouton("Suivant", UDim.new(0, 108), UDim2.fromOffset(380, 32), C.Sombre, "Camera", PartieController.suivant)
+	boutonSuivant.Texte.FontFace, boutonSuivant.Texte.TextSize = P.Gras, 17
 
 	repere = Instance.new("BillboardGui")
 	repere.Name = "VersLaZone"
 	repere.AlwaysOnTop = true
-	repere.Size = UDim2.fromOffset(130, 26)
+	repere.Size = UDim2.fromOffset(150, 40)
 	repere.Enabled = false
 	repere.ResetOnSpawn = false
-	distance = ecrire(repere, "Distance", 15, UDim2.new(), UDim2.fromScale(1, 1))
-	distance.BackgroundTransparency = 0.25
-	distance.BackgroundColor3 = FOND
-	arrondir(distance, 8)
+	repere.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	Habillage.plaque(repere, "Plaque", UDim2.new(), UDim2.fromScale(1, 1))
+	distance = ecrire(repere, "Distance", 18, P.Titre, UDim2.new(), UDim2.fromScale(1, 1))
 	-- Téléphone étroit : les scores rétrécissent pour laisser la place au schéma du robot, en haut à gauche.
 	local echelle = Instance.new("UIScale")
 	echelle.Parent = barre
 	local function ajuster()
-		echelle.Scale = math.clamp(gui.AbsoluteSize.X / 800, 0.72, 1)
+		local k, dessous = Habillage.scores(gui.AbsoluteSize + Vector2.new(0, 36)) -- la barre de Roblox
+		echelle.Scale = k
+		boutonSuivant.Objet.Position = UDim2.new(0.5, 0, 0, dessous)
+		-- Un résultat s'écrit au tiers de l'écran, jamais sur les scores.
+		local y = math.max(gui.AbsoluteSize.Y * 0.36, dessous + 64)
+		grand.Position, petit.Position = UDim2.new(0.5, 0, 0, y), UDim2.new(0.5, 0, 0, y + 34)
+		bande.Position, boutonRejouer.Objet.Position = UDim2.new(0.5, 0, 0, y + 12), UDim2.new(0.5, 0, 0, y + 92)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajuster)
 	gui.Parent = parent

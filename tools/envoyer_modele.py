@@ -5,6 +5,7 @@ src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de
   python3 tools/envoyer_modele.py Arachnide --textures   (textures seules)
   python3 tools/envoyer_modele.py Arachnide --forme      (forme seule : dépliage inchangé)
   python3 tools/envoyer_modele.py --effets               (textures de assets/effets, pareil)
+  python3 tools/envoyer_modele.py --interface            (images de assets/interface, pareil)
   python3 tools/envoyer_modele.py --matieres             (matières de assets/matieres, pareil ; donne assets/variantes)
 
 Les textures assets/textures/<Nom>_<Jeu>_<Genre>.png donnent assets/Surfaces.model.json
@@ -117,6 +118,8 @@ def main():
         return lot("--effets", "effets", "Image", "image/png")
     if "--viseurs" in sys.argv:
         return lot("--viseurs", "viseurs", "Image", "image/png")
+    if "--interface" in sys.argv:
+        return lot("--interface", "interface", "Image", "image/png")
     if "--matieres" in sys.argv:
         return matieres(sys.argv[sys.argv.index("--matieres") + 1:])
     nom = sys.argv[1]
