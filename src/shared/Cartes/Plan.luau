@@ -40,6 +40,10 @@ export type Lampe = {
 }
 export type Enclos = { Rayon: number } | { Min: Vector2, Max: Vector2 } -- rond, ou rectangle (X, Z)
 export type Porte = { Vers: string, Cadre: CFrame }
+-- Métal en fusion : une surface qui coule vers +Z de son cadre (`Chute` : une colonne debout qui tombe).
+export type Coulee = { Cadre: CFrame, Taille: Vector3, Chute: boolean, Vitesse: number }
+-- Étincelles : en continu, ou une poignée à chaque coup du marteau-pilon (`Coup`).
+export type Gerbe = { Place: Vector3, Large: number, Force: number, Coup: boolean? }
 export type Carte = {
 	Nom: string,
 	Titre: string,
@@ -53,6 +57,8 @@ export type Carte = {
 	Robots: { Robot },
 	Lampes: { Lampe },
 	Portes: { Porte },
+	Coulees: { Coulee },
+	Gerbes: { Gerbe },
 	Departs: { CFrame }, -- places de départ des robots, au sol, tournées vers le centre
 	Pilotes: { CFrame }, -- où se tiennent les joueurs
 	Largages: { Vector3 }, -- où tombent les armes
@@ -100,6 +106,19 @@ local CONTOURS: { [string]: { { any } } } = {
 	Turbine = {},
 	Helice = {},
 	Tuyaux = {},
+	-- Grandes pièces de la fonderie (tools/modeles/forge.py).
+	Fourneau = { { "Cylindre", V(31, 62, 31), V(0, 31, 0) }, { "Bloc", V(13.4, 12.6, 7), V(0, 6.3, -13.6) }, { "Bloc", V(9.4, 1.7, 9), V(0, 0.85, -17.6) } },
+	Poche = { { "Cylindre", V(15, 16, 15), V(0, 8, 0) } },
+	Rouage = { { "Bloc", V(19.4, 8, 3), V(0, 0, 0) }, { "Bloc", V(15.4, 14, 3), V(0, 0, 0) }, { "Bloc", V(8.4, 19, 3), V(0, 0, 0) } },
+	Lingots = { { "Bloc", V(11.4, 7.2, 11.2), V(0, 3.6, 0) } },
+	Cowper = { { "Cylindre", V(13, 54, 13), V(0, 27, 0) } },
+	Pilon = { { "Bloc", V(20.8, 34, 10), V(0, 17, 0) } },
+	Moule = { { "Cylindre", V(48, 2.4, 48), V(0, 1.2, 0) }, { "Cylindre", V(13.2, 7.4, 13.2), V(0, 3.7, 0) } },
+	Arcade = { { "Bloc", V(32, 24, 3.8), V(0, 12, -0.3) } },
+	Masse = {},
+	Conduit = {},
+	Poutre = {},
+	Chaine = {},
 }
 
 function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, enclos: Enclos, limite: number, bord: number): Carte
@@ -116,6 +135,8 @@ function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, 
 		Robots = {},
 		Lampes = {},
 		Portes = {},
+		Coulees = {},
+		Gerbes = {},
 		Departs = {},
 		Pilotes = {},
 		Largages = {},
@@ -169,6 +190,21 @@ function Plan.piece(c: Carte, nom: string, cadre: CFrame, taille: (number | Vect
 		end
 	end
 	return p
+end
+
+-- Rivière de métal en fusion, à plat, qui coule vers +Z de `cadre` (le dessus du métal est à la hauteur du cadre).
+function Plan.canal(c: Carte, cadre: CFrame, large: number, long: number, couleur: Color3, vitesse: number)
+	Plan.bloc(c, V(large, 0.5, long), cadre * C(0, -0.25, 0), "Neon", couleur, true)
+	table.insert(c.Coulees, { Cadre = cadre, Taille = V(large, 0.05, long), Chute = false, Vitesse = vitesse })
+end
+
+-- Colonne de métal qui tombe, de `haut` à `bas`.
+function Plan.chute(c: Carte, haut: Vector3, bas: number, large: number, couleur: Color3)
+	local long = haut.Y - bas
+	local cadre = C(haut - V(0, long / 2, 0))
+	Plan.cylindre(c, large, long, cadre, "Neon", couleur, true)
+	table.insert(c.Coulees, { Cadre = cadre, Taille = V(large, long, large), Chute = true, Vitesse = 26 })
+	table.insert(c.Gerbes, { Place = haut - V(0, long, 0), Large = large, Force = 1 })
 end
 
 type OptionsLampe = { Vers: Vector3?, Ombre: boolean?, Angle: number?, Tube: Vector3?, Clignote: boolean? }

@@ -1,132 +1,186 @@
 --!strict
--- La fonderie : là où les robots sont coulés. De nuit, éclairée par le métal en fusion ; deux terrasses de chaque côté.
+-- La fonderie : là où les robots sont coulés. Une nef géante, de nuit, éclairée par le métal en fusion. Au fond, le haut fourneau ;
+-- au centre, le moule d'un robot que remplit une poche pendue au pont roulant ; deux terrasses de chaque côté, avec leurs marteaux-pilons.
 
 local Plan = require(script.Parent.Plan)
 
 local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local rad = math.rad
 local SOMBRE, ORANGE, BRAISE = Plan.Sombre, Plan.Orange, Plan.Braise
-local LARGE, LONG = 104, 80 -- demi-côtés : faces intérieures des murs
+local LARGE, LONG = 128, 96 -- demi-côtés : le pied des murs
+local MUR = 24 -- hauteur des murs ; les pilotes sont juste au-dessus
 local METAL = Color3.fromRGB(255, 120, 34)
+local COULE = Color3.fromRGB(255, 150, 50) -- métal qui tombe : plus chaud
+local FOSSE = 44 -- les deux rivières de métal, à cette distance du milieu
 
-local c = Plan.carte("Fonderie", "LA FONDERIE", "Attention, c'est chaud", V(-3000, 0, 0), { Min = Vector2.new(-LARGE + 1.2, -LONG + 1.2), Max = Vector2.new(LARGE - 1.2, LONG - 1.2) }, 142, 92)
+local c = Plan.carte("Fonderie", "LA FONDERIE", "Attention, c'est chaud", V(-3000, 0, 0), { Min = Vector2.new(-LARGE + 2.2, -LONG + 2.2), Max = Vector2.new(LARGE - 2.2, LONG - 2.2) }, 176, 112)
 
-Plan.bloc(c, V(250, 4, 204), C(0, -2, 0), "Grille", Color3.fromRGB(112, 114, 124))
-Plan.bloc(c, V(100, 0.5, 96), C(0, -0.2, 0), "Pont", Color3.fromRGB(98, 100, 110), true)
+-- Sol : de grandes dalles, et entre elles de vraies fosses où coule le métal.
+local DALLE, CENTRE = Color3.fromRGB(134, 134, 142), Color3.fromRGB(118, 118, 126)
+for _, x in { -1, 1 } do
+	Plan.bloc(c, V(104, 4, 240), C(x * 100, -2, 0), "Grille", DALLE)
+	Plan.bloc(c, V(36, 4, 240), C(x * 22, -2, 0), "Pont", CENTRE)
+end
+Plan.bloc(c, V(8, 4, 144), C(0, -2, 48), "Pont", CENTRE)
+Plan.bloc(c, V(8, 4, 40), C(0, -2, -102), "Pont", CENTRE)
 
--- Le métal en fusion coule du fond vers l'avant, au ras du sol, sous des barres.
-local function canal(cadre: CFrame, large: number, long: number)
-	Plan.bloc(c, V(large + 1.4, 0.5, long), cadre * C(0, -0.13, 0), "Blindage", SOMBRE, true)
-	Plan.bloc(c, V(large, 0.5, long - 0.6), cadre * C(0, -0.1, 0), "Neon", METAL, true)
-	local n = math.floor(long / 3)
+-- Fosse : le métal en contrebas, un rebord de chaque côté, des poutrelles par-dessus. On marche sur une plaque invisible.
+local function fosse(cadre: CFrame, large: number, long: number)
+	Plan.canal(c, cadre * C(0, -1.3, 0), large, long, METAL, 3)
+	Plan.bloc(c, V(large, 0.6, long), cadre * C(0, -0.3, 0), "Blindage", SOMBRE).Contour = true
+	for _, x in { -1, 1 } do
+		Plan.bloc(c, V(1.6, 0.6, long), cadre * C(x * (large / 2 + 0.4), -0.14, 0), "Blindage", SOMBRE, true)
+	end
+	local n = math.floor(long / 6)
 	for i = 1, n do
-		Plan.bloc(c, V(large + 1, 0.3, 0.7), cadre * C(0, 0.12, (i - (n + 1) / 2) * long / n), "Blindage", SOMBRE, true)
+		Plan.bloc(c, V(large, 0.7, 1.3), cadre * C(0, -0.36, (i - (n + 1) / 2) * long / n), "Blindage", SOMBRE, true)
 	end
 end
 for _, x in { -1, 1 } do
-	canal(C(x * 30, 0, 0), 5, 156)
+	fosse(C(x * FOSSE, 0, 0), 8, 192)
 end
-canal(C(0, 0, 36), 4, 56)
-canal(C(0, 0, -50) * A(0, math.pi / 2, 0), 4, 54)
+fosse(C(0, 0, -53), 8, 58)
 
--- Terrasses : une marche, puis une autre.
+-- Terrasses : une marche, puis une autre, bordées de blindage et de lumière.
 for _, x in { -1, 1 } do
-	Plan.bloc(c, V(18, 2.4, 116), C(x * 65, 1.2, 0), "Pont", Color3.fromRGB(112, 116, 126))
-	Plan.bloc(c, V(30, 4.8, 160), C(x * 89, 2.4, 0), "Pont", Color3.fromRGB(120, 124, 134))
-	Plan.bloc(c, V(0.5, 0.5, 116), C(x * 55.95, 2, 0), "Neon", ORANGE, true)
-	Plan.bloc(c, V(0.5, 0.5, 160), C(x * 73.95, 4.4, 0), "Neon", ORANGE, true)
+	Plan.bloc(c, V(26, 2.4, 152), C(x * 85, 1.2, 0), "Pont", Color3.fromRGB(132, 134, 142))
+	Plan.bloc(c, V(40, 4.8, 200), C(x * 116, 2.4, 0), "Pont", Color3.fromRGB(142, 144, 152))
+	Plan.bloc(c, V(0.4, 0.5, 152), C(x * 71.9, 1.7, 0), "Neon", ORANGE, true)
+	Plan.bloc(c, V(0.4, 0.5, 192), C(x * 95.9, 4.1, 0), "Neon", ORANGE, true)
+	for i = -4, 4 do
+		Plan.bloc(c, V(1.2, 2.2, 3), C(x * 71.9, 1.15, i * 18), "Blindage", SOMBRE, true)
+		Plan.bloc(c, V(1.2, 2.2, 3), C(x * 95.9, 3.6, i * 22), "Blindage", SOMBRE, true)
+	end
 end
 
--- Murs : 13 pans de long, 10 de large.
+-- Murs : travées de 32, verrières rougeoyantes. Au-dessus, le balcon des pilotes puis le haut de la nef.
 local function mur(cadre: CFrame, n: number, e: number) -- e : décalage, les coins se recouvrent sans scintiller
 	for i = 1, n do
-		Plan.piece(c, "Mur", cadre * C((i - (n + 1) / 2) * 16, 0, 0), V(1, 1.35, 1), { Lueur = BRAISE })
+		local x = (i - (n + 1) / 2) * 32
+		Plan.piece(c, "Arcade", cadre * C(x, 0, 0), nil, { Lueur = BRAISE })
+		Plan.piece(c, "Rambarde", cadre * C(x - 8, MUR + 0.2, 1.6), V(2, 1, 1))
+		Plan.piece(c, "Rambarde", cadre * C(x + 8, MUR + 0.2, 1.6), V(2, 1, 1))
+		-- Contreforts du haut, un par pilier.
+		Plan.bloc(c, V(5, 62, 3), cadre * C(x + 16, 55, 15.5), "Blindage", SOMBRE, true)
 	end
-	Plan.barriere(c, V(n * 16 + 4, 40, 1), cadre * C(0, 36, 0))
-	Plan.bloc(c, V(n * 16 + 30, 1, 14), cadre * C(0, 15.7 - e, 8), "Pont", Color3.fromRGB(100, 104, 114))
-	for i = 1, n do
-		Plan.piece(c, "Rambarde", cadre * C((i - (n + 1) / 2) * 16, 16.2, 1.8), V(2, 1, 1))
+	Plan.barriere(c, V(n * 32 + 4, 46, 1), cadre * C(0, MUR + 23, 0))
+	Plan.bloc(c, V(n * 32 + 34, 1, 17), cadre * C(0, MUR - 0.3 - e, 9.4), "Pont", Color3.fromRGB(100, 104, 114))
+	Plan.bloc(c, V(n * 32 + 38, 88, 3), cadre * C(0, 44 - e, 18.5), "Blindage", Color3.fromRGB(116, 110, 120))
+	Plan.bloc(c, V(n * 32 + 34, 0.7, 0.7), cadre * C(0, 48, 16.8), "Neon", BRAISE, true)
+end
+local NORD, SUD = C(0, 0, -LONG) * A(0, math.pi, 0), C(0, 0, LONG)
+local EST, OUEST = C(LARGE, 0, 0) * A(0, math.pi / 2, 0), C(-LARGE, 0, 0) * A(0, -math.pi / 2, 0)
+mur(NORD, 8, 0)
+mur(SUD, 8, 0)
+mur(EST, 6, 0.04)
+mur(OUEST, 6, 0.04)
+
+-- Le haut fourneau : sa bouche nourrit la fosse du milieu. Deux tours de chauffe de chaque côté, reliées par de grosses conduites.
+Plan.piece(c, "Fourneau", C(0, 0, -LONG - 1) * A(0, math.pi, 0), 1.2, { Lueur = METAL })
+Plan.canal(c, C(0, 1.1, -74), 7.6, 9, COULE, 3)
+Plan.lampe(c, V(0, 10, -66), BRAISE, 60, 6)
+table.insert(c.Gerbes, { Place = V(0, 4, -74), Large = 7, Force = 0.6 })
+for _, x in { -1, 1 } do
+	Plan.piece(c, "Cowper", C(x * 34, 0, -LONG + 4) * A(0, math.pi, 0), nil, { Lueur = BRAISE })
+	Plan.piece(c, "Cowper", C(x * 56, 0, -LONG + 1) * A(0, math.pi, 0), V(1.1, 1.2, 1.1), { Lueur = BRAISE })
+	Plan.piece(c, "Conduit", C(x * 45, 58, -LONG + 2), V(1.1, 1.1, 1.1), { Leger = true })
+	Plan.piece(c, "Conduit", C(x * 21, 50, -LONG + 3) * A(0, 0, rad(x * -14)), V(0.9, 1, 1), { Leger = true })
+end
+
+-- Au centre : le moule d'un robot. La poche verse dans sa cuve, pendue au pont roulant.
+Plan.piece(c, "Moule", C(0, 0, 0), nil, { Lueur = METAL })
+Plan.piece(c, "Poche", C(0, 20, 0), 1.15, { Lueur = METAL })
+Plan.chute(c, V(0, 20, 0), 6.6, 2.3, COULE)
+Plan.lampe(c, V(0, 13, 0), BRAISE, 60, 5)
+for _, x in { -1, 1 } do
+	Plan.cylindre(c, 0.7, 16, C(x * 4.1, 61, 0), "Blindage", SOMBRE, true)
+end
+Plan.bloc(c, V(16, 6, 22), C(0, 72, 0), "Blindage", SOMBRE, true)
+Plan.bloc(c, V(16.4, 1, 22.4), C(0, 70.4, 0), "Neon", ORANGE, true)
+for _, z in { -9, 9 } do
+	for i = -1.5, 1.5 do
+		Plan.piece(c, "Poutre", C(i * 72, 66, z), V(2.25, 1.8, 1.6), { Leger = true })
 	end
-	Plan.bloc(c, V(n * 16 + 30, 46, 3), cadre * C(0, 23 - e, 16.5), "Blindage", Color3.fromRGB(98, 98, 112))
-end
-mur(C(0, 0, -LONG) * A(0, math.pi, 0), 13, 0)
-mur(C(0, 0, LONG), 13, 0)
-mur(C(LARGE, 0, 0) * A(0, math.pi / 2, 0), 10, 0.04)
-mur(C(-LARGE, 0, 0) * A(0, -math.pi / 2, 0), 10, 0.04)
-
--- Le grand creuset, au-dessus du mur du fond, verse son métal dans le canal.
-local grand = C(0, 26, -LONG - 7)
-Plan.piece(c, "Creuset", grand, 2.4, { Leger = true, Lueur = METAL })
-Plan.bloc(c, V(3.4, 40, 1.2), C(0, 20, -LONG + 1.6), "Neon", METAL, true)
-Plan.bloc(c, V(6, 1.4, 9), C(0, 40.4, -LONG - 2) * A(rad(-8), 0, 0), "Blindage", SOMBRE, true)
-Plan.lampe(c, V(0, 14, -LONG + 7), BRAISE, 50, 3.2)
-for _, x in { -1, 1 } do
-	Plan.lampe(c, V(x * 30, 6, 42), BRAISE, 44, 2)
-	Plan.lampe(c, V(x * 30, 6, -26), BRAISE, 44, 2)
-	Plan.lampe(c, V(x * 84, 30, 0), Plan.Froid, 60, 2.6, { Vers = V(x * 50, 0, 0), Angle = 110, Ombre = x > 0 })
 end
 
--- À couvert. Tout est symétrique : personne n'a le meilleur côté.
+-- La charpente : quatre fermes, et un toit ouvert au milieu par où entre la nuit.
+for _, z in { -84, -46, 46, 84 } do
+	for i = -1.5, 1.5 do
+		Plan.piece(c, "Poutre", C(i * 72, 80, z), V(2.25, 1.8, 1.4), { Leger = true })
+	end
+end
 for _, x in { -1, 1 } do
-	Plan.piece(c, "Creuset", C(x * 44, 0, -28) * A(0, math.pi / 2, 0), nil, { Lueur = METAL })
-	Plan.piece(c, "Creuset", C(x * 17, 0, 62) * A(0, x * 0.5, 0), 0.8, { Lueur = METAL })
-	Plan.piece(c, "Citerne", C(x * 43, 0, 30) * A(0, x, 0), nil, { Lueur = BRAISE })
-	Plan.piece(c, "Citerne", C(x * 46, 0, 66) * A(0, x * 2, 0), 0.9, { Lueur = BRAISE })
-	Plan.piece(c, "Barriere", C(x * 15, 0, 14) * A(0, rad(x * 70), 0), nil, { Lueur = BRAISE })
-	Plan.piece(c, "Barriere", C(x * 43, 0, 4) * A(0, rad(x * -80), 0), nil, { Lueur = BRAISE })
-	Plan.piece(c, "Pilier", C(x * 16, 0, -20), 0.9, { Lueur = BRAISE })
-	Plan.piece(c, "Pilier", C(x * 14, 0, 36), 0.8, { Lueur = BRAISE })
-	Plan.piece(c, "Conteneur", C(x * 44, 0, -62) * A(0, x * 1.2, 0), nil, { Teinte = Color3.fromRGB(255, 190, 150), Lueur = BRAISE })
+	Plan.bloc(c, V(112, 1.6, 236), C(x * 98, 93, 0) * A(0, 0, rad(x * -7)), "Tole", Color3.fromRGB(128, 116, 114), true)
+	Plan.bloc(c, V(2.4, 3, 236), C(x * 42, 99, 0), "Blindage", SOMBRE, true)
+end
+for _, p in { { -58, 40, 22 }, { 62, 46, -30 }, { -24, 44, 62 }, { 30, 50, 52 }, { -76, 48, -52 }, { 84, 42, 58 } } do
+	Plan.piece(c, "Chaine", C(p[1], p[2], p[3]) * A(0, p[1], 0), V(1.6, 1.5, 1.6), { Leger = true })
+end
+
+-- À couvert, tout en grand. Tout est symétrique : personne n'a le meilleur côté.
+for _, x in { -1, 1 } do
+	-- La nef : roues dentées à demi enterrées, lingots qui refroidissent, creusets et cuves.
+	Plan.piece(c, "Rouage", C(x * 27, 1.5, 39) * A(0, rad(x * 58), 0) * A(0, 0, rad(7)), 1.3, { Lueur = BRAISE })
+	Plan.piece(c, "Lingots", C(x * 23, 0, -44) * A(0, rad(x * 24), 0), 1.35, { Lueur = METAL })
+	Plan.piece(c, "Creuset", C(x * 61, 0, -36) * A(0, rad(x * 70), 0), 1.6, { Lueur = METAL })
+	Plan.piece(c, "Citerne", C(x * 60, 0, 40) * A(0, x, 0), V(1.7, 1.75, 1.7), { Lueur = BRAISE })
+	Plan.piece(c, "Barriere", C(x * 57, 0, 2) * A(0, rad(x * -80), 0), 1.45, { Lueur = BRAISE })
+	Plan.piece(c, "Lingots", C(x * 61, 0, 76) * A(0, rad(x * -18), 0), 1.35, { Lueur = METAL })
+	Plan.piece(c, "Conteneur", C(x * 24, 0, 77) * A(0, rad(x * 62), 0), 1.35, { Teinte = Color3.fromRGB(255, 190, 150), Lueur = BRAISE })
 	-- Première terrasse.
-	Plan.piece(c, "Barriere", C(x * 66, 2.4, 22) * A(0, rad(x * 82), 0), nil, { Lueur = BRAISE })
-	Plan.piece(c, "Caisse", C(x * 63, 2.4, -14) * A(0, x * 0.4, 0))
-	-- Seconde terrasse.
-	Plan.piece(c, "Barriere", C(x * 84, 4.8, 34) * A(0, math.pi / 2, 0), nil, { Lueur = BRAISE })
-	Plan.piece(c, "Barriere", C(x * 84, 4.8, -34) * A(0, math.pi / 2, 0), nil, { Lueur = BRAISE })
-	Plan.piece(c, "Conteneur", C(x * 90, 4.8, 2) * A(0, x * 0.12, 0), nil, { Teinte = Color3.fromRGB(200, 206, 220), Lueur = BRAISE })
-	Plan.piece(c, "Caisse", C(x * 82, 4.8, -12) * A(0, x * 0.3, 0))
-	Plan.piece(c, "Caisse", C(x * 95, 4.8, -46) * A(0, x * 0.1, 0))
-	Plan.piece(c, "Pilier", C(x * 62, 0, 70), 0.95, { Lueur = BRAISE })
-	Plan.piece(c, "Pilier", C(x * 62, 0, -70), 0.95, { Lueur = BRAISE })
-	for _, z in { -56, -24, 24, 56 } do
-		Plan.piece(c, "Tuyaux", C(x * (LARGE - 2.6), 11.4, z) * A(0, x * math.pi / 2, 0))
+	Plan.piece(c, "Barriere", C(x * 84, 2.4, 33) * A(0, rad(x * 82), 0), 1.45, { Lueur = BRAISE })
+	Plan.piece(c, "Caisse", C(x * 82, 2.4, -20) * A(0, x * 0.4, 0), 1.6)
+	Plan.piece(c, "Caisse", C(x * 84, 2.4, -62) * A(0, x * 0.2, 0), 1.6)
+	-- Seconde terrasse : le marteau-pilon frappe un lingot rouge.
+	local pilon = C(x * 116, 4.8, 0) * A(0, x * math.pi / 2, 0)
+	Plan.piece(c, "Pilon", pilon, V(1.15, 1.1, 1.15), { Lueur = BRAISE })
+	Plan.bloc(c, V(3, 1.6, 6), pilon * C(0, 7.6, 0), "Neon", METAL, true)
+	Plan.piece(c, "Masse", pilon * C(0, 8.4, 0), 1.1, { Leger = true, Anime = "Frappe" })
+	table.insert(c.Gerbes, { Place = (pilon * C(0, 8.4, 0)).Position, Large = 5, Force = 1, Coup = true })
+	Plan.lampe(c, V(x * 104, 13, 0), BRAISE, 48, 3.4)
+	Plan.piece(c, "Barriere", C(x * 106, 4.8, 42) * A(0, math.pi / 2, 0), 1.45, { Lueur = BRAISE })
+	Plan.piece(c, "Barriere", C(x * 106, 4.8, -42) * A(0, math.pi / 2, 0), 1.45, { Lueur = BRAISE })
+	Plan.piece(c, "Citerne", C(x * 116, 4.8, 84) * A(0, x * 2, 0), V(1.7, 1.75, 1.7), { Lueur = BRAISE })
+	Plan.piece(c, "Citerne", C(x * 116, 4.8, -84) * A(0, x * 4, 0), V(1.7, 1.75, 1.7), { Lueur = BRAISE })
+	-- Lumière des fosses, et la nuit qui tombe du toit.
+	Plan.lampe(c, V(x * FOSSE, 7, 52), BRAISE, 58, 3.4)
+	Plan.lampe(c, V(x * FOSSE, 7, -50), BRAISE, 58, 3.4)
+	-- Lueur qui monte vers la charpente.
+	Plan.lampe(c, V(x * 78, 50, -58), BRAISE, 60, 2.4)
+	Plan.lampe(c, V(x * 78, 50, 58), BRAISE, 60, 2.4)
+	Plan.lampe(c, V(x * 74, 56, 0), Plan.Froid, 60, 4, { Vers = V(x * 66, 0, 0), Angle = 120, Ombre = x > 0 })
+	-- Au-dessus du balcon : deux roues géantes qui s'entraînent, et la conduite de vapeur.
+	local cote = if x > 0 then EST else OUEST
+	for k, z in { -16.9, 16.9 } do
+		Plan.piece(c, "Rouage", cote * C(z, 54, 13) * A(0, 0, rad(if k == 1 then 0 else 11.25)), 1.8, { Leger = true, Anime = if k == 1 then "Engrenage" else "Contraire", Lueur = BRAISE })
 	end
-	for _, z in { -48, 0, 48 } do
-		local cadre = C(x * (LARGE + 14.5), 20, z) * A(0, x * math.pi / 2, 0)
-		Plan.piece(c, "Turbine", cadre, 1.2, { Lueur = BRAISE })
-		Plan.piece(c, "Helice", cadre * C(0, 9, 0), 1.2, { Anime = "Tourne", Lueur = BRAISE })
-	end
-	for _, z in { -1, 1 } do
-		Plan.piece(c, "Citerne", C(x * 62, 16, z * (LONG + 9)), 1.7, { Leger = true, Lueur = BRAISE })
+	for _, z in { -64, 64 } do
+		Plan.piece(c, "Conduit", cote * C(z, 40, 11), 1.7, { Leger = true })
+		Plan.piece(c, "Turbine", cote * C(z, 62, 14.5), 2.4, { Leger = true, Lueur = BRAISE })
+		Plan.piece(c, "Helice", cote * C(z, 71 + 0.6, 14.5), 2.4, { Leger = true, Anime = "Tourne", Lueur = BRAISE })
 	end
 end
-Plan.piece(c, "Barriere", C(0, 0, 70), nil, { Lueur = BRAISE })
-Plan.piece(c, "Barriere", C(0, 0, -34), nil, { Lueur = BRAISE })
+Plan.piece(c, "Barriere", C(0, 0, 52), 1.45, { Lueur = BRAISE })
 
--- Charpente et moules suspendus : un robot en cours de montage au bout de deux bras.
-for i = -3, 3 do
-	Plan.bloc(c, V(230, 1.4, 2), C(0, 45, i * 25), "Blindage", SOMBRE, true)
-end
-for _, x in { -1, 1 } do
-	Plan.bloc(c, V(2, 1.4, 184), C(x * 40, 46.4, 0), "Blindage", SOMBRE, true)
-end
-Plan.robot(c, C(0, 27, LONG + 9), 1.9, { Pattes = "90999909", Rayon = 2.4 })
-Plan.piece(c, "Bras", C(-17, 16.2, LONG + 9) * A(0, rad(-90), 0), 1.6, { Leger = true, Anime = "Balance" })
-Plan.piece(c, "Bras", C(17, 16.2, LONG + 9) * A(0, rad(90), 0), 1.6, { Leger = true, Anime = "Balance" })
-Plan.piece(c, "Plateforme", C(0, 16.2, LONG + 9), V(1, 4.4, 0.55), { Leger = true, Lueur = BRAISE })
+-- Au-dessus de l'entrée : un robot géant en cours de montage au bout de deux bras.
+Plan.piece(c, "Plateforme", C(0, MUR + 0.2, LONG + 9), V(1.6, 3.2, 0.7), { Leger = true, Lueur = BRAISE })
+Plan.robot(c, C(0, MUR + 7.8, LONG + 9), 3, { Pattes = "90999909", Rayon = 2.4 })
+Plan.piece(c, "Bras", C(-27, MUR + 0.2, LONG + 9) * A(0, rad(-90), 0), 2.6, { Leger = true, Anime = "Balance" })
+Plan.piece(c, "Bras", C(27, MUR + 0.2, LONG + 9) * A(0, rad(90), 0), 2.6, { Leger = true, Anime = "Balance" })
+Plan.lampe(c, V(0, 56, 78), Plan.Chaud, 60, 2.4, { Vers = V(0, 40, LONG + 9), Angle = 100 })
 
 for _, x in { -1, 1 } do
-	table.insert(c.Departs, Plan.versCentre(V(x * 88, 4.8, 58)))
-	table.insert(c.Departs, Plan.versCentre(V(x * 88, 4.8, -62)))
-	table.insert(c.Pilotes, C(x * (LARGE + 7), 16.2, 0) * A(0, x * math.pi / 2, 0))
-	table.insert(c.Pilotes, C(x * 36, 16.2, LONG + 5))
-	table.insert(c.Pilotes, C(x * 36, 16.2, -LONG - 5) * A(0, math.pi, 0))
+	table.insert(c.Departs, Plan.versCentre(V(x * 108, 4.8, 64)))
+	table.insert(c.Departs, Plan.versCentre(V(x * 108, 4.8, -64)))
+	table.insert(c.Pilotes, C(x * (LARGE + 6), MUR + 0.2, 0) * A(0, x * math.pi / 2, 0))
+	table.insert(c.Pilotes, C(x * 62, MUR + 0.2, LONG + 6))
+	table.insert(c.Pilotes, C(x * 82, MUR + 0.2, -LONG - 6) * A(0, math.pi, 0))
 end
-table.insert(c.Departs, C(0, 0, 54))
-table.insert(c.Departs, C(0, 0, -64) * A(0, math.pi, 0))
+table.insert(c.Departs, C(0, 0, 66))
+table.insert(c.Departs, C(0, 0, -56) * A(0, math.pi, 0))
 for _, p in {
-	{ 0, 0, 2 }, { 0, 0, -44 }, { 18, 0, 48 }, { -18, 0, 48 }, { 65, 2.4, 4 }, { -65, 2.4, 4 }, { 65, 2.4, -40 }, { -65, 2.4, -40 },
-	{ 78, 4.8, 18 }, { -78, 4.8, 18 }, { 30, 0, -72 }, { -30, 0, -72 },
+	{ 14, 2.4, 0 }, { -14, 2.4, 0 }, { 0, 0, -36 }, { 30, 0, 60 }, { -30, 0, 60 }, { 84, 2.4, 6 }, { -84, 2.4, 6 }, { 84, 2.4, -42 }, { -84, 2.4, -42 },
+	{ 104, 4.8, 24 }, { -104, 4.8, 24 }, { 38, 0, -68 }, { -38, 0, -68 },
 } do
 	table.insert(c.Largages, V(p[1], p[2], p[3]))
 end
@@ -135,13 +189,14 @@ c.Ambiance = {
 	Heure = 21.5,
 	Latitude = 20,
 	Force = 1.1,
-	Ambiant = Color3.fromRGB(74, 66, 84),
-	Dehors = Color3.fromRGB(96, 86, 108),
+	Ambiant = Color3.fromRGB(116, 98, 108),
+	Dehors = Color3.fromRGB(128, 112, 124),
 	Soleil = Color3.fromRGB(0, 0, 0),
-	Exposition = 0.25,
-	Air = { Densite = 0.34, Decalage = 0, Couleur = Color3.fromRGB(120, 78, 66), Fond = Color3.fromRGB(110, 44, 20), Eclat = 0, Brume = 1.6 },
+	Exposition = 0.35,
+	Air = { Densite = 0.3, Decalage = 0, Couleur = Color3.fromRGB(120, 78, 66), Fond = Color3.fromRGB(110, 44, 20), Eclat = 0, Brume = 1.5 },
 	Teinte = { Contraste = 0.14, Saturation = 0.1, Couleur = Color3.fromRGB(255, 244, 236) },
 	Eclat = 0.6,
 	Poussiere = "Braises",
+	Son = "FondFonderie",
 }
 return c

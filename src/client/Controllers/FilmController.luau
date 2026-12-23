@@ -13,7 +13,6 @@ local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
-local Assets = require(Shared.Assets)
 local Liste = require(Shared.Cartes.Liste)
 local Fiche = require(Shared.Film.TelecommandeFiche)
 local Ouverture = require(Shared.Film.Ouverture)
@@ -25,6 +24,7 @@ local EffetsController = require(script.Parent.EffetsController)
 local PreferencesController = require(script.Parent.PreferencesController)
 local ReglagesController = require(script.Parent.ReglagesController)
 local RobotPieces = require(script.Parent.RobotPieces)
+local SonController = require(script.Parent.SonController)
 local Telecommande = require(script.Parent.Telecommande)
 
 local FilmController = {}
@@ -513,16 +513,10 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 	-- Sons prêts, robot monté : pas plus de quelques secondes d'écran noir.
 	local prets = false
 	task.spawn(function()
-		local sons: { Instance } = {}
-		for _, nom in { "FilmNuit", "FilmReveil", "FilmLampe", "FilmMoteur", "FilmTitre", "FilmTension", "Ecrase", "Dash", "Turbo" } do
-			local s = Instance.new("Sound")
-			s.SoundId = `rbxassetid://{(Assets.Sons :: any)[nom]}`
-			table.insert(sons, s)
-		end
+		SonController.charger({ "FilmNuit", "FilmClic", "FilmReveil", "FilmLampe", "FilmMoteur", "FilmTitre", "FilmTension", "Ecrase", "Dash", "Turbo" })
 		if tele then
-			table.insert(sons, tele.Modele)
+			pcall(ContentProvider.PreloadAsync, ContentProvider, { tele.Modele })
 		end
-		pcall(ContentProvider.PreloadAsync, ContentProvider, sons)
 		prets = true
 	end)
 	while os.clock() - attente < 8 and not (prets and AnimationController.monte(robot)) and not saute() do
@@ -566,90 +560,74 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		secousse = math.max(secousse, force * PreferencesController.valeurs().Secousses / 100)
 	end
 	local function jouerSon(nom: string, force: number?, hauteur: number?)
-		local id = (Assets.Sons :: any)[nom]
-		if id == 0 then
-			return
-		end
-		local s = Instance.new("Sound")
-		s.SoundId = `rbxassetid://{id}`
-		s.Volume = force or 0.7
-		s.PlaybackSpeed = hauteur or 1
-		s.SoundGroup = PreferencesController.sons()
-		s.Parent = vue.Gui
-		s:Play()
+		SonController.jouer(nom, vue.Gui, hauteur, force)
 	end
 
 	-- La musique tourne en boucle : elle attend le joueur, et ralentit avec l'image.
-	local musique = Instance.new("Sound")
-	musique.Name = "Musique"
-	musique.SoundId = `rbxassetid://{Assets.Sons.FilmTension}`
-	musique.Looped = true
-	musique.Volume = 0
-	musique.SoundGroup = PreferencesController.sons()
-	musique.Parent = vue.Gui
+	local musique = SonController.boucle("FilmTension", vue.Gui)[1].Son
 
 	local image = depart
 	local titreA: number? = nil
 	local eclat = 0
 	local actions: { [string]: (number) -> () } = {
 		Nuit = function()
-			jouerSon("FilmNuit", 0.9)
+			jouerSon("FilmNuit")
 		end,
 		Clic = function()
-			jouerSon("Marque", 0.6, 0.8)
+			jouerSon("FilmClic")
 			trembler(0.08)
 		end,
 		Antenne = function()
-			jouerSon("Lame", 0.2, 1.9)
+			jouerSon("Marque", 0.8, 1.2)
 		end,
 		Signal = function()
 			local x = image.Tele.Cadre
 			EffetsController.signal(x * ((Fiche.Antenne + Vector3.new(0, 0, -1.4)) * k), x.LookVector)
 		end,
 		Lampes = function(n)
-			jouerSon("FilmLampe", 0.55 + 0.07 * n, 1.08 - 0.05 * n)
+			jouerSon("FilmLampe", 0.7 + 0.08 * n, 1.08 - 0.05 * n)
 			trembler(0.14)
 		end,
 		Reveil = function()
-			jouerSon("FilmReveil", 0.6)
+			jouerSon("FilmReveil")
 		end,
 		Pince = function()
-			jouerSon("Impact", 0.3, 1.5)
+			jouerSon("Geste", 1.1, 1.1)
 		end,
 		Oeil = function()
-			jouerSon("Charge", 0.4, 0.8)
+			jouerSon("Charge", 0.9, 0.8)
 		end,
 		Leve = function()
-			jouerSon("FilmMoteur", 0.35)
+			jouerSon("FilmMoteur", 0.7)
 			trembler(0.2)
 		end,
 		Pied = function()
-			jouerSon("Ecrase", 0.35, 1.2)
+			jouerSon("Pas", 2.4, 0.85)
 			trembler(0.35)
 		end,
 		Pas = function()
-			jouerSon("Impact", 0.22, 0.6 + 0.1 * math.random())
+			jouerSon("Pas", 1.3)
 			trembler(0.16)
 		end,
 		Manche = function()
-			jouerSon("Marque", 0.4, 0.6)
+			jouerSon("Marque", 1, 0.8)
 		end,
 		Elan = function()
-			jouerSon("Dash", 0.7)
+			jouerSon("Dash")
 			trembler(0.35)
 		end,
 		Saut = function()
 			EffetsController.doubleSaut(image.Robot.Cadre.Position - Vector3.new(0, 3, 0))
-			jouerSon("Dash", 0.6, 0.7)
+			jouerSon("Dash", 0.8, 0.8)
 			trembler(0.4)
 		end,
 		Impact = function()
-			jouerSon("Ecrase", 1, 0.8)
+			jouerSon("Ecrase", 1.2, 0.9)
 			trembler(1.5)
 			eclat = 1
 		end,
 		Titre = function()
-			jouerSon("FilmTitre", 0.9)
+			jouerSon("FilmTitre")
 			titreA = os.clock()
 			trembler(0.25)
 		end,

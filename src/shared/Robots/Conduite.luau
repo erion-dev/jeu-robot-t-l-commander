@@ -1,13 +1,16 @@
 --!strict
 -- Fait avancer la racine d'un robot : même code pour un joueur (sur son écran) et pour l'IA (serveur).
 
+local Murs = require(script.Parent.Parent.Cartes.Murs)
 local Reglages = require(script.Parent.Arachnide)
 local Combat = require(script.Parent.Combat)
 local Equilibre = require(script.Parent.Equilibre)
-local Obstacle = require(script.Parent.Obstacle)
 local Turbo = require(script.Parent.Turbo)
 
-export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat }
+-- `Bon` : sa dernière place sûre sur la carte, au niveau des pieds, hors de tout mur.
+export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3? }
+-- Où il roule : les murs de la carte (calculés) et de quoi trouver le sol (rayon qui ne voit que les blocs).
+export type Lieu = { Murs: Murs.Murs, Rayon: RaycastParams }
 
 local Conduite = {}
 
@@ -16,28 +19,42 @@ local TOMBE = 0.2 -- allure maximum pendant une chute : il rampe
 local ESPACE = 9.5 -- distance gardée entre deux robots : leurs pattes ne se mélangent pas
 local ESPACE_ELAN = 7.5 -- pendant un élan : il vient percuter
 local ECARTE = 5 -- studs par seconde, au plus, pour s'écarter
-local BOITE = Reglages.Racine.Taille - Vector3.new(0.6, 0.6, 0.6) -- ce qu'on glisse devant lui pour voir s'il passe
 local PLACE_ELAN = 2 -- studs libres qu'il faut pour s'élancer
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
-	{ Vector3.zero, Vector3.new(2.6, 0, 2.6), Vector3.new(-2.6, 0, 2.6), Vector3.new(2.6, 0, -2.6), Vector3.new(-2.6, 0, -2.6) }
+	{ Vector3.zero, Vector3.new(2.4, 0, 2.4), Vector3.new(-2.4, 0, 2.4), Vector3.new(2.4, 0, -2.4), Vector3.new(-2.4, 0, -2.4) }
+local PLAT = Vector3.new(1, 0, 1)
+local ENFONCE = Reglages.Racine.Hauteur - BAISSE - 0.4 -- son centre n'est jamais plus près du sol
 
 function Conduite.nouvelle(racine: BasePart): Conduite
 	local _, y = racine.CFrame:ToOrientation()
-	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau() }
+	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau(), Bon = nil }
 end
 
--- Hauteur moyenne du sol sous le robot ; nil s'il n'y a rien dessous.
+-- Hauteur moyenne du sol sous le robot ; nil s'il n'y a rien dessous. Au bord d'un toit, seul le toit compte.
 local function hauteurSol(cf: CFrame, rayon: RaycastParams): number?
-	local somme, n = 0, 0
+	local hauteurs: { number } = {}
+	local haute = -math.huge
 	for _, d in COINS do
 		local touche = workspace:Raycast(cf * d, Vector3.new(0, -30, 0), rayon)
 		if touche then
-			somme += touche.Position.Y
+			table.insert(hauteurs, touche.Position.Y)
+			haute = math.max(haute, touche.Position.Y)
+		end
+	end
+	local somme, n = 0, 0
+	for _, y in hauteurs do
+		if y >= haute - Murs.Robot.Bas then
+			somme += y
 			n += 1
 		end
 	end
 	return if n > 0 then somme / n else nil
+end
+
+-- Ses pieds, vus du centre de la carte.
+local function pieds(c: Conduite, r: BasePart, lieu: Lieu): Vector3
+	return r.Position - lieu.Murs.Carte.Centre - Vector3.new(0, Reglages.Racine.Hauteur, 0)
 end
 
 -- Coup reçu : le robot est repoussé, puis freine tout seul.
@@ -83,16 +100,18 @@ function Conduite.sauter(c: Conduite, r: BasePart): boolean
 end
 
 -- Élan : tout droit, à vitesse constante, et il s'arrête net contre un mur. Collé à un mur, il ne part pas.
-function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3, rayon: RaycastParams): boolean
+function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3, lieu: Lieu): boolean
 	if r.Parent == nil or vers.Magnitude < 0.1 or not libre(r.Parent, true) then
 		return false
 	end
-	local place = Obstacle.libre(r.CFrame, BOITE, vers.Unit, PLACE_ELAN, rayon)
-	return place >= PLACE_ELAN and Turbo.dash(c.Turbo, vers.Unit)
+	local depuis = c.Bon or pieds(c, r, lieu)
+	local arrive = lieu.Murs:aller(depuis, depuis + vers.Unit * PLACE_ELAN, Murs.Robot)
+	return (arrive - depuis):Dot(vers.Unit) >= PLACE_ELAN * 0.6 and Turbo.dash(c.Turbo, vers.Unit)
 end
 
--- `voulu` : direction dans le monde, longueur 0 à 1. `turbo` : saut maintenu, pour voler. `rayon` : voir Obstacle.filtre.
-function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, rayon: RaycastParams, turbo: boolean?)
+-- `voulu` : direction dans le monde, longueur 0 à 1. `turbo` : saut maintenu, pour voler. Ses chocs avec la carte
+-- sont calculés ici (Murs) : sa boîte, plus petite, ne touche jamais un mur.
+function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, lieu: Lieu, turbo: boolean?)
 	local modele = r.Parent
 	local moteur = r:FindFirstChild("Moteur") :: LinearVelocity?
 	local cap = r:FindFirstChild("Cap") :: AlignOrientation?
@@ -113,7 +132,26 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		allure, voulu = 0, Vector3.zero -- bouclier brisé : il ne peut plus rien faire
 	end
 
-	local sol = hauteurSol(r.CFrame, rayon)
+	-- Où l'a mis la dernière image ? S'il est entré dans un mur, il en ressort avant qu'on le voie.
+	local ici = pieds(c, r, lieu)
+	-- Une image figée pendant une chute l'a fait passer sous le sol : on cherche depuis sa dernière hauteur.
+	local bon = c.Bon
+	local manque = if bon then lieu.Murs.Carte.Centre.Y + bon.Y + Reglages.Racine.Hauteur - r.Position.Y else 0
+	local sol = hauteurSol(r.CFrame + Vector3.new(0, math.max(manque, 0), 0), lieu.Rayon)
+	local enfonce = if sol then sol + ENFONCE - r.Position.Y else 0
+	if enfonce > 0 then
+		r.CFrame += Vector3.new(0, enfonce, 0)
+		r.AssemblyLinearVelocity *= PLAT
+		ici += Vector3.new(0, enfonce, 0)
+	end
+	if sol and not c.Turbo.Air then
+		ici = Vector3.new(ici.X, sol - lieu.Murs.Carte.Centre.Y, ici.Z) -- à terre, son corps est plus bas que ses pieds
+	end
+	local place = lieu.Murs:conduire(c.Bon, ici, Vector3.zero, dt, Murs.Robot)
+	c.Bon = place
+	if ((place - ici) * PLAT).Magnitude > 0.02 then
+		r.CFrame += (place - ici) * PLAT
+	end
 	local haut = if sol then r.Position.Y - sol - Reglages.Racine.Hauteur else 30
 	local montee, coince = Turbo.avancer(c.Turbo, dt, turbo == true and libre(modele), haut, r.AssemblyLinearVelocity.Y)
 	if montee and not modele:GetAttribute("Prise") then
@@ -142,14 +180,17 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		c.Vitesse = ecarter(modele, r, c.Vitesse, if c.Turbo.Dash > 0 then ESPACE_ELAN else ESPACE)
 	end
 
-	-- Jamais dans un mur, quelle que soit la vitesse.
-	local gene
-	c.Vitesse, gene = Obstacle.glisser(r.CFrame, BOITE, c.Vitesse, dt, rayon)
-	if gene and c.Turbo.Dash > 0 then
-		c.Turbo.Dash = 0
-		if c.Vitesse.Magnitude > Reglages.Vitesse then
-			c.Vitesse = c.Vitesse.Unit * Reglages.Vitesse
+	-- Jamais dans un mur, quelle que soit la vitesse ; son corps s'arrête tout de suite, sans attendre que le moteur freine.
+	local _, permise, gene = lieu.Murs:conduire(place, place, c.Vitesse, dt, Murs.Robot)
+	if gene then
+		c.Vitesse = permise
+		if c.Turbo.Dash > 0 then
+			c.Turbo.Dash = 0
+			if c.Vitesse.Magnitude > Reglages.Vitesse then
+				c.Vitesse = c.Vitesse.Unit * Reglages.Vitesse
+			end
 		end
+		r.AssemblyLinearVelocity = c.Vitesse + Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
 	end
 
 	-- Le robot marche tout de suite dans la bonne direction et se tourne en chemin.

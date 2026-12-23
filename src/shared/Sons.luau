@@ -1,0 +1,206 @@
+--!strict
+-- Tous les sons du jeu. De vrais enregistrements de la bibliothèque Pro Sound Effects (compte vérifié 7462895450), que Roblox met à
+-- disposition gratuitement dans les jeux Roblox : rien à envoyer, l'id suffit. Le commentaire de chaque couche dit ce qu'on entend ; recherche faite
+-- dans le catalogue public le 23/12/2026. Vérifier les ids : python3 tools/sons.py.
+-- Un son = une ou plusieurs couches jouées ensemble (l'attaque, le corps, la traîne). Dans une couche, `Ids` : des prises différentes du
+-- même bruit, tirées au sort sans répéter la dernière ; `Force` : volume ; `Haut` : hauteur au hasard entre ces deux valeurs ; `Retard` : secondes
+-- avant de partir ; `Fin` : coupé en fondu après ce temps.
+
+export type Couche = { Ids: { number }, Force: number, Haut: { number }?, Retard: number?, Fin: number? }
+-- `Loin` : distance où on ne l'entend plus. `Voix` : combien à la fois au plus. `Boucle` : tourne sans fin.
+-- `Suit` : attaché à l'effet qui le joue, il s'arrête avec lui.
+export type Son = { Couches: { Couche }, Loin: number?, Voix: number?, Boucle: boolean?, Suit: boolean? }
+
+local Sons: { [string]: Son } = {
+	-- ---- Le robot bouge
+	Pas = { -- une patte se pose
+		Loin = 120,
+		Voix = 5,
+		Couches = {
+			{ Ids = { 9118240078, 9118242144, 9118240197, 9118241906, 9118240835 }, Force = 0.3, Haut = { 0.8, 0.95 }, Fin = 0.5 }, -- pas de robot, gros chocs de métal
+		},
+	},
+	Geste = { -- le bras part : moteurs
+		Loin = 110,
+		Voix = 3,
+		Couches = {
+			{ Ids = { 9118920576, 9118939273, 9118939725, 9118960198 }, Force = 0.28, Haut = { 0.85, 1 }, Fin = 0.6 }, -- servomoteur grave
+		},
+	},
+	Dash = {
+		Couches = {
+			{ Ids = { 9120006287, 9120006280, 9120009750, 9120007971, 9120009360 }, Force = 0.75, Fin = 0.9 }, -- propulseur : souffle de feu, pression, vibrations
+			{ Ids = { 9113059828, 9113059613, 9113059284 }, Force = 0.35, Haut = { 0.8, 0.95 }, Fin = 0.6 }, -- décharge d'air comprimé
+		},
+	},
+	Turbo = { Boucle = true, Loin = 180, Couches = { { Ids = { 9119413402 }, Force = 0.6 } } }, -- moteur de fusée, grondement continu
+	Ecrase = { -- trois tonnes qui retombent
+		Loin = 280,
+		Couches = {
+			{ Ids = { 9118612306, 9118614453, 9118612942, 9118609396, 9118609517 }, Force = 0.75, Haut = { 0.85, 1 } }, -- énorme choc de roche, débris
+			{ Ids = { 9125672562, 9125672731, 9125671932 }, Force = 0.45, Haut = { 0.6, 0.7 } }, -- masse sur une poutre d'acier, ralentie
+			{ Ids = { 9126009589, 9126009582, 9126009541 }, Force = 0.6 }, -- caisson de basse
+		},
+	},
+
+	-- ---- Les coups
+	Impact = {
+		Voix = 6,
+		Couches = {
+			{ Ids = { 9125672726, 9125672562, 9125672731, 9125672551, 9125671932 }, Force = 0.6, Haut = { 0.88, 1.06 } }, -- masse sur une poutre d'acier
+			{ Ids = { 9118296809, 9118296489, 9118296506 }, Force = 0.4 }, -- robots qui se battent : tôle, grincements
+		},
+	},
+	Arrache = {
+		Couches = {
+			{ Ids = { 9116493803, 9116493799, 9116494033 }, Force = 0.85, Fin = 2.2 }, -- engrenages broyés, métal qui cède, vérins
+			{ Ids = { 9116673944, 9116673771, 9116673678 }, Force = 0.6, Haut = { 0.85, 1 } }, -- gros choc de métal qui racle
+			{ Ids = { 9118994605, 9118994143 }, Force = 0.3, Retard = 0.12, Fin = 1.4 }, -- un servomoteur meurt
+		},
+	},
+	Parade = { -- le bouclier arrête un coup
+		Couches = {
+			{ Ids = { 9119072660, 9119072674 }, Force = 0.7 }, -- bouclier frappé par une épée
+			{ Ids = { 9117879477, 9117879142 }, Force = 0.35, Fin = 0.6 }, -- claquement de ligne à haute tension
+		},
+	},
+	Ferraille = { -- un morceau tombe, rebondit, se ramasse
+		Couches = {
+			{ Ids = { 9116618323, 9116618112, 9116617045 }, Force = 0.45, Haut = { 0.7, 0.85 } }, -- métal qui tombe sur le béton
+		},
+	},
+	Epave = { -- un robot entier s'écroule
+		Loin = 260,
+		Couches = {
+			{ Ids = { 9118199332, 9118199318 }, Force = 0.9 }, -- corps de robot qui tombe
+			{ Ids = { 9116546326, 9116546593 }, Force = 0.5, Fin = 3 }, -- énorme choc de métal, débris
+		},
+	},
+	Lame = {
+		Couches = {
+			{ Ids = { 9119698849, 9119698932, 9119698495, 9119700022 }, Force = 0.6 }, -- passage d'épée, sec et tranchant
+			{ Ids = { 9126229280, 9126229490, 9126229488 }, Force = 0.3, Haut = { 0.9, 1 } }, -- souffle d'air
+		},
+	},
+	Fauche = {
+		Couches = {
+			{ Ids = { 9126229280, 9126229490, 9126229488, 9126229255, 9126229409 }, Force = 0.7, Haut = { 0.72, 0.85 } }, -- gros souffle d'air rapide
+		},
+	},
+	Soudure = { -- une patte se remet
+		Couches = {
+			{ Ids = { 9125822176, 9125822307, 9125822331 }, Force = 0.7 }, -- cliquet de robot : ça s'emboîte
+			{ Ids = { 9114236191, 9114236564 }, Force = 0.55, Retard = 0.18, Fin = 1.1 }, -- arc électrique
+			{ Ids = { 9125672551 }, Force = 0.3, Haut = { 1.2, 1.3 }, Retard = 0.1 },
+		},
+	},
+	Brise = { -- le bouclier vole en éclats
+		Loin = 260,
+		Couches = {
+			{ Ids = { 9114589343, 9114589190, 9114588728 }, Force = 0.8, Fin = 2.4 }, -- énorme verre qui explose, plaques qui vibrent
+			{ Ids = { 9116272374, 9116276946 }, Force = 0.6, Fin = 1.6 }, -- éclair, crépitement
+		},
+	},
+
+	-- ---- Le laser
+	Charge = {
+		Couches = {
+			{ Ids = { 9114236191, 9114236564 }, Force = 0.4, Haut = { 1.1, 1.2 }, Fin = 0.5 }, -- petits arcs électriques
+			{ Ids = { 9118371604, 9118353503 }, Force = 0.25, Haut = { 0.8, 0.9 }, Fin = 0.55 }, -- servomoteur aigu qui monte
+		},
+	},
+	Rafale = {
+		Voix = 8,
+		Couches = {
+			{ Ids = { 9118792735, 9118792577, 9118793089, 9118792338 }, Force = 0.42, Fin = 0.7 }, -- canon à énergie, coup unique
+			{ Ids = { 9117879477, 9117879142 }, Force = 0.25, Haut = { 1, 1.15 }, Fin = 0.3 }, -- claquement de ligne à haute tension
+		},
+	},
+	Rayon = {
+		Suit = true,
+		Couches = {
+			{ Ids = { 9114315137, 9114315051, 9114315023, 9114315242 }, Force = 0.6, Fin = 1.9 }, -- décharge d'énergie, brûlure électrique
+			{ Ids = { 9119582057 }, Force = 0.3, Fin = 1.9 }, -- arcs électriques continus
+		},
+	},
+	LaserTouche = {
+		Voix = 6,
+		Couches = {
+			{ Ids = { 9116275998, 9116276051, 9116274227, 9116275293, 9116279339 }, Force = 0.55, Fin = 0.9 }, -- éclair bref, grésillement
+			{ Ids = { 9119651984, 9119651814, 9119652357, 9119652214 }, Force = 0.35, Haut = { 0.85, 1 } }, -- balle sur une plaque de métal
+		},
+	},
+	Marque = { -- confirmation pour le tireur : petite, nette
+		Voix = 3,
+		Couches = { { Ids = { 9120102763, 9120098454, 9120104199 }, Force = 0.35, Haut = { 1, 1.05 }, Fin = 0.2 } }, -- interrupteur industriel, claquement sec
+	},
+	Plasma = {
+		Couches = {
+			{ Ids = { 9114329767, 9114327931, 9114328779, 9114328016 }, Force = 0.8, Fin = 1.6 }, -- nuage d'énergie qui passe, sifflement
+			{ Ids = { 9126229255, 9126229409 }, Force = 0.4, Haut = { 0.7, 0.8 } },
+		},
+	},
+
+	-- ---- Les explosions
+	Explosion = {
+		Loin = 320,
+		Voix = 4,
+		Couches = {
+			{ Ids = { 9120379494, 9120379112, 9120379114, 9120379848, 9120379843 }, Force = 0.9 }, -- véhicule qui explose, épave qui retombe
+			{ Ids = { 9126009571, 9126009589, 9126009582 }, Force = 0.6 }, -- caisson de basse
+		},
+	},
+	Grenade = {
+		Loin = 600,
+		Voix = 2,
+		Couches = {
+			{ Ids = { 9117876319, 9117876774, 9117876706 }, Force = 1.1 }, -- explosion de cinéma, lourde et brûlante
+			{ Ids = { 9120379636, 9120379269 }, Force = 0.7, Retard = 0.05 }, -- véhicule qui explose
+			{ Ids = { 9116546326, 9116546593 }, Force = 0.45, Retard = 0.35 }, -- débris de métal qui retombent
+		},
+	},
+	Bip = { -- la grenade collée compte
+		Voix = 2,
+		Couches = { { Ids = { 9125531911, 9125530803 }, Force = 0.4, Haut = { 1, 1 }, Fin = 0.25 } }, -- bip électronique sec
+	},
+	Serie = {
+		Voix = 1,
+		Couches = {
+			{ Ids = { 9125484367 }, Force = 0.7 }, -- grand coup sourd, longue résonance
+			{ Ids = { 9125362690 }, Force = 0.35, Retard = 0.06 }, -- enclume
+		},
+	},
+
+	-- ---- À pied et dans les cartes
+	Elan = { Loin = 80, Couches = { { Ids = { 9120728815, 9120729007, 9120728883, 9120729339 }, Force = 0.4 } } }, -- bras lancé dans l'air
+	Pilon = { -- le marteau-pilon frappe son lingot
+		Loin = 170,
+		Voix = 2,
+		Couches = {
+			{ Ids = { 9116892199, 9116892160 }, Force = 0.5, Fin = 4 }, -- coque de navire frappée, résonance grave
+			{ Ids = { 9113058016, 9113058196, 9113057914 }, Force = 0.3, Retard = 0.25 }, -- piston qui relâche son air
+		},
+	},
+	Coulee = { Boucle = true, Loin = 95, Couches = { { Ids = { 9112823552 }, Force = 0.5 } } }, -- lave qui gronde
+	FondHangar = { Boucle = true, Couches = { { Ids = { 9112797280 }, Force = 0.3 } } }, -- hall industriel, mécanique lente
+	FondArene = { Boucle = true, Couches = { { Ids = { 9114057104 }, Force = 0.22 } } }, -- vent léger
+	FondCasse = { Boucle = true, Couches = { { Ids = { 9114057128 }, Force = 0.38 } } }, -- vent du désert, poussière
+	FondFonderie = { Boucle = true, Couches = { { Ids = { 9112796831 }, Force = 0.4 } } }, -- une vraie fonderie, à l'intérieur : machines, sifflements
+	FondEntrepot = { Boucle = true, Couches = { { Ids = { 9112823813 }, Force = 0.16 }, { Ids = { 9112795463 }, Force = 0.3 } } }, -- tube qui bourdonne ; grondement sourd
+
+	-- ---- La cinématique
+	FilmNuit = { Couches = { { Ids = { 9112797280 }, Force = 0.5, Fin = 9.5 } } }, -- présence industrielle, mécanique lente
+	FilmClic = { Couches = { { Ids = { 9119717286 }, Force = 0.8 } } }, -- disjoncteur
+	FilmReveil = { Couches = { { Ids = { 9114583503 }, Force = 0.8 } } }, -- servomoteur géant qui se met en route
+	FilmLampe = {
+		Couches = {
+			{ Ids = { 9119727134, 9119717089, 9119716802 }, Force = 0.9, Haut = { 0.8, 0.9 } }, -- gros interrupteur
+			{ Ids = { 9113561873 }, Force = 0.6, Haut = { 0.8, 0.9 } }, -- loquet de wagon, choc qui résonne
+		},
+	},
+	FilmMoteur = { Couches = { { Ids = { 9116493803 }, Force = 0.8, Fin = 2.4 } } }, -- engrenages et vérins
+	FilmTitre = { Couches = { { Ids = { 9116892160 }, Force = 0.9 }, { Ids = { 9125484526 }, Force = 0.9 } } }, -- coque de navire frappée, grand coup sourd
+	FilmTension = { Boucle = true, Couches = { { Ids = { 9112795571 }, Force = 1 } } }, -- nappe grave et sombre
+}
+
+return Sons

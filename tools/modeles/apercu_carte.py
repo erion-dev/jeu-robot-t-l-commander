@@ -75,6 +75,7 @@ def lire(glb, fiche, prefixe=""):
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     return r
 decor = lire("Decor.glb", "src/shared/Cartes/DecorFiche.luau")
+forge = lire("Forge.glb", "src/shared/Cartes/ForgeFiche.luau"); decor |= forge
 robot = lire("Arachnide.glb", "src/shared/Robots/ArachnideFiche.luau")
 txt = open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read()
 K_TETE, K_PINCE = float(re.search(r"ECHELLE_TETE = ([\d.]+)", txt)[1]), float(re.search(r"EchellePince = ([\d.]+)", txt)[1])
@@ -111,11 +112,20 @@ for b in carte["Blocs"]:
 for l in carte["Lampes"]:
     if l.get("Tube"): pose(forme("Bloc", l["Tube"]), cf(l["Place"] + [1, 0, 0, 0, 1, 0, 0, 0, 1]), neon(l["Couleur"], 3)).visible_shadow = False
 ORANGE = (1, .478, .094)
+def fusion(nom, studs, force):
+    """Croûte ou filets du métal en fusion : image transparente posée juste au-dessus du néon."""
+    m = mat(nom, (0, 0, 0)); nt = m.node_tree; b = nt.nodes["Principled BSDF"]; t = nt.nodes.new("ShaderNodeTexImage"); t.image = image(os.path.join(ROOT, "assets", "effets", nom + ".png"), False)
+    co, mp = nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (1 / studs,) * 3; nt.links.new(co.outputs["Object"], mp.inputs[0])
+    t.projection = "BOX"; nt.links.new(mp.outputs[0], t.inputs[0]); nt.links.new(t.outputs[0], b.inputs["Base Color"]); nt.links.new(t.outputs[1], b.inputs["Alpha"])
+    nt.links.new(t.outputs[0], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = force
+    return m
+for k in carte["Coulees"]:
+    pose(forme("Cylindre" if k["Chute"] else "Bloc", [x + .06 for x in k["Taille"]]), cf(k["Cadre"]), fusion("Coulee" if k["Chute"] else "Croute", 8 if k["Chute"] else 16, 2 if k["Chute"] else .6))
 if not a.contours:
     for q in carte["Pieces"]:
         k = Matrix.Diagonal((q["Taille"][0], q["Taille"][2], q["Taille"][1], 1))
         for nom, data, c in decor[q["Nom"]]:
-            m = neon(q.get("Lueur") or ORANGE, rang=rangee(q["Cadre"][2])) if nom.endswith("Lumiere") else texture(os.path.join(T, "Decor_Tout"), q.get("Teinte") or (1, 1, 1))
+            m = neon(q.get("Lueur") or ORANGE, rang=rangee(q["Cadre"][2])) if nom.endswith("Lumiere") else texture(os.path.join(T, "Forge_Tout" if q["Nom"] in forge else "Decor_Tout"), q.get("Teinte") or (1, 1, 1))
             pose(data, cf(q["Cadre"]) @ k @ B @ Matrix.Translation(c) @ B.inverted(), m)
     for r in carte["Robots"]:
         for x in r["Segments"]:

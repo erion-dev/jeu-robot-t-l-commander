@@ -55,7 +55,7 @@ return {
 	Foulee = { Min = 1.1, Max = 2.1 }, -- chemin parcouru pied posé, lent puis rapide
 	PartPosee = 0.56, -- part du cycle où le pied est au sol
 	Levee = { Min = 0.55, Max = 1.05 },
-	Racine = { Taille = Vector3.new(6, 3, 6), Hauteur = 4.2 }, -- boîte de collision, centre au-dessus du sol
+	Racine = { Taille = Vector3.new(4.8, 3, 4.8), Hauteur = 4.2 }, -- centre au-dessus du sol ; elle tient dans le corps rond de `Murs.Robot`
 	-- Bas et Haut : débattement du canon par rapport à la tourelle, qui penche de 13 degrés vers l'avant.
 	-- Bras : studs de sortie par radian visé vers le bas (mesuré pour contourner la tête).
 	Visee = { Vitesse = 4, Bas = -1.55, Haut = 1.55, Bras = 2.3 },

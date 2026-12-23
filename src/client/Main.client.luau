@@ -1,6 +1,7 @@
 --!strict
 local Controllers = script.Parent.Controllers
 require(Controllers.PreferencesController).demarrer()
+require(Controllers.SonController).demarrer()
 require(Controllers.DecorController).demarrer()
 require(Controllers.ViseeController).demarrer()
 require(Controllers.EffetsController).demarrer()

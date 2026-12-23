@@ -50,6 +50,16 @@
         "NormalMap": "rbxassetid://72437143605773",
         "RoughnessMap": "rbxassetid://112676291233765"
       }
+    },
+    {
+      "Name": "Forge_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://108732307846978",
+        "MetalnessMap": "rbxassetid://98525162184997",
+        "NormalMap": "rbxassetid://120832632885169",
+        "RoughnessMap": "rbxassetid://93318991940277"
+      }
     }
   ]
 }

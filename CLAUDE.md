@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `reglages.test.luau` et `film.test.luau`.
+  `murs.test.luau`, `reglages.test.luau` et `film.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -38,14 +38,17 @@
   aussi dans `Liste` et, pour y aller, donner un portail au hangar.
 - `Carte.Enclos` : là où un robot peut être (cercle ou rectangle). `Plan.dedans` et `Plan.ramener` s'en servent partout : écran, `RobotService`, `CarteService`,
   objets. Les barrières invisibles sont dans `workspace.Barrieres.<carte>` : elles arrêtent les corps, pas les tirs. Le test vérifie que l'enceinte n'a aucun trou.
-- Tout déplacement forcé (élan, dash à pied) regarde devant avec `Obstacle` (`libre`, `glisser`) et s'arrête au mur ; jamais de force infinie.
-- `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : fond.
+- Murs : `Murs` (pur, exact) connaît tous les blocs et le contour d'une carte. Tout ce qui bouge passe par lui (`Conduite`, IA, dash à pied, contrôle du serveur) : `aller` (jusqu'où, sans
+  jamais traverser), `degager` (sortir d'un mur), `libre`. Ne jamais se fier à `Blockcast` pour ça : il ignore un mur qu'on touche déjà, et on sortait de la carte.
+  `murs.test.luau` lance des centaines de dashs et de parties du vrai code dans chaque carte ; à relancer dès qu'on touche au mouvement ou à une carte.
+- `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : bruit de fond (un nom de `Sons`).
 - Hauteurs (testées) : un robot passe par-dessus jusqu'à 2,6 studs (`Plan.Marche`) ; un abri fait 4,6 ou plus (`Plan.Couvert`) ; rien entre les deux.
 - `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
   du joueur et des robots ; portails, événement `RetourHangar`). Un robot n'existe que dans une arène. Les pièces du décor y sont des boîtes
   invisibles (`Contour`) ; `DecorController` pose les vraies formes, lampes, ciel et portails sur chaque écran, seulement pour la carte où l'on est.
 - `Relief` (pur) : où l'on peut marcher et par où passer ; le robot IA s'en sert (un par arène, `Niveau_<carte>`), le test aussi.
-- Décor : `python3 tools/modeles/decor.py` (`--formes image.png` : sans textures, rapide) puis `envoyer_modele.py Decor`. Matières qui se répètent :
+- Décor : `python3 tools/modeles/decor.py` (`--formes image.png` : sans textures, rapide) puis `envoyer_modele.py Decor`. Les géants de la fonderie : `tools/modeles/forge.py`, puis
+  `envoyer_modele.py Forge` (chargés seulement dans une carte qui s'en sert). Métal en fusion : `Plan.canal` (rigole), `Plan.chute` (coulée), `c.Gerbes` (étincelles ; `Coup` : au choc du pilon). Matières qui se répètent :
   `tools/matieres.py` puis `envoyer_modele.py --matieres` (donne `assets/variantes`, teintées par la couleur des blocs).
 - Aperçu sans Studio : `lune run dev/tests/cartes.test.luau cartes.json` puis `tools/modeles/apercu_carte.py`.
 
@@ -54,7 +57,7 @@
   `Preferences_v1`) ; `PreferencesController` les donne aux autres (`valeurs`, `surChangement`) ; `ReglagesController` est le menu (P, engrenage).
 - Une action du jeu se branche avec `PreferencesController.lier("Action", ...)`, jamais directement sur une touche, et le nom de sa touche à l'écran vient
   de `indice` ou `nomDe`. Nouvelle action : l'ajouter dans `Preferences.Actions`. Menu ou film ouvert : `bloquer(nom, oui)`.
-- Tous les sons passent par le groupe `PreferencesController.sons()` (volume). Viseur : `Reticule`. Sensibilité du stick et du doigt : `Regard`.
+- Tous les sons passent par `SonController` (groupe `PreferencesController.sons()`, volume). Viseur : `Reticule`. Sensibilité du stick et du doigt : `Regard`.
 - Dans une arène, on ne quitte pas son robot (seulement « Retour au hangar ») ; notre personnage est ancré au bord, dans le public. `TribuneController` lui met la
   `Telecommande` dans les mains (bras pliés par `Posture.tenir`, manches qui suivent le robot), pour tous les joueurs de l'arène.
 - À pied : `MarcheController` (dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.
@@ -65,7 +68,7 @@
 - `FilmController` la joue sur un seul écran, à l'arrivée au hangar (`DecorController.surArrivee`) ou depuis les paramètres, puis remet tout en place
   (`retours`). Le robot du film passe par `AnimationController.film` ; attribut `Film` sur son modèle.
 - Télécommande : `tools/modeles/telecommande.py` puis `envoyer_modele.py Telecommande`.
-- Aperçu sans Studio : en-têtes de `tools/modeles/apercu_carte.py` (`--film`) et `tools/modeles/apercu_film.py` (vidéo avec les sons).
+- Aperçu sans Studio : en-têtes de `tools/modeles/apercu_carte.py` (`--film`) et `tools/modeles/apercu_film.py` (vidéo muette).
 
 ## Combat
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,
@@ -122,4 +125,5 @@
 - Ombres : soleil à 15 h et `ShadowSoftness` dans `default.project.json` ; `OmbreController` ajoute des taches sous le corps et les pieds,
   car un téléphone ne calcule pas les vraies ombres ; les creux et dessous sont assombris dans la peinture.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
-- Sons fabriqués par `tools/sons.py`, envoyés par `tools/envoyer_modele.py --sons`.
+- Sons : de vrais enregistrements (choix de l'utilisateur) de la bibliothèque Pro Sound Effects de Roblox, gratuite dans les jeux Roblox. Table `src/shared/Sons.luau` (couches, prises, volume,
+  coupe) ; `SonController.jouer(nom, où, hauteur, force)`. `python3 tools/sons.py` vérifie ids et noms, `python3 tools/sons.py "mots"` cherche dans la bibliothèque. Jamais d'id inventé.

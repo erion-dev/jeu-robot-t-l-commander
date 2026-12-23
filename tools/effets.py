@@ -233,3 +233,19 @@ ecrire("Cercle", c + .12 * pas(.95, .3, r) * (r > .3))
 B = bruit3(512, 4, 3, 5)[0]
 ecrire("Brulure", pas(.85, .15, r + .10 * B) * .9, np.zeros((512, 512, 3)) + .03)
 ecrire("Reflet", np.exp(-np.abs(y) / (.012 + .03 * (1 - np.abs(x)))) * pas(1, .0, np.abs(x)) ** 1.5 + .8 * np.exp(-(r / .07) ** 2))
+
+# ---- Métal en fusion (fonderie), motifs qui se répètent dans les deux sens. Le néon orange brille dessous.
+n = 512
+gy, gx = np.mgrid[0:n, 0:n] / n
+rng = np.random.default_rng(21)
+points = rng.random((30, 2))
+proches = np.sort(np.stack([np.min([np.hypot((gx - px + i) * 1.0, (gy - py + j) * .55) for i in (-1, 0, 1) for j in (-1, 0, 1)], 0) for px, py in points]), 0)
+fente = proches[1] - proches[0]
+ondes = sum(np.sin(2 * np.pi * (gx * fx + gy * fy) + p) for fx, fy, p in ((3, 1, .4), (-2, 4, 1.9), (5, -3, 4.1), (7, 5, .8), (-9, 4, 2.6))) / 5
+plaque = pas(.012, .034, fente + ondes * .01)
+froid = pas(.02, .062, fente + ondes * .014)[..., None]
+ecrire("Croute", plaque * (.72 + .28 * froid[..., 0]), np.array([.78, .16, .02]) * (1 - froid) + np.array([.13, .05, .035]) * (.75 + .5 * (ondes[..., None] * .5 + .5)) * froid)
+# Chute : filets verticaux, presque blancs, plus ou moins épais.
+filets = sum(k * np.sin(2 * np.pi * (gx * fx + .035 * np.sin(2 * np.pi * (gy * fy + p)) * fx ** .5) + p * 7) for fx, fy, p, k in ((3, 1, .1, 1), (7, 2, .45, .8), (13, 1, .7, .6), (23, 3, .2, .45)))
+paquets = .5 + .5 * np.sin(2 * np.pi * (gy * 2 + .3 * np.sin(2 * np.pi * gx * 2)))
+ecrire("Coulee", pas(.25, 1.9, filets) * (.45 + .55 * paquets), np.dstack([np.ones_like(gx), .86 + .1 * paquets, .5 + .35 * paquets]))

@@ -11,23 +11,35 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Assets = require(Shared.Assets)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
+local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local Liste = require(Shared.Cartes.Liste)
 local Plan = require(Shared.Cartes.Plan)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
 local PreferencesController = require(script.Parent.PreferencesController)
 local RobotPieces = require(script.Parent.RobotPieces)
+local SonController = require(script.Parent.SonController)
 
 local DecorController = {}
 
 local ATTENTE = 9 -- secondes d'écran noir au plus, le temps que le décor arrive
 local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
 
-type Anime = { Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number }
+type Anime = { Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean? }
 type Panneau = { Carte: string, Texte: TextLabel }
 type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number }
-type Prete = { Dossier: Folder, Tubes: { Tube }, Animes: { Anime }, Ondes: { { Part: BasePart, Cadre: CFrame, Phase: number } }, Panneaux: { Panneau } }
+type Prete = {
+	Dossier: Folder,
+	Tubes: { Tube },
+	Animes: { Anime },
+	Ondes: { { Part: BasePart, Cadre: CFrame, Phase: number } },
+	Panneaux: { Panneau },
+	Coulees: { { Texture: Texture, Vitesse: number } }, -- motifs du métal en fusion, qui défilent
+	Coups: { { Place: Vector3, Jet: ParticleEmitter } }, -- étincelles des marteaux-pilons
+	Bruits: { SonController.Boucle }, -- fond de la carte, métal qui coule
+}
 
 local joueur = Players.LocalPlayer
 local parent: Folder
@@ -60,12 +72,12 @@ function DecorController.arene(): boolean
 	return DecorController.carte().Nom ~= Liste.Accueil
 end
 
--- Modèle du décor, toutes ses pièces arrivées ; nil : introuvable.
-local function charger(): Instance?
+-- Un modèle du décor, toutes ses pièces arrivées ; nil : introuvable.
+local function charger(nom: string, pieces: { any }): Instance?
 	local modeles = ReplicatedStorage:WaitForChild("ModelesRobots")
-	local source = modeles:WaitForChild("Decor", 60)
+	local source = modeles:WaitForChild(nom, 60)
 	if source then
-		for _, fiche in DecorFiche.Pieces do
+		for _, fiche in pieces do
 			local piece = source:WaitForChild(fiche.Nom, 30)
 			if piece and piece:GetAttribute("Texturee") then
 				piece:WaitForChild("Surface", 30)
@@ -134,20 +146,6 @@ local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube })
 	end
 end
 
--- Bruit de fond de la carte.
-local function bruiter(c: Plan.Carte, dossier: Folder)
-	local nom = c.Ambiance.Son
-	if nom then
-		local son = Instance.new("Sound")
-		son.Name = "Fond"
-		son.SoundId = `rbxassetid://{(Assets.Sons :: any)[nom]}`
-		son.Looped = true
-		son.Volume = 0.3
-		son.SoundGroup = PreferencesController.sons()
-		son.Parent = dossier
-	end
-end
-
 -- Poussière qui flotte ou braises qui montent, dans toute la carte.
 local function flotter(c: Plan.Carte, dossier: Folder)
 	local genre = c.Ambiance.Poussiere
@@ -179,6 +177,50 @@ local function flotter(c: Plan.Carte, dossier: Folder)
 	e.Drag = 0.3
 	e.Acceleration = if braises then Vector3.new(0.4, 0.3, 0) else Vector3.zero
 	e.Parent = p
+end
+
+-- Métal en fusion : une croûte sombre qui dérive sur le néon, des filets brillants sur ce qui tombe, et des étincelles.
+local function fondre(c: Plan.Carte, prete: Prete)
+	for _, k in c.Coulees do
+		local p = forme(k.Taille + Vector3.new(0.06, 0.06, 0.06), k.Cadre + c.Centre, BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
+		p.Name = "Coulee"
+		p.Transparency = 1
+		for _, face in if k.Chute then { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } else { Enum.NormalId.Top } do
+			local t = Instance.new("Texture")
+			t.Texture = `rbxassetid://{if k.Chute then Assets.Effets.Coulee else Assets.Effets.Croute}`
+			t.Face = face
+			t.StudsPerTileU = if k.Chute then 5 else 16
+			t.StudsPerTileV = if k.Chute then 9 else 16
+			t.ZIndex = 2
+			t.Parent = p
+			table.insert(prete.Coulees, { Texture = t, Vitesse = k.Vitesse })
+		end
+	end
+	for _, g in c.Gerbes do
+		local p = forme(Vector3.new(g.Large, 0.2, g.Large), CFrame.new(c.Centre + g.Place), BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
+		p.Name = "Gerbe"
+		p.Transparency = 1
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = `rbxassetid://{Assets.Effets.Trait}`
+		e.Orientation = Enum.ParticleOrientation.VelocityParallel
+		e.EmissionDirection = Enum.NormalId.Top
+		e.SpreadAngle = Vector2.new(58, 58)
+		e.Speed = NumberRange.new(9, if g.Coup then 34 else 24)
+		e.Lifetime = NumberRange.new(0.35, 1.1)
+		e.Acceleration = Vector3.new(0, -34, 0)
+		e.Drag = 0.6
+		e.Color = ColorSequence.new(Color3.fromRGB(255, 226, 150), Color3.fromRGB(255, 104, 24))
+		e.LightEmission = 1
+		e.LightInfluence = 0
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0.1) })
+		e.Rate = if g.Coup then 0 else 34 * g.Force * (if LEGER then 0.4 else 1)
+		e.Parent = p
+		if g.Coup then
+			table.insert(prete.Coups, { Place = p.Position, Jet = e })
+		else
+			table.insert(prete.Bruits, SonController.boucle("Coulee", p))
+		end
+	end
 end
 
 local function ecrire(dans: Instance, texte: string, place: UDim2, taille: UDim2, couleur: Color3): TextLabel
@@ -227,14 +269,24 @@ end
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
-	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {} }
-	local source = charger()
+	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Coups = {}, Bruits = {} }
+	-- Les grandes pièces de la fonderie sont dans un second modèle : on ne l'attend que pour y aller.
+	local forge = false
+	for _, x in ForgeFiche.Pieces do
+		for _, p in c.Pieces do
+			forge = forge or p.Nom == x.Segment
+		end
+	end
+	local source = charger("Decor", DecorFiche.Pieces)
+	local autre = if forge then charger("Forge", ForgeFiche.Pieces) else nil
 	if source then
 		local parNom: { [string]: { Instance } } = {}
-		for _, piece in source:GetChildren() do
-			local segment = piece:GetAttribute("Segment") :: string
-			parNom[segment] = parNom[segment] or {}
-			table.insert(parNom[segment], piece)
+		for _, modele in { source, autre } :: { any } do
+			for _, piece in modele:GetChildren() do
+				local segment = piece:GetAttribute("Segment") :: string
+				parNom[segment] = parNom[segment] or {}
+				table.insert(parNom[segment], piece)
+			end
 		end
 		for i, p in c.Pieces do
 			local cadre = p.Cadre + c.Centre
@@ -282,8 +334,11 @@ local function construire(c: Plan.Carte): Prete
 		end
 	end
 	eclairer(c, dossier, prete.Tubes)
-	bruiter(c, dossier)
+	if c.Ambiance.Son then
+		table.insert(prete.Bruits, SonController.boucle(c.Ambiance.Son, dossier))
+	end
 	flotter(c, dossier)
+	fondre(c, prete)
 	for _, porte in c.Portes do
 		ouvrir(porte, c.Centre, prete)
 	end
@@ -364,13 +419,8 @@ local function annoncer(c: Plan.Carte, ici: number)
 end
 
 local function sonner(prete: Prete, oui: boolean)
-	local son = prete.Dossier:FindFirstChild("Fond") :: Sound?
-	if son then
-		if oui then
-			son:Play()
-		else
-			son:Stop()
-		end
+	for _, x in prete.Bruits do
+		SonController.doser(x, if oui then 1 else 0)
 	end
 end
 
@@ -468,7 +518,17 @@ local function interface()
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 
--- Hélices, bras qui se balancent, ondes des portails.
+-- Le marteau-pilon touche son lingot.
+local function frapper(prete: Prete, place: Vector3)
+	for _, x in prete.Coups do
+		if (x.Place - place).Magnitude < 6 then
+			x.Jet:Emit(if LEGER then 14 else 34)
+			SonController.jouer("Pilon", x.Jet.Parent :: Instance)
+		end
+	end
+end
+
+-- Hélices, engrenages, marteaux-pilons, bras qui se balancent, métal qui coule, ondes des portails.
 local function animer()
 	local prete = actuelle
 	if not prete then
@@ -476,9 +536,23 @@ local function animer()
 	end
 	local t = os.clock()
 	for _, a in prete.Animes do
-		local tour = if a.Genre == "Tourne"
-			then CFrame.Angles(0, 0, t * 1.6 + a.Phase)
-			else CFrame.Angles(0, math.sin(t * 0.35 + a.Phase) * 0.5, 0)
+		local tour
+		if a.Genre == "Tourne" then
+			tour = CFrame.Angles(0, 0, t * 1.6 + a.Phase)
+		elseif a.Genre == "Engrenage" or a.Genre == "Contraire" then
+			tour = CFrame.Angles(0, 0, t * (if a.Genre == "Engrenage" then 0.22 else -0.22))
+		elseif a.Genre == "Frappe" then
+			-- Il monte lentement, attend, et tombe d'un coup.
+			local u = (t + a.Phase * 1.9) % PILON
+			local haut = if u < 0.5 then 0 elseif u < 3.6 then ((u - 0.5) / 3.1) ^ 1.3 elseif u < PILON - 0.24 then 1 else 1 - ((u - PILON + 0.24) / 0.24) ^ 2
+			tour = CFrame.new(0, haut * 10, 0)
+			if u < 0.5 and not a.Pose then
+				frapper(prete, a.Cadre.Position)
+			end
+			a.Pose = u < 0.5
+		else
+			tour = CFrame.Angles(0, math.sin(t * 0.35 + a.Phase) * 0.5, 0)
+		end
 		for _, x in a.Parts do
 			x.Part.CFrame = a.Cadre * tour * x.Place
 		end
@@ -492,6 +566,9 @@ local function animer()
 		if x.Part then
 			x.Part.Color = x.Couleur:Lerp(NOIR, 0.75 * (1 - allume))
 		end
+	end
+	for _, k in prete.Coulees do
+		k.Texture.OffsetStudsV = (t * k.Vitesse) % k.Texture.StudsPerTileV
 	end
 	for _, onde in prete.Ondes do
 		local haut = (t * 0.28 + onde.Phase) % 1

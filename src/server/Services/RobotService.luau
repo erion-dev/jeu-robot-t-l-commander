@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
@@ -19,8 +20,11 @@ local MARGE_STUDS = 3
 local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
 local MARGE_DASH = 11 -- en plus, juste après un élan
 local VOL_MAX = Turbo.Vol + 3.5 -- secondes en l'air : au-delà, il triche
-local MARGE_MUR = 1.5 -- studs : le centre d'un robot ne s'approche jamais autant d'un mur
+local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
+local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
 local BAS, HAUT = -10, 48 -- on peut voler depuis un toit ; la barrière des murs monte à 52
+
+local murs: { [string]: Murs.Murs } = {} -- par carte
 
 type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
@@ -182,8 +186,9 @@ local function verifier(joueur: Player, suivi: Suivi)
 	local p = suivi.Racine.Position - suivi.Carte.Centre
 	local trajet = (suivi.Racine.Position - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
-	if not (p.Y >= BAS and p.Y <= HAUT and Plan.dedans(suivi.Carte, p, MARGE_MUR)) then
-		-- Hors des murs : retour à la dernière bonne place.
+	local pieds = p - Vector3.new(0, Arachnide.Racine.Hauteur, 0)
+	if not (p.Y >= BAS and p.Y <= HAUT and Plan.dedans(suivi.Carte, p, MARGE_MUR) and murs[suivi.Carte.Nom]:libre(pieds, DANS_UN_MUR)) then
+		-- Dehors, ou dans un mur : retour à la dernière bonne place.
 		ramener(suivi, suivi.Bonne)
 	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + marge) then
 		ramener(suivi, suivi.Bonne)
@@ -204,6 +209,9 @@ function RobotService.robotDe(joueur: Player): Model?
 end
 
 function RobotService.demarrer()
+	for nom, carte in Liste.Cartes do
+		murs[nom] = Murs.nouveau(carte)
+	end
 	dossier = Instance.new("Folder")
 	dossier.Name = "Robots"
 	dossier.Parent = workspace

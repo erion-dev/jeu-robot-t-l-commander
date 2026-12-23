@@ -8,6 +8,7 @@
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
+local faux = require("./faux")
 
 local globals = {
 	Instance = roblox.Instance,
@@ -47,6 +48,12 @@ local function load(path: string): any
 		end
 		return loaded[target]
 	end
+	-- Un test peut imiter le monde de Roblox : voir faux.luau.
+	env.workspace = setmetatable({}, {
+		__index = function(_, nom)
+			return faux.workspace[nom]
+		end,
+	})
 	setmetatable(env, { __index = getfenv() })
 	return luau.load(fs.readFile(path), { debugName = path, environment = env })()
 end

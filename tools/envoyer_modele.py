@@ -4,7 +4,6 @@ src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de
   python3 tools/envoyer_modele.py Arachnide              (forme et textures)
   python3 tools/envoyer_modele.py Arachnide --textures   (textures seules)
   python3 tools/envoyer_modele.py Arachnide --forme      (forme seule : dépliage inchangé)
-  python3 tools/envoyer_modele.py --sons                 (sons de assets/sons ; ajouter des noms pour n'envoyer qu'eux)
   python3 tools/envoyer_modele.py --effets               (textures de assets/effets, pareil)
   python3 tools/envoyer_modele.py --matieres             (matières de assets/matieres, pareil ; donne assets/variantes)
 
@@ -113,8 +112,6 @@ def lot(option, sous, genre, mime):
 
 
 def main():
-    if "--sons" in sys.argv:
-        return lot("--sons", "sons", "Audio", "audio/ogg")
     if "--effets" in sys.argv:
         return lot("--effets", "effets", "Image", "image/png")
     if "--matieres" in sys.argv:

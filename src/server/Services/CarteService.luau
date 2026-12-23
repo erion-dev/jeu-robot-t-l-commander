@@ -8,6 +8,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 
 local CarteService = {}
@@ -15,6 +16,7 @@ local CarteService = {}
 local CONTROLE = 0.1 -- secondes entre deux regards sur les portails
 local REPOS = 0.8 -- entre deux voyages d'un joueur
 local FOND = -12 -- plus bas, il est tombé sous le hangar
+local DANS_UN_MUR = { Rayon = 0.2, Bas = 2.6, Haut = 3.6, Bord = 0.2 } -- le cœur d'un joueur
 
 type Changement = (Player, Plan.Carte) -> ()
 local changements: { Changement } = {}
@@ -181,6 +183,7 @@ function CarteService.demarrer()
 	end
 
 	local hangar = Liste.Cartes[Liste.Accueil]
+	local murs = Murs.nouveau(hangar)
 	task.spawn(function()
 		local avant: { [Player]: Vector3 } = {}
 		local bons: { [Player]: CFrame } = {} -- dernière place de chacun entre les murs
@@ -191,7 +194,7 @@ function CarteService.demarrer()
 				local racine = joueur.Character and joueur.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if racine and CarteService.carteDe(joueur) == hangar then
 					-- Personne ne sort du hangar, même en trichant : retour à la dernière bonne place.
-					if Plan.dedans(hangar, racine.Position - hangar.Centre, 0) and racine.Position.Y > FOND then
+					if racine.Position.Y > FOND and murs:libre(racine.Position - hangar.Centre - Vector3.new(0, 3, 0), DANS_UN_MUR) then
 						bons[joueur] = racine.CFrame
 					else
 						local personnage = joueur.Character :: Model

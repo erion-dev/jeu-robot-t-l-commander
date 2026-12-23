@@ -19,6 +19,7 @@ local EtatRobot = require(script.Parent.EtatRobot)
 local MembreController = require(script.Parent.MembreController)
 local OmbreController = require(script.Parent.OmbreController)
 local RobotPieces = require(script.Parent.RobotPieces)
+local SonController = require(script.Parent.SonController)
 local ViseeController = require(script.Parent.ViseeController)
 local VisionController = require(script.Parent.VisionController)
 
@@ -83,13 +84,13 @@ type Visuel = {
 	Buses: { Attachment }, -- sorties des turbos
 	Flammes: { EffetsController.Flamme },
 	Sommet: number, -- hauteur la plus haute depuis le décollage
-	SonTurbo: Sound?,
+	SonTurbo: SonController.Boucle,
 	Voyants: { BasePart }, -- lumières sur le canon, de l'arrière vers la bouche
 	Foyer: BasePart,
 	Aspire: ParticleEmitter,
 	Ecran: EffetsController.Ecran,
 	Elan: boolean,
-	Prochain: { Fantome: number, Arc: number, Sonne: number }, -- instants des effets répétés
+	Prochain: { Fantome: number, Arc: number, Sonne: number, Pas: number }, -- instants des effets répétés
 	Sillages: { [number]: BasePart }, -- rubans des pinces qui frappent
 	Rails: { Piece }, -- bras du canon, allongé quand il vise vers le bas
 	Sortie: number,
@@ -309,7 +310,7 @@ local function monter(modele: Model)
 		Buses = buses,
 		Flammes = flammes,
 		Sommet = 0,
-		SonTurbo = EffetsController.boucle("Turbo", buses[1]),
+		SonTurbo = SonController.boucle("Turbo", buses[1]),
 		Voyants = assemblage.Voyants,
 		Rails = assemblage.Rails,
 		Sortie = 0,
@@ -318,7 +319,7 @@ local function monter(modele: Model)
 		Aspire = EffetsController.aspirer(foyer),
 		Ecran = EffetsController.ecran(dossier),
 		Elan = false,
-		Prochain = { Fantome = 0, Arc = 0, Sonne = 0 },
+		Prochain = { Fantome = 0, Arc = 0, Sonne = 0, Pas = 0 },
 		Sillages = {},
 		Boule = boule,
 		Lampe = lampe,
@@ -453,7 +454,7 @@ local function eclairer(v: Visuel)
 	local maintenant = os.clock()
 	if etat ~= v.CanonEtat then
 		if etat == "Chauffe" and v.CanonEtat then
-			EffetsController.son("Charge", v.Boule)
+			SonController.jouer("Charge", v.Boule)
 			EffetsController.focaliser(v.Foyer, Combat.Chauffe)
 		end
 		v.CanonEtat, v.CanonQuand = etat, maintenant
@@ -579,9 +580,7 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 	for _, flamme in v.Flammes do
 		EffetsController.bruler(flamme, pousse, elan, dt)
 	end
-	if v.SonTurbo then
-		v.SonTurbo.Volume += ((if pousse then 0.5 else 0) - v.SonTurbo.Volume) * 0.2
-	end
+	SonController.doser(v.SonTurbo, if pousse then 1 else 0, 0.2)
 end
 
 local function doux(x: number): number
@@ -651,6 +650,9 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	if bras == nil or absentes[bras] or (libre and versDehors(v, bras):Dot(avant) < 0.2) then
 		bras = Combat.bras(Equilibre.Pieds, absentes, v.LacetTendu - cap, false)
 		v.BrasTendu = bras
+		if bras then
+			SonController.jouer("Geste", v.Boule, 1.1)
+		end
 	end
 	if not bras then
 		return
@@ -952,7 +954,7 @@ function AnimationController.coup(modele: Model, bras: number?, lacet: number, r
 		contact, poids = Armes.Liste[genre].Contact, (POIDS :: any)[genre] or 1
 		task.delay(contact * 0.55, function()
 			if visuels[modele] == v then
-				EffetsController.son(if genre == "Epee" then "Lame" else "Fauche", v.Boule)
+				SonController.jouer(if genre == "Epee" then "Lame" else "Fauche", v.Boule)
 				if genre == "Hache" and rang == 3 then
 					EffetsController.tourbillon(v.Racine.Position)
 				end
@@ -960,8 +962,10 @@ function AnimationController.coup(modele: Model, bras: number?, lacet: number, r
 		end)
 	elseif bras and bras ~= v.BrasTendu then
 		v.Gestes[bras] = { Debut = os.clock(), Lacet = lacet }
+		SonController.jouer("Geste", v.Boule)
 		task.delay(contact, function()
 			if visuels[modele] == v then
+				SonController.jouer("Fauche", v.Boule, 1.2, 0.5)
 				EffetsController.griffe(v.Racine.Position + vers * 7.4 + Vector3.new(0, 2.4, 0))
 			end
 		end)
@@ -1128,6 +1132,11 @@ local function afficher(dt: number)
 		local cou = v.Marche.robot.PivotTete
 		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z - 0.3 * mou, 0, -v.Hoche.X) * (if film then film.Tete else CFrame.identity) * CFrame.new(-cou)
 		v.Dernier = s
+		-- Ses pas : huit pattes se posent vite, on n'en fait entendre que quelques-unes, plus fort quand il court.
+		if #s.Poses > 0 and not film and maintenant > v.Prochain.Pas then
+			v.Prochain.Pas = maintenant + 0.12
+			SonController.jouer("Pas", v.Boule, 1, math.clamp(v.Marche.vitesse.Magnitude / v.Marche.robot.Vitesse, 0.35, 1))
+		end
 		sillonner(v, s)
 		local tete, coque = EtatRobot.vies(v.Modele)
 		local pire = math.min(tete, coque)

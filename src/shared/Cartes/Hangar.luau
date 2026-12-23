@@ -6,25 +6,26 @@ local Plan = require(script.Parent.Plan)
 local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local rad = math.rad
 local SOMBRE, ORANGE = Plan.Sombre, Plan.Orange
-local LARGE, FOND, DEVANT = 72, -70, 58 -- murs de côté en ±X, mur du fond, mur derrière l'arrivée
+local LARGE, FOND, DEVANT = 80, -86, 58 -- murs de côté en ±X, mur du fond, mur derrière l'arrivée
+local MILIEU = (FOND + DEVANT) / 2
 
-local c = Plan.carte("Hangar", "LE HANGAR", "Choisis une arène", V(0, 0, 0), { Min = Vector2.new(-LARGE + 0.5, FOND + 0.5), Max = Vector2.new(LARGE - 0.5, DEVANT - 0.5) }, 112, 66)
+local c = Plan.carte("Hangar", "LE HANGAR", "Choisis une arène", V(0, 0, 0), { Min = Vector2.new(-LARGE + 0.5, FOND + 0.5), Max = Vector2.new(LARGE - 0.5, DEVANT - 0.5) }, 124, 74)
 
 -- Sol : grandes plaques, allée centrale plus claire, lignes au sol qui mènent aux portails.
-Plan.bloc(c, V(160, 4, 150), C(0, -2, -6), "Pont", Color3.fromRGB(88, 92, 102))
+Plan.bloc(c, V(178, 4, 166), C(0, -2, MILIEU), "Pont", Color3.fromRGB(88, 92, 102))
 Plan.cylindre(c, 58, 0.5, C(0, -0.15, -4), "Beton", Color3.fromRGB(92, 96, 106), true)
 Plan.cylindre(c, 50, 0.5, C(0, -0.1, -4), "Pont", Color3.fromRGB(128, 132, 142), true)
 Plan.bloc(c, V(16, 0.5, 32), C(0, -0.13, 40), "Pont", Color3.fromRGB(128, 132, 142), true)
 for _, x in { -8.4, 8.4 } do
 	Plan.bloc(c, V(0.5, 0.5, 30), C(x, -0.17, 40), "Neon", ORANGE, true)
 end
-local PORTAILS = { { "Casse", 70, 55 }, { "Arene", 35, 60 }, { "Entrepot", -35, 60 }, { "Fonderie", -70, 55 } } -- carte, angle, distance
+local PORTAILS = { { "Casse", 70, 64 }, { "Arene", 33, 74 }, { "Entrepot", -33, 74 }, { "Fonderie", -70, 64 } } -- carte, angle, distance
 for _, x in PORTAILS do
 	local axe = C(0, 0, -4) * A(0, rad(x[2] :: number), 0)
 	for _, cote in { -5.4, 5.4 } do
-		Plan.bloc(c, V(0.45, 0.5, 26), axe * C(cote, -0.17, -39), "Neon", ORANGE, true)
+		Plan.bloc(c, V(0.45, 0.5, 36), axe * C(cote, -0.17, -44), "Neon", ORANGE, true)
 	end
-	Plan.bloc(c, V(10, 0.5, 28), axe * C(0, -0.13 - math.abs(x[2] :: number) * 1e-4, -39), "Pont", Color3.fromRGB(128, 132, 142), true)
+	Plan.bloc(c, V(10, 0.5, 38), axe * C(0, -0.13 - math.abs(x[2] :: number) * 1e-4, -44), "Pont", Color3.fromRGB(128, 132, 142), true)
 end
 
 -- Murs : un rang de blindage, puis de la tôle sombre jusqu'aux poutres.
@@ -42,26 +43,26 @@ local function mur(cadre: CFrame, long: number)
 		Plan.bloc(c, V(11, 2.2, 0.4), cadre * C((i - (n + 1) / 2) * 16, 33, 1), "Neon", Color3.fromRGB(150, 185, 225), true)
 	end
 end
-mur(C(0, 0, FOND) * A(0, math.pi, 0), 144)
-mur(C(0, 0, DEVANT), 144)
-mur(C(LARGE, 0, -6) * A(0, math.pi / 2, 0), 128)
-mur(C(-LARGE, 0, -6) * A(0, -math.pi / 2, 0), 128)
+mur(C(0, 0, FOND) * A(0, math.pi, 0), 160)
+mur(C(0, 0, DEVANT), 160)
+mur(C(LARGE, 0, MILIEU) * A(0, math.pi / 2, 0), 144)
+mur(C(-LARGE, 0, MILIEU) * A(0, -math.pi / 2, 0), 144)
 
 -- Toit : poutres et panneaux, ouvert au-dessus de la statue pour laisser entrer le soleil.
-for i = -4, 3 do
+for i = -5, 3 do
 	local z = i * 17 + 1
 	for _, y in { 44, 40 } do
-		Plan.bloc(c, V(146, 1, 1.4), C(0, y, z), "Blindage", SOMBRE, true)
+		Plan.bloc(c, V(162, 1, 1.4), C(0, y, z), "Blindage", SOMBRE, true)
 	end
-	for k = -8, 7 do
+	for k = -9, 8 do
 		Plan.bloc(c, V(0.6, 0.6, 9.9), C((k + 0.5) * 9, 42, z) * A(0, math.pi / 2, 0) * A(rad(if k % 2 == 0 then 24 else -24), 0, 0), "Blindage", SOMBRE, true)
 	end
 end
 for _, x in { -1, 1 } do
-	Plan.bloc(c, V(50, 1, 132), C(x * 50, 45.4, -6), "Tole", Color3.fromRGB(100, 105, 118))
+	Plan.bloc(c, V(58, 1, 148), C(x * 54, 45.4, MILIEU), "Tole", Color3.fromRGB(100, 105, 118))
 end
 Plan.bloc(c, V(50, 1, 26), C(0, 45.4, 47), "Tole", Color3.fromRGB(100, 105, 118))
-Plan.bloc(c, V(50, 1, 36), C(0, 45.4, -54), "Tole", Color3.fromRGB(100, 105, 118))
+Plan.bloc(c, V(50, 1, 52), C(0, 45.4, -62), "Tole", Color3.fromRGB(100, 105, 118))
 
 -- La statue : le robot, trois fois plus grand, sur son plateau. On passe entre ses pattes.
 Plan.piece(c, "Plateforme", C(0, -1.5, -4), V(2.35, 1, 2.35))
@@ -88,34 +89,34 @@ local function baie(cadre: CFrame, pattes: string?, lacet: number)
 	Plan.bloc(c, V(6.4, 2, 6.4), cadre * C(0, 5, 0), "SmoothPlastic", SOMBRE).Barriere = true
 end
 -- Grand ventilateur entre les deux portails du milieu.
-Plan.piece(c, "Turbine", C(0, 13, FOND + 1.2) * A(0, math.pi, 0), 1.35)
-Plan.piece(c, "Helice", C(0, 13 + 7.5 * 1.35, FOND + 1.2) * A(0, math.pi, 0), 1.35, { Anime = "Tourne" })
+Plan.piece(c, "Turbine", C(0, 13, FOND + 1.2) * A(0, math.pi, 0), 1.7)
+Plan.piece(c, "Helice", C(0, 13 + 7.5 * 1.7, FOND + 1.2) * A(0, math.pi, 0), 1.7, { Anime = "Tourne" })
 
-local atelier = C(58, 0, 10) * A(0, math.pi / 2, 0)
+local atelier = C(66, 0, 10) * A(0, math.pi / 2, 0)
 baie(atelier, "09999990", 0.3)
 Plan.piece(c, "Bras", atelier * C(-10, 0, 4) * A(0, rad(-52), 0), 0.95)
 Plan.piece(c, "Bras", atelier * C(10, 0, 4) * A(0, rad(52), 0), 0.95)
 Plan.piece(c, "Console", atelier * C(0, 0, -10.5))
 Plan.lampe(c, (atelier * C(0, 15, -3)).Position, Plan.Chaud, 26, 2.2)
-Plan.patte(c, V(54, 4.4, 32), V(61, 0.4, 35), 1, false, 0.4)
-Plan.piece(c, "Caisse", C(63, 0, 30) * A(0, 0.2, 0))
-Plan.piece(c, "Caisse", C(63.4, 4.95, 30.4) * A(0, 0.5, 0), 0.72)
-Plan.piece(c, "Citerne", C(61, 0, 46), 0.9)
-Plan.piece(c, "Conteneur", C(63, 0, -52) * A(0, 0.05, 0), nil, { Teinte = Color3.fromRGB(190, 205, 230) })
-Plan.piece(c, "Caisse", C(55, 0, -58) * A(0, 0.5, 0))
+Plan.patte(c, V(62, 4.4, 32), V(69, 0.4, 35), 1, false, 0.4)
+Plan.piece(c, "Caisse", C(71, 0, 30) * A(0, 0.2, 0))
+Plan.piece(c, "Caisse", C(71.4, 4.95, 30.4) * A(0, 0.5, 0), 0.72)
+Plan.piece(c, "Citerne", C(68, 0, 47), 1.1)
+Plan.piece(c, "Conteneur", C(70, 0, -64) * A(0, 0.05, 0), 1.15, { Teinte = Color3.fromRGB(190, 205, 230) })
+Plan.piece(c, "Caisse", C(60, 0, -74) * A(0, 0.5, 0))
 Plan.piece(c, "Tuyaux", C(LARGE - 0.6, 13, 30) * A(0, math.pi / 2, 0))
 
 -- Côté gauche : robot prêt à partir, réserve.
-local pret = C(-58, 0, 10) * A(0, -math.pi / 2, 0)
+local pret = C(-66, 0, 10) * A(0, -math.pi / 2, 0)
 baie(pret, nil, -0.25)
 Plan.piece(c, "Console", pret * C(0, 0, -10.5))
 Plan.lampe(c, (pret * C(0, 15, -3)).Position, Plan.Chaud, 26, 2.2)
-Plan.piece(c, "Conteneur", C(-61, 0, 40) * A(0, 0.06, 0), nil, { Teinte = Color3.fromRGB(255, 190, 150) })
-Plan.piece(c, "Caisse", C(-51, 0, 45) * A(0, -0.25, 0))
-Plan.piece(c, "Caisse", C(-50.4, 0, 39) * A(0, 0.12, 0), 0.8)
-Plan.piece(c, "Citerne", C(-63, 0, -54) * A(0, 1, 0), 0.9)
-Plan.piece(c, "Caisse", C(-55, 0, -60) * A(0, 0.2, 0))
-Plan.piece(c, "Caisse", C(-50.8, 4.95, 44.8) * A(0, 0.3, 0), 0.62)
+Plan.piece(c, "Conteneur", C(-69, 0, 41) * A(0, 0.06, 0), 1.15, { Teinte = Color3.fromRGB(255, 190, 150) })
+Plan.piece(c, "Caisse", C(-57, 0, 46) * A(0, -0.25, 0))
+Plan.piece(c, "Caisse", C(-56.4, 0, 40) * A(0, 0.12, 0), 0.8)
+Plan.piece(c, "Citerne", C(-69, 0, -68) * A(0, 1, 0), 1.15)
+Plan.piece(c, "Caisse", C(-59, 0, -76) * A(0, 0.2, 0))
+Plan.piece(c, "Caisse", C(-56.8, 4.95, 45.8) * A(0, 0.3, 0), 0.62)
 Plan.piece(c, "Rambarde", pret * C(-9.5, 0, -4) * A(0, math.pi / 2, 0))
 Plan.piece(c, "Rambarde", pret * C(9.5, 0, -4) * A(0, math.pi / 2, 0))
 
@@ -128,9 +129,9 @@ end
 for _, x in { -1, 1 } do
 	Plan.piece(c, "Pilier", C(x * 30, 0, 26) * A(0, rad(45), 0), 0.9)
 	Plan.piece(c, "Pilier", C(x * 17, 0, 51), 0.9)
-	Plan.lampe(c, V(x * 46, 30, -38), Plan.Froid, 60, 1.8)
+	Plan.lampe(c, V(x * 50, 30, -48), Plan.Froid, 60, 1.8)
 	-- Rampes de lumière sous les poutres.
-	for i = -3, 2 do
+	for i = -4, 2 do
 		Plan.bloc(c, V(1.2, 0.5, 10), C(x * 40, 39.2, i * 17 + 9.5), "Neon", Color3.fromRGB(190, 210, 235), true)
 	end
 end
@@ -153,5 +154,6 @@ c.Ambiance = {
 	Teinte = { Contraste = 0.1, Saturation = 0.1, Couleur = Color3.fromRGB(255, 252, 248) },
 	Eclat = 0.4,
 	Poussiere = "Poussiere",
+	Son = "FondHangar",
 }
 return c

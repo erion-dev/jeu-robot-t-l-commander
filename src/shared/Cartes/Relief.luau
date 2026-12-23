@@ -47,6 +47,8 @@ local function traverse(b: Plan.Bloc, x: number, z: number): (number?, number?)
 	return min, max
 end
 
+Relief.traverse = traverse
+
 local function cle(i: number, k: number): number
 	return i * 1000 + k
 end

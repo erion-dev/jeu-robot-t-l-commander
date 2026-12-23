@@ -11,6 +11,7 @@ local Fiche = require(Robots.ArachnideFiche)
 local Membre = require(Robots.Membre)
 local EffetsController = require(script.Parent.EffetsController)
 local RobotPieces = require(script.Parent.RobotPieces)
+local SonController = require(script.Parent.SonController)
 
 local MembreController = {}
 
@@ -302,7 +303,7 @@ function MembreController.avancer(parts: { BasePart }, places: { CFrame }, mains
 		local debut = (fiche:GetAttribute("Debut") or 0) :: number
 		if etat ~= vue.Etat or (etat == "Vol" and debut ~= vue.Debut) then
 			if vue.Place and etat == "Vol" and fiche:GetAttribute("Lance") then
-				EffetsController.son("Dash", vue.Ruban)
+				SonController.jouer("Fauche", vue.Ruban, 0.9, 1.2)
 			elseif vue.Place and etat == "Colle" then
 				EffetsController.coller(vue.Place.Position)
 			elseif vue.Place and vue.Neuve and etat ~= "Main" then

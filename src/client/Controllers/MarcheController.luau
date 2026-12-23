@@ -6,8 +6,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Regard = require(ReplicatedStorage.Shared.Reglages.Regard)
-local Obstacle = require(ReplicatedStorage.Shared.Robots.Obstacle)
 local EffetsController = require(script.Parent.EffetsController)
 local PreferencesController = require(script.Parent.PreferencesController)
 local VisionController = require(script.Parent.VisionController)
@@ -17,7 +18,9 @@ local MarcheController = {}
 local VITESSE = 54 -- studs/s pendant le dash ; un joueur marche à 16
 local DISTANCE = 12
 local FORCE = 900 -- accélération la plus forte : jamais assez pour passer à travers un mur
-local BOITE = Vector3.new(1.8, 3.2, 1.8) -- le corps du joueur, sans les pieds : une marche ne l'arrête pas
+local HANGAR = Liste.Cartes[Liste.Accueil]
+local SERRE: Murs.Corps = { Rayon = 0.7, Bas = 2.4, Haut = 4.6, Bord = 0.9 } -- en marchant : Roblox l'arrête avant, ceci n'est qu'une sécurité
+local PLAT = Vector3.new(1, 0, 1)
 local REPOS = 1.1 -- secondes entre deux dashs
 local RAPIDE = 34 -- au-dessus de cette vitesse, un personnage laisse une traînée
 local BLEU = Color3.fromRGB(28, 27, 33)
@@ -26,7 +29,9 @@ local joueur = Players.LocalPlayer
 local dernier = -REPOS
 local bouton: TextButton
 local plein: Frame
-local filtre: RaycastParams?
+local murs = Murs.nouveau(HANGAR)
+local bon: Vector3? -- dernière place sûre dans le hangar, au niveau des pieds
+local elan: { Vers: Vector3, Depart: Vector3, Reste: number, Fin: number, Attache: Attachment }?
 local avant: Vector3? -- direction regardée à l'image d'avant
 local aPied = false
 local traines: { [Player]: number } = {} -- prochaine silhouette de chacun
@@ -39,6 +44,12 @@ local function racineDe(j: Player): (BasePart?, Humanoid?)
 	return p:FindFirstChild("HumanoidRootPart") :: BasePart?, p:FindFirstChildOfClass("Humanoid")
 end
 
+-- Ses pieds, vus du centre du hangar.
+local function pieds(racine: BasePart, h: Humanoid): Vector3
+	local haut = if h.RigType == Enum.HumanoidRigType.R15 then h.HipHeight + racine.Size.Y / 2 else 3
+	return racine.Position - HANGAR.Centre - Vector3.new(0, haut, 0)
+end
+
 -- `oui` : le joueur dirige son personnage, pas un robot.
 function MarcheController.marcher(oui: boolean)
 	aPied = oui
@@ -49,18 +60,27 @@ end
 function MarcheController.dash()
 	local racine, h = racineDe(joueur)
 	local maintenant = os.clock()
-	if not (aPied and racine and h and filtre) or h.Health <= 0 or h.Sit or maintenant - dernier < REPOS or PreferencesController.bloque() then
+	if elan or not (aPied and racine and h) or h.Health <= 0 or h.Sit or maintenant - dernier < REPOS or PreferencesController.bloque() then
 		return
 	end
 	local vers = h.MoveDirection
 	if vers.Magnitude < 0.1 then
 		vers = racine.CFrame.LookVector
 	end
-	vers *= Vector3.new(1, 0, 1)
+	vers *= PLAT
 	vers = if vers.Magnitude > 0.01 then vers.Unit else Vector3.zAxis
-	local murs = filtre :: RaycastParams
-	-- La place qu'il y a devant dit jusqu'où l'on va.
-	local reste = Obstacle.libre(CFrame.new(racine.Position), BOITE, vers, DISTANCE, murs)
+	-- La place qu'il y a devant dit jusqu'où l'on va : tout droit, jusqu'au premier mur.
+	local reste = 0
+	local place = bon or pieds(racine, h)
+	while reste < DISTANCE do
+		local but = place + vers * 0.5
+		local arrive, gene = murs:aller(place, but, Murs.Pied)
+		if gene and (arrive - but).Magnitude > 0.05 then
+			break
+		end
+		place = arrive
+		reste += 0.5
+	end
 	if reste < 1.5 then
 		return
 	end
@@ -79,28 +99,47 @@ function MarcheController.dash()
 	poussee.MaxForce = racine.AssemblyMass * FORCE
 	poussee.PlaneVelocity = Vector2.new(vers.X, vers.Z) * VITESSE
 	poussee.Parent = attache
+	elan = { Vers = vers, Depart = racine.Position, Reste = reste, Fin = maintenant + reste / VITESSE + 0.1, Attache = attache }
 	VisionController.elancer()
-	task.spawn(function()
-		local place = racine.Position
-		while os.clock() - maintenant < DISTANCE / VITESSE + 0.1 and attache.Parent do
-			local dt = RunService.PreSimulation:Wait()
-			if not (racine.Parent and aPied) then
-				break
-			end
-			reste -= ((racine.Position - place) * Vector3.new(1, 0, 1)).Magnitude
-			place = racine.Position
-			-- Un mur juste devant, ou le chemin est fait : fin du dash.
-			local pas = VITESSE * math.max(dt, 1 / 60) * 1.5
-			if reste < pas * 0.5 or Obstacle.libre(CFrame.new(place), BOITE, vers, pas, murs) < pas then
-				break
-			end
+end
+
+local function finir(racine: BasePart?)
+	local e = elan
+	elan = nil
+	if e then
+		e.Attache:Destroy()
+		if racine then
+			racine.AssemblyLinearVelocity = e.Vers * 14 + Vector3.new(0, racine.AssemblyLinearVelocity.Y, 0)
 		end
-		attache:Destroy()
-		if racine.Parent then
-			local v = racine.AssemblyLinearVelocity
-			racine.AssemblyLinearVelocity = vers * math.min(h.WalkSpeed, 16) + Vector3.new(0, v.Y, 0)
+	end
+end
+
+-- Après chaque image de physique : les murs du hangar tiennent, même pendant un dash, même si l'image saccade.
+local function garder(dt: number)
+	local racine, h = racineDe(joueur)
+	if not (aPied and racine and h) or racine.Anchored or h.Health <= 0 or (racine.Position - HANGAR.Centre).Magnitude > 400 then
+		bon = nil
+		finir(nil)
+		return
+	end
+	local ici = pieds(racine, h)
+	local v = racine.AssemblyLinearVelocity
+	local corps = if elan then Murs.Pied else SERRE
+	local place, permise, gene = murs:conduire(bon, ici, v, dt, corps)
+	bon = place
+	local ecart = (place - ici) * PLAT
+	if ecart.Magnitude > 0.02 then
+		racine.CFrame += ecart
+	end
+	local e = elan
+	if e then
+		local fait = ((racine.Position - e.Depart) * PLAT):Dot(e.Vers)
+		if gene or fait >= e.Reste - 0.4 or os.clock() > e.Fin then
+			finir(racine)
 		end
-	end)
+	elseif gene and (v * PLAT).Magnitude > 20 then
+		racine.AssemblyLinearVelocity = Vector3.new(permise.X, v.Y, permise.Z)
+	end
 end
 
 -- Traînée derrière tous ceux qui dashent : on la voit à leur vitesse, personne n'a rien à envoyer.
@@ -202,9 +241,7 @@ end
 
 function MarcheController.demarrer()
 	interface()
-	task.spawn(function()
-		filtre = Obstacle.filtre()
-	end)
+	RunService.Heartbeat:Connect(garder)
 	Players.PlayerRemoving:Connect(function(j)
 		traines[j] = nil
 	end)

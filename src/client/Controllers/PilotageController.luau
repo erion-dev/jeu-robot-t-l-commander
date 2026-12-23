@@ -9,8 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
-local Obstacle = require(ReplicatedStorage.Shared.Robots.Obstacle)
-local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
+local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
@@ -18,6 +17,7 @@ local EffetsController = require(script.Parent.EffetsController)
 local MarcheController = require(script.Parent.MarcheController)
 local MenuController = require(script.Parent.MenuController)
 local PreferencesController = require(script.Parent.PreferencesController)
+local SonController = require(script.Parent.SonController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local PilotageController = {}
@@ -30,8 +30,9 @@ local conduite: Conduite.Conduite?
 local boutonHangar: TextButton
 local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
-local rayon: RaycastParams
-local MARGE_MUR = 2.2 -- le centre d'un robot reste au moins à cette distance des murs de la carte
+local lieu: Conduite.Lieu? -- les murs de l'arène où l'on est
+local rayon = RaycastParams.new()
+rayon.FilterType = Enum.RaycastFilterType.Include
 
 local function humanoide(): Humanoid?
 	return joueur.Character and joueur.Character:FindFirstChildOfClass("Humanoid")
@@ -114,8 +115,8 @@ end
 
 -- Élan dans la direction du manche, ou tout droit.
 function PilotageController.dash()
-	local camera, r, c = workspace.CurrentCamera, racine, conduite
-	if not (pilote and r and c and camera) or PreferencesController.bloque() then
+	local camera, r, c, ici = workspace.CurrentCamera, racine, conduite, lieu
+	if not (pilote and r and c and ici and camera) or PreferencesController.bloque() then
 		return
 	end
 	local vers = direction()
@@ -125,8 +126,8 @@ function PilotageController.dash()
 	-- Une patte ennemie dans la pince : l'élan part toujours en arrière et l'arrache.
 	local recul = AnimationController.recul(r)
 	vers = recul or vers
-	if Conduite.dash(c, r, vers, rayon) then
-		EffetsController.son("Dash", r)
+	if Conduite.dash(c, r, vers, ici) then
+		SonController.jouer("Dash", r)
 		local evenement = ReplicatedStorage:FindFirstChild("Dash") :: RemoteEvent?
 		if evenement then
 			evenement:FireServer(vers)
@@ -143,16 +144,16 @@ function PilotageController.turbo(): (number, number)
 end
 
 local function conduire(dt: number)
-	if racine and conduite and rayon then
-		-- Dernière sécurité : quoi qu'il arrive, il reste entre les murs de la carte.
+	if racine and conduite and pilote then
 		local carte = DecorController.carte()
-		local ici = racine.Position - carte.Centre
-		if ici.Magnitude < 400 and not Plan.dedans(carte, ici, MARGE_MUR) then
-			racine.CFrame += Plan.ramener(carte, ici, MARGE_MUR) - ici
-			conduite.Turbo.Dash = 0
-			conduite.Vitesse = Vector3.zero
+		local ici = lieu
+		if not ici or ici.Murs.Carte ~= carte then
+			ici = { Murs = Murs.nouveau(carte), Rayon = rayon }
+			lieu = ici
 		end
-		Conduite.avancer(conduite, racine, direction(), dt, rayon, pilote and next(sauts) ~= nil)
+		if (racine.Position - carte.Centre).Magnitude < 400 then
+			Conduite.avancer(conduite, racine, direction(), dt, ici :: Conduite.Lieu, next(sauts) ~= nil)
+		end
 	end
 end
 
@@ -236,7 +237,7 @@ function PilotageController.demarrer()
 		appliquer()
 	end)
 	task.spawn(function()
-		rayon = Obstacle.filtre()
+		rayon.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
 		local robots = workspace:WaitForChild("Robots")
 		local function suivre(modele: Instance)
 			if modele.Name == `Robot_{joueur.UserId}` then

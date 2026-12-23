@@ -14,9 +14,9 @@ local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
 local Membre = require(Robots.Membre)
-local Obstacle = require(Robots.Obstacle)
 local Turbo = require(Robots.Turbo)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Relief = require(ReplicatedStorage.Shared.Cartes.Relief)
 local CarteService = require(script.Parent.CarteService)
@@ -63,7 +63,9 @@ type Pilote = {
 local pilotes: { [string]: Pilote } = {} -- par nom de carte
 local reliefs: { [string]: any } = {} -- où l'on peut marcher, calculé au démarrage
 local evenement: RemoteEvent
-local rayon: RaycastParams
+local rayon = RaycastParams.new()
+rayon.FilterType = Enum.RaycastFilterType.Include
+local lieux: { [string]: Conduite.Lieu } = {} -- les murs de chaque arène
 local hasard = Random.new()
 local numero = 0
 
@@ -200,13 +202,13 @@ local function penser(p: Pilote, dt: number)
 		elseif maintenant >= p.Dash and loin > 12 and loin < 40 and voulu.Magnitude > 0.5 then
 			-- Assez près et rien entre eux, il fonce droit sur sa cible pour la percuter.
 			local vers = if loin < 20 and direct then ecart.Unit else voulu.Unit
-			if Conduite.dash(p.Conduite, p.Racine, vers, rayon) then
+			if Conduite.dash(p.Conduite, p.Racine, vers, lieux[p.Carte.Nom]) then
 				CombatService.elancer(p.Modele, vers)
 				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
 			end
 		end
 	end
-	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, rayon, vole)
+	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, lieux[p.Carte.Nom], vole)
 	if not but or p.Modele:GetAttribute("Etourdi") then
 		return -- seul, ou sonné : son bouclier vient de se briser
 	end
@@ -259,7 +261,7 @@ local function penser(p: Pilote, dt: number)
 		p.Tend = maintenant + 1
 		-- Il arrache parfois d'un coup, en s'élançant en arrière.
 		local recul = (moi - but.Position) * Vector3.new(1, 0, 1)
-		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and Conduite.dash(p.Conduite, p.Racine, recul.Unit, rayon) then
+		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and Conduite.dash(p.Conduite, p.Racine, recul.Unit, lieux[p.Carte.Nom]) then
 			p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
 			CombatService.elancer(p.Modele, recul.Unit)
 		end
@@ -300,7 +302,12 @@ local function penser(p: Pilote, dt: number)
 end
 
 function IAService.demarrer()
-	rayon = Obstacle.filtre()
+	rayon.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
+	for nom, carte in Liste.Cartes do
+		if #carte.Departs > 0 then
+			lieux[nom] = { Murs = Murs.nouveau(carte), Rayon = rayon }
+		end
+	end
 	evenement = Instance.new("RemoteEvent")
 	evenement.Name = "Invoquer"
 	for nom in Liste.Cartes do

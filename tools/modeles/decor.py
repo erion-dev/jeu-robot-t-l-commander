@@ -2,7 +2,7 @@
 
   python3 tools/modeles/decor.py                      écrit assets/models/Decor.glb, sa fiche src/shared/Cartes/DecorFiche.luau
                                                       et assets/textures/Decor_Tout_*
-  python3 tools/modeles/decor.py --formes image.png   image des formes seules, sans rien écrire (rapide)
+  python3 tools/modeles/decor.py --formes image.png   image des formes seules, sans rien écrire (rapide ; suivi de noms : ceux-là seulement)
 Puis python3 tools/envoyer_modele.py Decor.
 
 Chaque pièce : un corps texturé et une lumière. Repère Blender : Z en haut, posé en Z = 0, l'avant vers +Y.
@@ -20,8 +20,6 @@ from armes import biseauter, cable
 from canon import tour
 
 ROOT = A.ROOT
-GLB = os.path.join(ROOT, "assets", "models", "Decor.glb")
-FICHE = os.path.join(ROOT, "src", "shared", "Cartes", "DecorFiche.luau")
 # Matière de chaque face : coque peinte, mécanique noire, orange, rayures de danger, acier nu, caoutchouc.
 C, N, O, H, S, K = range(6)
 
@@ -437,7 +435,6 @@ def ferraille():
 PIECES = (("Mur", mur), ("Pilier", pilier), ("Porte", porte), ("Caisse", caisse), ("Conteneur", conteneur), ("Citerne", citerne),
           ("Projecteur", projecteur), ("Rambarde", rambarde), ("Turbine", turbine), ("Helice", helice), ("Bras", bras), ("Tuyaux", tuyaux),
           ("Barriere", barriere), ("Creuset", creuset), ("Plateforme", plateforme), ("Console", console), ("Socle", socle), ("Ferraille", ferraille))
-RANG = [(24 + (i % 5) * 34.0, (i // 5) * 40.0) for i in range(len(PIECES))]  # place de chaque pièce dans le fichier
 
 
 def maille(nom, formes, classes=None):
@@ -464,12 +461,10 @@ def maille(nom, formes, classes=None):
     return ob
 
 
-def construire(noms=None):
+def construire(liste):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     pieces = []
-    for nom, faire in PIECES:
-        if noms and nom not in noms:
-            continue
+    for nom, faire in liste:
         p = faire()
         pieces.append((f"{nom}_Corps", nom, maille(f"{nom}_Corps", [m for _, m in p.corps], [c for c, _ in p.corps])))
         if p.lumiere:
@@ -482,7 +477,8 @@ def construire(noms=None):
 ECHELLE = 0.42  # le décor est plus grand que le robot : saleté et rayures à l'échelle du décor
 
 
-def peindre(r, noms):
+def peindre(r, noms, plaque=1.0, suie=0.0):
+    """`plaque` : taille des tôles ; `suie` : noircit le haut des grandes pièces."""
     p, nor = r["pos"], np.abs(r["nor"])
     classe = np.round(r["classe"][..., 0]).astype(int)
     numero = np.round(r["id"][..., 0]).astype(int)
@@ -496,16 +492,17 @@ def peindre(r, noms):
     couleur = np.zeros(forme + (3,), np.float32) + P.GRIS.astype(np.float32)
     metal, rugo = np.full(forme, 0.75, np.float32), np.full(forme, 0.5, np.float32)
     coque, joint, haut = classe == C, np.zeros(forme, np.float32), np.zeros(forme, np.float32)
-    cellule = np.stack([np.floor(u / 3.1 + 0.37), np.floor(v / 2.7 + 0.21), numero.astype(np.float32)], -1)
+    lu, lv = 3.1 * plaque, 2.7 * plaque
+    cellule = np.stack([np.floor(u / lu + 0.37), np.floor(v / lv + 0.21), numero.astype(np.float32)], -1)
     teinte = P.bruit(cellule + 0.5, 1.0, 3)
     couleur[coque] = (P.BLANC * (0.84 + 0.22 * teinte)[..., None])[coque]
-    j = np.maximum(P.joints(u / 3.1 + 0.37, 0.022), P.joints(v / 2.7 + 0.21, 0.025))
+    j = np.maximum(P.joints(u / lu + 0.37, 0.022), P.joints(v / lv + 0.21, 0.025))
     joint = np.where(coque, j, 0).astype(np.float32)
     metal[coque], rugo[coque] = 0, 0.44
     m = classe == O
     couleur[m], metal[m], rugo[m] = P.ORANGE * 0.95, 0, 0.42
     m = classe == H
-    raies = ((u + v) / 1.15) % 1 < 0.5
+    raies = ((u + v) / (1.15 * plaque)) % 1 < 0.5
     couleur[m & raies], couleur[m & ~raies] = P.ORANGE, P.NOIR
     metal[m], rugo[m] = 0, 0.45
     m = classe == S
@@ -519,20 +516,24 @@ def peindre(r, noms):
     sale = P.pas(2.6, 0, z)[..., None] * 0.4 * (0.4 + 0.9 * P.nuage(p, 0.9, 41))[..., None]
     couleur = couleur * ombre[..., None]
     couleur = couleur * (1 - sale) + np.array([0.13, 0.11, 0.09]) * sale
-    s = dict(r, pos=p * ECHELLE)
+    if suie:
+        noir = suie * P.pas(0.42, 0.72, P.nuage(p * np.array([1, 1, 0.22], np.float32), 0.5, 77))[..., None]
+        couleur = couleur * (1 - noir) + np.array([0.02, 0.018, 0.018]) * noir
+        rugo = rugo + 0.25 * noir[..., 0]
+    s = dict(r, pos=p * ECHELLE / plaque ** 0.5)
     return P.finir(s, couleur, metal, rugo, haut, joint, coque | (classe == O) | (classe == H), usure=0.8)
 
 
-def texturer(pieces):
+def texturer(pieces, nom, plaque=1.0, suie=0.0):
     obs = [o for n, _, o in pieces if n.endswith("Corps")]
     P.deplier(obs)
     r = P.releves(obs, 1.4, 0.11, True)
-    P.enregistrer(peindre(r, [o.name for o in obs]), "Decor_Tout", os.path.join(ROOT, "assets", "textures"))
+    P.enregistrer(peindre(r, [o.name for o in obs], plaque, suie), f"{nom}_Tout", os.path.join(ROOT, "assets", "textures"))
 
 
-def exporter(pieces):
+def exporter(pieces, fichier, liste, pas=34.0):
     lignes = []
-    rangs = {n: RANG[i] for i, (n, _) in enumerate(PIECES)}
+    rangs = {n: (24 + (i % 5) * pas, (i // 5) * pas * 1.18) for i, (n, _) in enumerate(liste)}  # place de chaque pièce dans le fichier
     for nom, segment, ob in pieces:
         o = np.array((*rangs[segment], 0.0))
         v = np.array([x.co[:] for x in ob.data.vertices])
@@ -542,15 +543,14 @@ def exporter(pieces):
         rbx = lambda a: ", ".join(f"{q:.4f}" for q in (a[0], a[2], -a[1]))
         lignes.append(f'\t\t{{ Nom = "{nom}", Segment = "{segment}", Triangles = {len(ob.data.polygons)}, Centre = Vector3.new({rbx(c)}), '
                       f'Taille = Vector3.new({rbx((t[0], -t[1], t[2]))}), Envoi = Vector3.new({rbx(c + o)}) }},')
-    os.makedirs(os.path.dirname(FICHE), exist_ok=True)
-    with open(FICHE, "w", encoding="utf-8") as f:
-        f.write("--!strict\n-- Écrit par tools/modeles/decor.py : ne pas modifier à la main.\n"
+    with open(os.path.join(ROOT, "src", "shared", "Cartes", f"{fichier}Fiche.luau"), "w", encoding="utf-8") as f:
+        f.write(f"--!strict\n-- Écrit par tools/modeles/{fichier.lower()}.py : ne pas modifier à la main.\n"
                 "-- Centre et Taille : dans le repère de la pièce, posée en Y = 0. Envoi : place dans le fichier GLB.\nreturn {\n\tPieces = {\n"
                 + "\n".join(lignes) + "\n\t},\n}\n")
-    bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT, "assets", "models", f"{fichier}.glb"), export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
 
 
-def formes(pieces, chemin):
+def formes(pieces, chemin, pas=32, haut=6):
     """Planche des pièces, une couleur par matière, sans textures."""
     def mat(c, rough=.5, met=0., emit=0.):
         m = bpy.data.materials.new("m"); m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
@@ -564,7 +564,7 @@ def formes(pieces, chemin):
         if segment not in noms:
             noms.append(segment)
         i = noms.index(segment)
-        ob.location = ((i % 6) * 32, -(i // 6) * 40, 0)
+        ob.location = ((i % 6) * pas, -(i // 6) * pas * 1.25, 0)
         ob.rotation_euler = (0, 0, math.radians(180 - 28))
         ob.data.materials.clear()
         if nom.endswith("Lumiere"):
@@ -585,27 +585,28 @@ def formes(pieces, chemin):
     for e, rot in ((3.0, (.75, .1, .5)), (1.0, (1.2, 0, -1.2))):
         q = bpy.data.objects.new("l", bpy.data.lights.new("l", "SUN")); q.data.energy = e; q.rotation_euler = rot; s.collection.objects.link(q)
     q = bpy.data.objects.new("c", bpy.data.cameras.new("c")); s.collection.objects.link(q); s.camera = q
-    q.data.type = "ORTHO"; q.data.ortho_scale = 192; q.data.clip_end = 900
+    q.data.type = "ORTHO"; q.data.ortho_scale = pas * 6; q.data.clip_end = 3000
     a = math.radians(66)
-    cible = Vector((80, -(l - 1) * 20, 6))
-    q.rotation_euler = (a, 0, 0); q.location = cible + Vector((0, -math.sin(a), math.cos(a))) * 300
+    cible = Vector((pas * 2.5, -(l - 1) * pas * 0.62, haut))
+    q.rotation_euler = (a, 0, 0); q.location = cible + Vector((0, -math.sin(a), math.cos(a))) * 900
     s.render.filepath = os.path.abspath(chemin)
     bpy.ops.render.render(write_still=True)
 
 
-def main():
+def main(fichier, liste, pas=34.0, plaque=1.0, suie=0.0, haut=6):
     args = sys.argv[1:]
-    pieces = construire()
+    choix = args[2:] if "--formes" in args else []
+    pieces = construire([x for x in liste if not choix or x[0] in choix])
     total = 0
     for nom, _, ob in pieces:
         total += len(ob.data.polygons)
         print(f"  {nom} : {len(ob.data.polygons)} triangles")
     print(f"total : {total}")
     if "--formes" in args:
-        return formes(pieces, args[args.index("--formes") + 1])
-    texturer(pieces)
-    exporter(pieces)
+        return formes(pieces, args[args.index("--formes") + 1], pas, haut)
+    texturer(pieces, fichier, plaque, suie)
+    exporter(pieces, fichier, liste, pas)
 
 
 if __name__ == "__main__":
-    main()
+    main("Decor", PIECES)

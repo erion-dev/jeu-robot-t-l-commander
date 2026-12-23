@@ -15,13 +15,16 @@ local Vector3, CFrame = roblox.Vector3, roblox.CFrame
 local Liste = load("src/shared/Cartes/Liste.luau")
 local Plan = load("src/shared/Cartes/Plan.luau")
 local Fiche = load("src/shared/Cartes/DecorFiche.luau")
+local Forge = load("src/shared/Cartes/ForgeFiche.luau")
 local Cerveau = load("src/shared/Robots/Cerveau.luau")
 local Relief = load("src/shared/Cartes/Relief.luau")
 
 local connues, triangles = {}, {}
-for _, p in Fiche.Pieces do
-	connues[p.Segment] = true
-	triangles[p.Segment] = (triangles[p.Segment] or 0) + p.Triangles
+for _, fiche in { Fiche, Forge } do
+	for _, p in fiche.Pieces do
+		connues[p.Segment] = true
+		triangles[p.Segment] = (triangles[p.Segment] or 0) + p.Triangles
+	end
 end
 local MATIERES = { Neon = true, SmoothPlastic = true }
 for nom, base in Plan.Matieres do

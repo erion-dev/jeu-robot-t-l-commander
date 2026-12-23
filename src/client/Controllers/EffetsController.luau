@@ -8,10 +8,9 @@ local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
-local PreferencesController = require(script.Parent.PreferencesController)
+local SonController = require(script.Parent.SonController)
 local VisionController = require(script.Parent.VisionController)
 local Assets = require(ReplicatedStorage.Shared.Assets)
-local Sons = Assets.Sons
 local Textures = Assets.Effets
 local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
@@ -24,7 +23,6 @@ local CLAIR = Color3.fromRGB(255, 226, 170)
 local ROUGE = Color3.fromRGB(255, 60, 40)
 local LASER = Color3.fromRGB(40, 190, 255)
 local COEUR = Color3.fromRGB(225, 250, 255)
-local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4, LaserTouche = 0.8, Marque = 0.45, Lame = 0.6, Fauche = 0.7, Plasma = 0.9, Soudure = 0.8, Brise = 1 }
 
 local HAUT = Vector3.new(0, 1, 0)
 local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins d'objets
@@ -52,42 +50,6 @@ local function support(position: Vector3, duree: number): Part
 		Debris:AddItem(p, duree)
 	end
 	return p
-end
-
--- `hauteur` : plus aigu au-dessus de 1. `force` : part du volume.
-function EffetsController.son(nom: string, parent: Instance, hauteur: number?, force: number?)
-	local id = (Sons :: any)[nom]
-	if id == 0 then
-		return
-	end
-	local s = Instance.new("Sound")
-	s.SoundId = `rbxassetid://{id}`
-	s.Volume = (VOLUMES :: any)[nom] * (force or 1)
-	s.PlaybackSpeed = (0.93 + math.random() * 0.14) * (hauteur or 1)
-	s.RollOffMinDistance = 18
-	s.RollOffMaxDistance = 220
-	s.SoundGroup = PreferencesController.sons()
-	s.Parent = parent
-	s:Play()
-	Debris:AddItem(s, 4)
-end
-
--- Son en boucle, muet au départ. Nil si le son n'existe pas encore.
-function EffetsController.boucle(nom: string, parent: Instance): Sound?
-	local id = (Sons :: any)[nom]
-	if id == 0 then
-		return nil
-	end
-	local s = Instance.new("Sound")
-	s.SoundId = `rbxassetid://{id}`
-	s.Volume = 0
-	s.Looped = true
-	s.RollOffMinDistance = 18
-	s.RollOffMaxDistance = 180
-	s.SoundGroup = PreferencesController.sons()
-	s.Parent = parent
-	s:Play()
-	return s
 end
 
 local function eclair(parent: BasePart, portee: number, duree: number, couleur: Color3?)
@@ -495,7 +457,7 @@ function EffetsController.impact(position: Vector3, fort: boolean)
 		emetteur(p, volutes(Color3.fromRGB(105, 107, 114), 3)):Emit(2)
 	end
 	secousse(position, if fort then 0.45 else 0.18)
-	EffetsController.son(if fort then "Arrache" else "Impact", p)
+	SonController.jouer(if fort then "Arrache" else "Impact", p)
 end
 
 -- Petit choc de métal : une patte qui tombe, rebondit ou qu'on ramasse.
@@ -503,7 +465,7 @@ function EffetsController.choc(position: Vector3)
 	local p = support(position, 1)
 	eclat(p, 1.8, ORANGE, 0.1)
 	etincelles(p, 7)
-	EffetsController.son("Impact", p)
+	SonController.jouer("Ferraille", p)
 end
 
 -- Patte arrachée : arcs sur le moignon, gerbe d'étincelles, souffle.
@@ -517,7 +479,7 @@ function EffetsController.arrachage(position: Vector3)
 	braises(p, 12, ORANGE)
 	crepiter(position, 4, 0.6, LASER)
 	secousse(position, 0.65)
-	EffetsController.son("Arrache", p)
+	SonController.jouer("Arrache", p)
 end
 
 -- Une arme touche : chacune laisse sa marque.
@@ -606,7 +568,7 @@ function EffetsController.plasma(position: Vector3, vers: Vector3)
 	eclat(p, 7, LASER, 0.18)
 	anneau(position, vers, 13, 0.3, LASER, "Souffle")
 	secousse(position, 0.45)
-	EffetsController.son("Plasma", p)
+	SonController.jouer("Plasma", p)
 	table.insert(lames, { Part = p, Traits = traits, Position = position, Vers = vers, Reste = Armes.Plasma.Portee, Trace = 0 })
 end
 
@@ -754,7 +716,11 @@ function EffetsController.atterrir(position: Vector3, normale: Vector3, chute: n
 		braises(p, 8 + math.floor(10 * force), ORANGE)
 		secousse(position, 0.35 + 0.5 * force)
 	end
-	EffetsController.son(if chute >= Combat.ChuteMin then "Ecrase" else "Impact", p)
+	if chute >= Combat.ChuteMin then
+		SonController.jouer("Ecrase", p)
+	else
+		SonController.jouer("Pas", p, 0.85, 2.2)
+	end
 end
 
 -- Onde de choc d'un robot qui en écrase un autre : couronne de flammes et colonne de lumière.
@@ -776,7 +742,7 @@ function EffetsController.onde(position: Vector3)
 	etincelles(p, 30, nil, 70)
 	braises(p, 18, ORANGE)
 	secousse(position, 1)
-	EffetsController.son("Ecrase", p)
+	SonController.jouer("Ecrase", p)
 end
 
 -- Robot détruit : un court-circuit le coupe net. Il reste entier (voir MembreController), pas de grande explosion.
@@ -791,7 +757,7 @@ function EffetsController.extinction(position: Vector3)
 	crepiter(position, 6, 1.1, LASER)
 	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 5)):Emit(4)
 	secousse(position, 1.1)
-	EffetsController.son("Explosion", p)
+	SonController.jouer("Explosion", p)
 end
 
 -- Une épave fume et crépite tant qu'elle est là.
@@ -819,7 +785,7 @@ function EffetsController.ecroulement(position: Vector3)
 	poussiere.Vitesse = { 6, 13 }
 	emetteur(p, poussiere):Emit(if LEGER then 3 else 6)
 	secousse(position, 0.55)
-	EffetsController.son("Ecrase", p)
+	SonController.jouer("Epave", p)
 end
 
 -- Un objet se brise.
@@ -840,7 +806,7 @@ function EffetsController.eclater(position: Vector3, parts: { BasePart })
 	eclats(position, HAUT, if LEGER then 3 else 8)
 	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 6)):Emit(if LEGER then 3 else 6)
 	secousse(position, 1.2)
-	EffetsController.son("Explosion", p)
+	SonController.jouer("Explosion", p)
 	-- Les plus grosses pièces seulement.
 	table.sort(parts, function(a: BasePart, b: BasePart)
 		return a.Size.Magnitude > b.Size.Magnitude
@@ -909,7 +875,7 @@ function EffetsController.seisme(position: Vector3, lourd: boolean)
 end
 
 -- Repère lumineux : colonne et cercle au sol sous une arme à ramasser (`colonne`), lueur qui clignote sur une grenade.
-export type Balise = { Pied: Part, Rayon: Beam?, Lampe: PointLight, Cercle: ParticleEmitter? }
+export type Balise = { Pied: Part, Rayon: Beam?, Lampe: PointLight, Cercle: ParticleEmitter?, Allumee: boolean? }
 function EffetsController.balise(parent: Instance, couleur: Color3, debout: boolean): Balise
 	local pied = support(Vector3.new(0, -100, 0), math.huge)
 	pied.Parent = parent
@@ -959,6 +925,10 @@ end
 -- Lumière d'une grenade : `presse` va de 0 (en vol) à 1 (elle saute). Renvoie vrai quand elle est allumée.
 function EffetsController.clignoter(b: Balise, presse: number): boolean
 	local allumee = math.floor(os.clock() * (7 + 9 * presse)) % 2 == 0
+	if allumee and not b.Allumee and presse > 0 then
+		SonController.jouer("Bip", b.Pied, 1 + 0.35 * presse)
+	end
+	b.Allumee = allumee
 	b.Lampe.Brightness = if allumee then 4 + 5 * presse else 1
 	b.Lampe.Range = 10 + 8 * presse
 	return allumee
@@ -993,7 +963,7 @@ function EffetsController.arrivee(position: Vector3, couleur: Color3)
 	etincelles(p, 30, couleur)
 	crepiter(position + HAUT * 2, 6, 0.7, couleur)
 	secousse(position, 0.7)
-	EffetsController.son("Ecrase", p)
+	SonController.jouer("Ecrase", p, 1.1, 0.7)
 end
 
 -- Les griffes de la grenade s'accrochent.
@@ -1002,7 +972,7 @@ function EffetsController.coller(position: Vector3)
 	eclat(p, 3, ROUGE, 0.16)
 	etincelles(p, 14, ROUGE)
 	crepiter(position, 2.2, 0.45, ROUGE)
-	EffetsController.son("Impact", p)
+	SonController.jouer("Ferraille", p, 1.5, 1.2)
 end
 
 -- La grenade : une explosion en vagues, avec un immense cratère.
@@ -1020,7 +990,7 @@ function EffetsController.grenade(position: Vector3)
 	braises(p, if LEGER then 25 else 70, ORANGE)
 	crepiter(position + HAUT * 4, 16, 1.1, LASER)
 	secousse(position, 2.6)
-	EffetsController.son("Grenade", p)
+	SonController.jouer("Grenade", p)
 	-- Couronne de boules de feu qui s'écarte.
 	local nombre = if LEGER then 7 else 14
 	for i = 1, nombre do
@@ -1058,7 +1028,7 @@ function EffetsController.serie(position: Vector3, gagne: boolean)
 		colonne(position, 50, 9, ORANGE, 0.9)
 		braises(p, 24, ORANGE)
 	end
-	EffetsController.son("Serie", p)
+	SonController.jouer("Serie", p)
 end
 
 -- Un robot arrive : cercle au sol, colonne de lumière et arcs.
@@ -1081,7 +1051,7 @@ function EffetsController.soudure(position: Vector3)
 	etincelles(p, 26)
 	braises(p, 6, ORANGE)
 	crepiter(position, 2.4, 0.4, LASER)
-	EffetsController.son("Soudure", p)
+	SonController.jouer("Soudure", p)
 end
 
 -- Départ d'un élan : un cercle de souffle traversé par le robot.
@@ -1098,7 +1068,7 @@ function EffetsController.elanPieton(position: Vector3, vers: Vector3)
 	local p = support(position, 1)
 	eclair(p, 9, 0.1, LASER)
 	anneau(position, vers, 6, 0.3, LASER, "Souffle")
-	EffetsController.son("Dash", p, 1.35, 0.55)
+	SonController.jouer("Elan", p)
 end
 
 -- La télécommande appelle le robot : trois ondes partent de l'antenne.
@@ -1108,7 +1078,7 @@ function EffetsController.signal(position: Vector3, vers: Vector3)
 			anneau(position + vers * (0.4 + i * 2.6), vers, 2.4 + i * 4.5, 0.75, if i == 1 then ORANGE else VIF)
 		end)
 	end
-	EffetsController.son("Charge", support(position, 2), 1.5, 0.6)
+	SonController.jouer("Charge", support(position, 2), 1.5, 0.6)
 end
 
 -- Double saut : les turbos soufflent un anneau d'air sous le robot.
@@ -1117,7 +1087,7 @@ function EffetsController.doubleSaut(position: Vector3)
 	eclair(p, 18, 0.12, LASER)
 	anneau(position, HAUT, 14, 0.35, LASER, "Souffle")
 	anneau(position - HAUT * 1.5, HAUT, 9, 0.45, COEUR)
-	EffetsController.son("Dash", p)
+	SonController.jouer("Dash", p)
 end
 
 -- Silhouettes bleues laissées derrière un robot qui s'élance.
@@ -1170,7 +1140,7 @@ function EffetsController.impactLaser(position: Vector3, normale: Vector3?, deco
 	etincelles(p, 11, LASER, 65)
 	EffetsController.arc(position, position + (if normale then normale * 2 else HAUT) + hasard:NextUnitVector() * 2.5, LASER, 0.14)
 	secousse(position, 0.1)
-	EffetsController.son("Impact", p)
+	SonController.jouer("LaserTouche", p, 1.1, 0.6)
 end
 
 -- Un laser touche un robot : le métal éclate et fond. `normale` : vers l'extérieur.
@@ -1191,7 +1161,7 @@ function EffetsController.impactRobot(position: Vector3, normale: Vector3, arrac
 		EffetsController.arc(position, position + n + hasard:NextUnitVector() * 4, LASER, 0.16)
 	end
 	secousse(position, if arrachee then 0.6 else 0.26)
-	EffetsController.son("LaserTouche", p)
+	SonController.jouer("LaserTouche", p)
 end
 
 -- Le rayon continu ronge un robot : la même chose, en petit, à répéter.
@@ -1208,7 +1178,7 @@ function EffetsController.ronger(position: Vector3, normale: Vector3)
 		eclats(position, n, 1)
 	end
 	secousse(position, 0.16)
-	EffetsController.son("LaserTouche", p, 1.25, 0.35)
+	SonController.jouer("LaserTouche", p, 1.25, 0.35)
 end
 
 -- Point brûlant sur une carrosserie : blanc, orange, puis noir. Renvoie les secondes qu'il met à s'effacer.
@@ -1240,7 +1210,7 @@ function EffetsController.parade(position: Vector3, vers: Vector3)
 	etincelles(p, 14, LASER)
 	crepiter(position, 3, 0.2, LASER)
 	secousse(position, 0.25)
-	EffetsController.son("Impact", p)
+	SonController.jouer("Parade", p)
 end
 
 -- Couleur du bouclier selon ce qu'il lui reste : bleu, puis orange, puis rouge.
@@ -1274,7 +1244,7 @@ function EffetsController.briserEcran(cf: CFrame)
 		TweenService:Create(e, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1, Color = ROUGE, Size = e.Size * 0.3 }):Play()
 	end
 	secousse(cf.Position, 0.9)
-	EffetsController.son("Brise", p)
+	SonController.jouer("Brise", p)
 end
 
 -- Robot sonné : de petits arcs courent sur sa carrosserie. À appeler plusieurs fois par seconde.
@@ -1495,7 +1465,7 @@ function EffetsController.tir(cle: string, origine: Vector3, direction: Vector3,
 	eclair(bouche, 14, 0.06, LASER)
 	eclat(bouche, 3, LASER, 0.09)
 	anneau(origine, direction, 3.6, 0.2, LASER, "Souffle")
-	EffetsController.son("Rafale", bouche)
+	SonController.jouer("Rafale", bouche)
 	projectiles[cle] = {
 		Laser = laser(origine, Combat.Duree + 1, false),
 		Origine = origine,
@@ -1520,7 +1490,7 @@ function EffetsController.rayon(modele: Model, origine: Vector3, but: Vector3)
 		local gerbe = emetteur(trait.Tete, etincelle)
 		gerbe.Enabled = true
 		eclair(trait.Depart, 14, 5, LASER)
-		EffetsController.son("Rayon", trait.Depart)
+		SonController.jouer("Rayon", trait.Depart)
 		x = { Laser = trait, But = but, Point = but, Fin = 0, Gerbe = gerbe, Obstacles = obstacles(modele), Marque = 0 }
 		rayons[modele] = x
 	end
@@ -1614,7 +1584,7 @@ end
 
 -- Petit clic quand un de nos coups porte, pareil partout sur l'écran.
 function EffetsController.tic(aigu: boolean)
-	EffetsController.son("Marque", dossier, if aigu then 1.35 else 1)
+	SonController.jouer("Marque", dossier, if aigu then 1.35 else 1)
 end
 
 function EffetsController.demarrer()
