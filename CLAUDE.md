@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `partie.test.luau` et `modes.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `partie.test.luau` et `modes.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -61,6 +61,8 @@
   `Preferences_v1`) ; `PreferencesController` les donne aux autres (`valeurs`, `surChangement`) ; `ReglagesController` est le menu (P, engrenage).
 - Une action du jeu se branche avec `PreferencesController.lier("Action", ...)`, jamais directement sur une touche, et le nom de sa touche à l'écran vient
   de `indice` ou `nomDe`. Nouvelle action : l'ajouter dans `Preferences.Actions`. Menu ou film ouvert : `bloquer(nom, oui)`.
+  Les touches sont nommées par leur place sur un clavier QWERTY : la touche A d'un clavier français est `Q`. Changer une touche de départ : prévoir les réglages déjà
+  gardés (`DEPLACEES`), sinon les anciens joueurs ne la reçoivent jamais.
 - Tous les sons passent par `SonController` (groupe `PreferencesController.sons()`, volume). Sensibilité du stick et du doigt : `Regard`.
 - Viseur : `Viseur` (pur, testé) donne le dessin de chaque forme, le code à partager (`MR1...`), le hasard et la lecture d'un lien d'image ; `Reticule` le montre, en jeu
   et dans le menu. Nouvelle forme, couleur ou option : toujours à la fin des listes (`Formes`, `Couleurs`, `ORDRE`), sinon les codes déjà donnés changent de sens.
@@ -69,11 +71,15 @@
 - Menu sans Studio : `dev/tests/menu.test.luau` fait tourner le vrai code sur un faux écran (`lib/ecran`) et appuie sur tout ; image avec `tools/apercu_menu.py`.
 - Dans une arène, on ne quitte pas son robot (seulement « Retour au hangar ») ; notre personnage est ancré au bord, dans le public. `TribuneController` lui met la
   `Telecommande` dans les mains (bras pliés par `Posture.tenir`, manches qui suivent le robot), pour tous les joueurs de l'arène.
-- À pied : `MarcheController` (dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.
+- À pied : `MarcheController` (course, dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.
 
 ## Cinématique d'ouverture
 - Scénario : `src/shared/Film/Ouverture.luau` (pur) dit pour chaque instant la caméra, le robot, le pilote, la télécommande, les lumières, les pauses où le
   joueur appuie (`Pauses`) et ce qui se déclenche (`Evenements`). Pose du personnage : `Posture` (tous les avatars R15, R6 simplifié).
+- Première pause : l'écran d'accueil (« Appuie sur n'importe quelle touche »), seulement à l'arrivée dans le jeu. À chaque pause, n'importe quelle touche avance ; seul le bouton
+  PASSER (en bas à droite ; B à la manette) saute tout.
+- Cheveux et chapeaux : `Attaches.porter` (pur) trouve où tient un accessoire, soudé ou fixé par des contraintes (personnages récents). Ne jamais en supprimer un parce qu'on ne
+  reconnaît pas sa fixation. `cinematique.test.luau` joue tout le film avec le vrai code sur un faux écran.
 - `FilmController` la joue sur un seul écran, à l'arrivée au hangar (`DecorController.surArrivee`) ou depuis les paramètres, puis remet tout en place
   (`retours`). Le robot du film passe par `AnimationController.film` ; attribut `Film` sur son modèle.
 - Télécommande : `tools/modeles/telecommande.py` puis `envoyer_modele.py Telecommande`.
@@ -130,7 +136,9 @@
 - Laser sur un robot : `AnimationController.encaisser` (éclat, secousse, point brûlant), `EffetsController.impactRobot`, croix du viseur
   (`ViseeController.marquer`) et recul (`Poussee`).
 - Robot IA : en combat libre, absent au départ, un par arène (menu, événement `Invoquer`) ; dans une partie, plusieurs. Niveaux dans `Difficultes`.
-- Dash (Maj, R1), deux façons, choix de l'utilisateur : le robot s'élance vraiment (`Turbo.dash` : 34 studs/s pendant 0,28 s, puis il freine), le joueur à pied du hangar fait un éclair
+- Course (maintenir Maj, R1 ; au doigt, un bouton qu'on allume) : `Arachnide.Course` fois plus vite, dans `Conduite` ; pas en garde, à terre ou une patte dans une pince. À pied aussi.
+  Les robots IA courent quand ils sont loin, sauf le niveau le plus facile.
+- Dash (touche A d'un clavier français, B à la manette), deux façons, choix de l'utilisateur : le robot s'élance vraiment (`Turbo.dash` : 34 studs/s pendant 0,28 s, puis il freine), le joueur à pied du hangar fait un éclair
   (`Eclair`, pur : on est à l'arrivée d'un coup). Ne pas mettre l'éclair sur les robots : essayé, refusé. Les corps des robots n'ont aucune collision Roblox (`CanCollide` faux) : sol, murs,
   plafonds et autres robots sont calculés (`Murs`, `Conduite`), c'est ce qui empêche de sortir de la carte. `RobotService` tolère que l'annonce arrive après le mouvement (`ATTENTE_DASH`) :
   sinon il ramène un joueur honnête en arrière (testé : `partie.test.luau Elans`).

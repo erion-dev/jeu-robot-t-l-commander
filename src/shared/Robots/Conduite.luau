@@ -7,8 +7,8 @@ local Combat = require(script.Parent.Combat)
 local Equilibre = require(script.Parent.Equilibre)
 local Turbo = require(script.Parent.Turbo)
 
--- `Bon` : sa dernière place sûre sur la carte, au niveau des pieds, hors de tout mur.
-export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3? }
+-- `Bon` : sa dernière place sûre sur la carte, au niveau des pieds, hors de tout mur. `Court` : il est en train de courir.
+export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3?, Court: boolean }
 -- Où il roule : les murs de la carte (calculés) et de quoi trouver le sol (rayon qui ne voit que les blocs).
 export type Lieu = { Murs: Murs.Murs, Rayon: RaycastParams }
 
@@ -30,7 +30,7 @@ local ENFONCE = Reglages.Racine.Hauteur - BAISSE - 0.4 -- son centre n'est jamai
 
 function Conduite.nouvelle(racine: BasePart): Conduite
 	local _, y = racine.CFrame:ToOrientation()
-	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau(), Bon = nil }
+	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau(), Bon = nil, Court = false }
 end
 
 -- Hauteur moyenne du sol sous le robot ; nil s'il n'y a rien dessous. Au bord d'un toit, seul le toit compte.
@@ -128,9 +128,10 @@ function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3, lieu: Lieu): boo
 	return (arrive - depuis):Dot(vers.Unit) >= PLACE_ELAN * 0.6 and Turbo.dash(c.Turbo, vers.Unit)
 end
 
--- `voulu` : direction dans le monde, longueur 0 à 1. `turbo` : saut maintenu, pour voler. Ses chocs avec la carte
--- sont calculés ici (Murs) : sa boîte, plus petite, ne touche jamais un mur.
-function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, lieu: Lieu, turbo: boolean?)
+-- `voulu` : direction dans le monde, longueur 0 à 1. `turbo` : saut maintenu, pour voler. `courir` : il voudrait courir ; en garde, une
+-- patte dans une pince ou à terre, il marche. Ses chocs avec la carte sont calculés ici (Murs) : sa boîte, plus petite, ne touche
+-- jamais un mur.
+function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, lieu: Lieu, turbo: boolean?, courir: boolean?)
 	local modele = r.Parent
 	local moteur = r:FindFirstChild("Moteur") :: LinearVelocity?
 	local cap = r:FindFirstChild("Cap") :: AlignOrientation?
@@ -150,6 +151,8 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if modele:GetAttribute("Etourdi") or modele:GetAttribute("Gele") then
 		allure, voulu = 0, Vector3.zero -- bouclier brisé, ou partie pas encore commencée : il ne peut rien faire
 	end
+	c.Court = courir == true and voulu.Magnitude > 0.5 and etat.Debout and not (chute or modele:GetAttribute("Prise") or modele:GetAttribute("Bloque"))
+	local vitesse = Reglages.Vitesse * (if c.Court then Reglages.Course else 1)
 
 	-- Où l'a mis la dernière image ? S'il est entré dans un mur, il en ressort avant qu'on le voie.
 	c.Turbo.Eau = lieu.Murs.Carte.Eau
@@ -181,12 +184,12 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 
 	-- Un robot bancal est tiré du côté où il lui manque des pattes : il faut corriger sa route.
 	local tire = CFrame.Angles(0, c.Lacet, 0):VectorToWorldSpace(etat.Penche) * 1.6 * voulu.Magnitude
-	local but3 = (voulu + tire) * Reglages.Vitesse * allure
-	if but3.Magnitude > Reglages.Vitesse * allure then
-		but3 = but3.Unit * Reglages.Vitesse * allure
+	local but3 = (voulu + tire) * vitesse * allure
+	if but3.Magnitude > vitesse * allure then
+		but3 = but3.Unit * vitesse * allure
 	end
 	local ecart = but3 - c.Vitesse
-	local pas = Reglages.Acceleration * dt
+	local pas = Reglages.Acceleration * (if c.Court then Reglages.Course else 1) * dt
 	c.Vitesse = if ecart.Magnitude > pas then c.Vitesse + ecart.Unit * pas else but3
 	local elan = c.Turbo.Dash > 0
 	if elan then

@@ -3,7 +3,7 @@
 -- est allumé, et les effets à lancer. Se passe dans le hangar (Cartes/Hangar), centre à l'origine. Calcul pur, testé hors de Roblox et
 -- montré par tools/modeles/apercu_film.py.
 --
---   0 s   le hangar dans le noir, le joueur de dos, le robot éteint sous la statue
+--   0 s   le hangar dans le noir, le joueur de dos, le robot éteint sous la statue ; accueil : une touche pour commencer
 --   4 s   la télécommande vue par ses yeux ; il ALLUME (pause)
 --   7 s   la lumière gagne le hangar, le robot s'éveille et se lève
 --  14,6 s il pousse les manches : AVANCER (pause)
@@ -17,12 +17,14 @@ local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local Ouverture = {}
 
 Ouverture.Duree = 26.4
--- Le temps s'arrête (ou ralentit : `Rythme`) jusqu'à ce que le joueur appuie, ou `Attente` secondes.
+-- Le temps s'arrête (ou ralentit : `Rythme`) jusqu'à ce que le joueur appuie sur n'importe quelle touche, ou `Attente` secondes.
+-- La première est l'écran d'accueil : le hangar endormi, tant qu'il n'a pas appuyé. Pas de texte ; sautée quand il revoit le film.
 Ouverture.Pauses = {
-	{ A = 5.35, Texte = "ALLUMER", Rythme = 0, Attente = 5, Touche = "Sauter" },
-	{ A = 15.2, Texte = "AVANCER", Rythme = 0, Attente = 4, Touche = "Avancer" },
-	{ A = 18.02, Texte = "SAUTER", Rythme = 0.07, Attente = 3.2, Touche = "Sauter" },
-}
+	{ A = 2.4, Rythme = 0, Attente = 90 },
+	{ A = 5.35, Texte = "ALLUMER", Rythme = 0, Attente = 5 },
+	{ A = 15.2, Texte = "AVANCER", Rythme = 0, Attente = 4 },
+	{ A = 18.02, Texte = "SAUTER", Rythme = 0.07, Attente = 3.2 },
+} :: { { A: number, Texte: string?, Rythme: number, Attente: number } }
 -- Où tout se passe.
 local PILOTE = 43 -- le personnage, sur l'axe du hangar
 local DORT, APPEL, CHUTE = 6, 18, 31.5 -- le robot : endormi, là où il saute, là où il retombe
@@ -208,7 +210,7 @@ local function tele(t: number, p: Pilote, k: number, veille: number): Tele
 		cadre = p.Cadre * C(0, (2.75 + tangue) * k, -1.45 * k) * A(math.rad(20), 0, tangue)
 	end
 	-- La main droite quitte sa poignée pour le gros bouton, puis revient.
-	local presse = Ouverture.Pauses[1].A
+	local presse = Ouverture.Pauses[2].A
 	local va = doux(t, 4.85, 5.25) * (1 - doux(t, 5.75, 6.1))
 	local enfonce = bosse(t, presse, presse + 0.32)
 	local bouton = Fiche.Bouton + V(0.12, 0.34 - 0.13 * enfonce, 0.2)

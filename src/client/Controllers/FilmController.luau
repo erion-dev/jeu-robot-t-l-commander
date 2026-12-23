@@ -1,7 +1,8 @@
 --!strict
 -- La cinématique d'ouverture, jouée sur cet écran seulement : le joueur, télécommande en main dans le hangar éteint, réveille son
 -- robot. Le scénario (caméra, robot, lumières, instants) est dans shared/Film/Ouverture ; ici on le montre, on attend les appuis du
--- joueur, puis on remet tout comme avant. Elle passe à l'arrivée dans le jeu, sauf si les réglages disent non.
+-- joueur (n'importe quelle touche), puis on remet tout comme avant. Elle passe à l'arrivée dans le jeu, après un écran d'accueil, sauf
+-- si les réglages disent non.
 
 local ContentProvider = game:GetService("ContentProvider")
 local ContextActionService = game:GetService("ContextActionService")
@@ -14,6 +15,7 @@ local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Liste = require(Shared.Cartes.Liste)
+local Attaches = require(Shared.Film.Attaches)
 local Fiche = require(Shared.Film.TelecommandeFiche)
 local Ouverture = require(Shared.Film.Ouverture)
 local Posture = require(Shared.Film.Posture)
@@ -35,7 +37,14 @@ local BLANC = Color3.new(1, 1, 1)
 local STATUE = Color3.fromRGB(87, 92, 107) -- le géant reste dans l'ombre : on voit mieux le robot devant lui
 local AVANCE = 0.45 -- un appui donné un peu trop tôt compte
 local PASSE = 0.35 -- secondes de fondu quand on passe
-local LIMITE = 75 -- secondes : la cinématique ne peut pas durer plus
+local LIMITE = 75 -- secondes : la cinématique ne peut pas durer plus, une fois commencée
+-- Touches qui n'avancent pas l'histoire : celles de Roblox et de l'ordinateur ; B, à la manette, passe tout.
+local HORS: { [string]: boolean } = {}
+for _, nom in {
+	"Unknown", "Escape", "F9", "F11", "F12", "Print", "LeftSuper", "RightSuper", "LeftMeta", "RightMeta", "ButtonB", "ButtonStart", "ButtonSelect",
+} do
+	HORS[nom] = true
+end
 
 type Neon = { Part: BasePart, Couleur: Color3, Matiere: Enum.Material, Rangee: number, Dose: number }
 type Lampe = { Lumiere: Light, Force: number, Rangee: number }
@@ -52,6 +61,9 @@ type Vue = {
 	Touche: TextLabel,
 	Action: TextLabel,
 	Anneau: UIStroke,
+	Accueil: TextLabel,
+	Ombre: UIStroke,
+	Passer: TextButton,
 	Titre: CanvasGroup,
 	Lettres: TextLabel,
 	Grandeur: UIScale,
@@ -132,7 +144,7 @@ local function interface(passer: () -> ()): Vue
 	-- Ce qu'il faut faire : la touche dans un cadre, l'action à côté.
 	local invite = Instance.new("Frame")
 	invite.AnchorPoint = Vector2.new(0.5, 0.5)
-	invite.Position = UDim2.fromScale(0.5, 0.77)
+	invite.Position = UDim2.fromScale(0.5, 0.75)
 	invite.AutomaticSize = Enum.AutomaticSize.X
 	invite.Size = UDim2.fromOffset(0, 54)
 	invite.BackgroundTransparency = 1
@@ -171,55 +183,95 @@ local function interface(passer: () -> ()): Vue
 	bord.Transparency = 0.4
 	bord.Parent = action
 
+	-- Écran d'accueil : une seule ligne, sur le hangar endormi.
+	local accueil = texte(gui, "", Enum.Font.GothamBlack, 30, BLANC)
+	accueil.AnchorPoint = Vector2.new(0.5, 0.5)
+	accueil.Position = UDim2.fromScale(0.5, 0.75)
+	accueil.Size = UDim2.new(0.9, 0, 0, 34)
+	accueil.TextScaled = true
+	accueil.TextTransparency = 1
+	accueil.ZIndex = 3
+	local corps = Instance.new("UITextSizeConstraint")
+	corps.MaxTextSize = 30
+	corps.Parent = accueil
+	local ombre = Instance.new("UIStroke")
+	ombre.Color = NOIR
+	ombre.Thickness = 2
+	ombre.Parent = accueil
+
 	local noir = cadre(gui, Color3.new())
 	noir.Size = UDim2.fromScale(1, 1)
 	noir.ZIndex = 4
 
 	local bouton = Instance.new("TextButton")
-	bouton.AnchorPoint = Vector2.new(1, 0)
-	bouton.Position = UDim2.new(1, -18, 0, 18)
+	bouton.AnchorPoint = Vector2.new(1, 1)
+	bouton.Position = UDim2.new(1, -18, 1, -18)
 	bouton.AutomaticSize = Enum.AutomaticSize.X
 	bouton.Size = UDim2.fromOffset(96, 38)
-	bouton.BackgroundColor3 = NOIR
-	bouton.BackgroundTransparency = 0.35
+	bouton.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
+	bouton.BackgroundTransparency = 0.2
 	bouton.Font = Enum.Font.GothamBold
 	bouton.TextSize = 14
 	bouton.TextColor3 = BLANC
-	bouton.Text = if PreferencesController.appareil() == "Manette" then "PASSER (B)" else "PASSER"
+	bouton.Text = "PASSER"
 	bouton.Selectable = false
 	bouton.ZIndex = 5
 	coin:Clone().Parent = bouton
 	marge:Clone().Parent = bouton
+	local contour = Instance.new("UIStroke") -- il se détache aussi de la bande noire
+	contour.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	contour.Color = BLANC
+	contour.Transparency = 0.6
+	contour.Parent = bouton
 	bouton.Activated:Connect(function()
 		passer()
 	end)
 	bouton.Parent = gui
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 	return {
-		Gui = gui, Noir = noir, Haut = haut, Bas = bas, Invite = invite, Touche = touche, Action = action, Anneau = anneau,
+		Gui = gui, Noir = noir, Haut = haut, Bas = bas, Invite = invite, Touche = touche, Action = action, Anneau = anneau, Accueil = accueil, Ombre = ombre, Passer = bouton,
 		Titre = groupe, Lettres = lettres, Grandeur = grandeur, Trait = trait, Reflet = reflet,
 	}
 end
 
--- Ce qu'on montre au joueur pour cette pause, selon l'appareil qu'il utilise.
-local function commande(touche: string): string
+-- Tout avance l'histoire. Ici, ce que le joueur a sous la main.
+local function commande(): string
 	local appareil = PreferencesController.appareil()
-	if appareil == "Tactile" then
-		return "TOUCHE L'ÉCRAN"
-	elseif touche == "Avancer" then
-		return if appareil == "Manette" then "STICK HAUT" else PreferencesController.nomDe("W")
+	return if appareil == "Tactile" then "TOUCHE L'ÉCRAN" elseif appareil == "Manette" then "N'IMPORTE QUEL BOUTON" else "N'IMPORTE QUELLE TOUCHE"
+end
+
+-- Cet appui compte-t-il ? Tout, sauf les touches du menu de Roblox et de l'ordinateur, et les boutons à l'écran. `pris` : déjà utilisé.
+local function compte(objet: InputObject, pris: boolean): boolean
+	local genre, nom = objet.UserInputType, objet.KeyCode.Name
+	if genre == Enum.UserInputType.Keyboard then
+		return not HORS[nom] and not UserInputService:GetFocusedTextBox()
+	elseif genre.Name:match("^Gamepad") then
+		return not HORS[nom] and (nom:match("^Button") ~= nil or nom:match("^DPad") ~= nil) -- pas les sticks : ils bougent tout seuls
 	end
-	local t = PreferencesController.touche(touche)
-	return if t == "" then "CLIC" else PreferencesController.nomDe(t):upper()
+	return not pris and (genre == Enum.UserInputType.Touch or genre.Name:match("^MouseButton") ~= nil)
 end
 
 ---- Le personnage.
 
+-- Plus rien ne tient ni ne bouge tout seul là-dedans : c'est nous qui plaçons chaque morceau.
+local function figer(objet: Instance)
+	for _, d in objet:GetDescendants() do
+		if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") or d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("Sound") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide, d.CanTouch, d.CanQuery = false, false, false
+			d.LocalTransparencyModifier = 0
+		elseif d:IsA("Decal") then
+			d.LocalTransparencyModifier = 0
+		end
+	end
+end
+
 -- Double du personnage du joueur, sans articulations : on place chaque morceau nous-mêmes. nil : personnage inconnu.
-local function doubler(): Acteur?
-	local personnage = joueur.Character
-	local gabarit = if personnage then Telecommande.mesurer(personnage) else nil
-	if not (personnage and gabarit) then
+local function doubler(personnage: Model): Acteur?
+	local gabarit = Telecommande.mesurer(personnage)
+	if not gabarit then
 		return nil
 	end
 	local avant = personnage.Archivable
@@ -235,50 +287,53 @@ local function doubler(): Acteur?
 		h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 		h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 	end
-	local accessoires: { Accessoire } = {}
 	for _, a in double:GetChildren() do
-		local anse = if a:IsA("Accoutrement") then a:FindFirstChild("Handle") else nil
-		if anse and anse:IsA("BasePart") then
-			local sur: BasePart? = nil
-			for _, w in anse:GetChildren() do
-				if w:IsA("Weld") or w:IsA("WeldConstraint") or w:IsA("Motor6D") then
-					local autre = if w.Part0 == anse then w.Part1 else w.Part0
-					if autre and autre.Parent == double then
-						sur = autre
-					end
-				end
-			end
-			if sur then
-				table.insert(accessoires, {
-					Part = anse,
-					Sur = sur.Name,
-					Place = sur.CFrame:ToObjectSpace(anse.CFrame),
-					Souple = anse:FindFirstChildWhichIsA("WrapLayer") ~= nil,
-				})
-			else
-				a:Destroy()
-			end
-		elseif a:IsA("Tool") then
-			a:Destroy()
+		if a:IsA("Accoutrement") or a:IsA("Tool") then
+			a:Destroy() -- `habiller` les remet un par un
 		end
 	end
+	figer(double)
 	local membres: { Membre } = {}
-	for _, d in double:GetDescendants() do
-		if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") or d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("Sound") then
-			d:Destroy()
-		elseif d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanCollide, d.CanTouch, d.CanQuery = false, false, false
-			d.LocalTransparencyModifier = 0
-			if d.Parent == double and d.Name ~= "HumanoidRootPart" then
-				table.insert(membres, { Nom = d.Name, Part = d })
-			end
-		elseif d:IsA("Decal") then
-			d.LocalTransparencyModifier = 0
+	for _, d in double:GetChildren() do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			table.insert(membres, { Nom = d.Name, Part = d })
 		end
 	end
 	double.PrimaryPart = nil
-	return { Modele = double, Gabarit = gabarit, Membres = membres, Accessoires = accessoires }
+	return { Modele = double, Gabarit = gabarit, Membres = membres, Accessoires = {} }
+end
+
+-- Donne au double tout ce que porte le personnage, et ce qui arrive encore pendant le film : Roblox l'envoie parfois en retard.
+local function habiller(acteur: Acteur, personnage: Model): RBXScriptConnection
+	local function ajouter(a: Instance)
+		if not a:IsA("Accoutrement") then
+			return
+		end
+		local anse = a:FindFirstChild("Handle") or a:WaitForChild("Handle", 10)
+		if not anse or a.Parent ~= personnage then
+			return
+		end
+		a.Archivable, anse.Archivable = true, true
+		local copie = a:Clone()
+		local part = copie:FindFirstChild("Handle")
+		if not (anse:IsA("BasePart") and part and part:IsA("BasePart")) then
+			return
+		end
+		local sur, place = Attaches.porter(personnage, anse) -- sur le vrai : la copie n'est attachée à rien
+		local souple = part:FindFirstChildWhichIsA("WrapLayer")
+		if souple and sur == "Head" then
+			-- Une chevelure qui épouse la tête a besoin des articulations : ici elle garde sa forme et suit la tête d'un bloc.
+			souple.Enabled = false
+			souple = nil
+		end
+		figer(copie)
+		copie.Parent = acteur.Modele
+		table.insert(acteur.Accessoires, { Part = part, Sur = sur, Place = place, Souple = souple ~= nil })
+	end
+	for _, a in personnage:GetChildren() do
+		task.spawn(ajouter, a)
+	end
+	return personnage.ChildAdded:Connect(ajouter)
 end
 
 -- La tête ne gêne pas quand on regarde par ses yeux.
@@ -385,8 +440,9 @@ local function cacher(oui: boolean)
 	end
 end
 
--- `apres` : garde ce qu'il faudra remettre comme avant, même si le film s'arrête sur une erreur.
-local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPasser: () -> boolean)
+-- `apres` : garde ce qu'il faudra remettre comme avant, même si le film s'arrête sur une erreur. `accueil` : le joueur arrive dans le
+-- jeu, il appuie d'abord sur une touche.
+local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPasser: () -> boolean, accueil: boolean)
 	local passe = false
 	local function saute(): boolean
 		passe = passe or veutPasser()
@@ -472,11 +528,15 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 	while personnage and not joueur:HasAppearanceLoaded() and os.clock() - attente < 4 and not saute() do
 		task.wait()
 	end
-	local acteur = doubler()
+	local acteur = if personnage then doubler(personnage) else nil
 	local k = if acteur then Posture.echelle(acteur.Gabarit) else 1
 	local tele = Telecommande.prendre(k)
-	if acteur then
+	if acteur and personnage then
 		acteur.Modele.Parent = dossier
+		local arrivees = habiller(acteur, personnage)
+		apres(function()
+			arrivees:Disconnect()
+		end)
 	end
 	if tele then
 		tele.Modele.Parent = dossier
@@ -523,22 +583,19 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		task.wait()
 	end
 
-	-- Appuis : n'importe quelle touche naturelle fait avancer l'histoire.
+	-- Appuis : n'importe quelle touche fait avancer l'histoire.
 	local appui = -math.huge
 	local liens: { RBXScriptConnection } = {}
 	local function appuyer()
 		appui = os.clock()
 	end
-	local TOUCHES = { Enum.KeyCode.Space, Enum.KeyCode.Return, Enum.KeyCode.W, Enum.KeyCode.Z, Enum.KeyCode.Up, Enum.KeyCode.E, Enum.KeyCode.F, Enum.KeyCode.ButtonA, Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonX }
 	table.insert(liens, UserInputService.InputBegan:Connect(function(objet, pris)
-		local souris = objet.UserInputType == Enum.UserInputType.MouseButton1 or objet.UserInputType == Enum.UserInputType.Touch
-		local choisie = PreferencesController.touche("Sauter")
-		if (souris and not pris) or table.find(TOUCHES, objet.KeyCode) or (choisie ~= "" and objet.KeyCode.Name == choisie) then
+		if compte(objet, pris) then
 			appuyer()
 		end
 	end))
 	table.insert(liens, UserInputService.InputChanged:Connect(function(objet)
-		if objet.KeyCode == Enum.KeyCode.Thumbstick1 and objet.Position.Y > 0.6 then
+		if objet.KeyCode == Enum.KeyCode.Thumbstick1 and objet.Position.Magnitude > 0.6 then
 			appuyer()
 		end
 	end))
@@ -645,8 +702,8 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		cacher(false)
 	end)
 	local ambiance = DecorController.carte().Ambiance
-	local t, veille, pause, evenement = 0, 0, 1, 1
-	local attendu, fondu = 0, 0
+	local t, veille, pause, evenement = 0, 0, if accueil then 1 else 2, 1
+	local attendu, fondu, invitation = 0, 0, 0
 	local rangees: { number } = {}
 	local debut = os.clock()
 	local fini = false
@@ -656,9 +713,16 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		dt = math.min(dt, 0.1)
 		local p = Ouverture.Pauses[pause]
 		local rythme, invite = 1, false
-		if p and t >= p.A then
+		local debute = pause == 1 -- écran d'accueil : on peut appuyer dès qu'il se montre
+		if debute then
+			debut = maintenant
+		end
+		if p and (t >= p.A or (debute and appui > 0)) then
 			attendu += dt
-			if maintenant - appui < AVANCE or attendu > p.Attente then
+			if (debute and appui > 0) or maintenant - appui < AVANCE or attendu > p.Attente then
+				if debute then
+					jouerSon("Marque")
+				end
 				pause += 1
 				attendu, appui = 0, -math.huge
 			else
@@ -757,9 +821,17 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		vue.Noir.BackgroundTransparency = 1 - math.max(i.Noir, math.min(fondu, 1))
 		local bande = UDim2.fromScale(1, 0.105 * i.Bandes)
 		vue.Haut.Size, vue.Bas.Size = bande, bande
-		vue.Invite.Visible = invite
-		if invite and p then
-			vue.Touche.Text = commande(p.Touche)
+		invitation += ((if debute and pause == 1 and t > 0.8 and not saute() then 1 else 0) - invitation) * (1 - math.exp(-7 * dt))
+		vue.Accueil.Visible = invitation > 0.02
+		if vue.Accueil.Visible then
+			vue.Accueil.Text = if PreferencesController.appareil() == "Tactile" then commande() else `APPUIE SUR {commande()}`
+			vue.Accueil.TextTransparency = 1 - invitation * (0.72 + 0.28 * math.cos(maintenant * 3.2))
+			vue.Ombre.Transparency = 1 - 0.6 * invitation
+		end
+		vue.Passer.Text = if PreferencesController.appareil() == "Manette" then "PASSER (B)" else "PASSER"
+		vue.Invite.Visible = invite and p ~= nil and p.Texte ~= nil
+		if invite and p and p.Texte then
+			vue.Touche.Text = commande()
 			vue.Action.Text = p.Texte
 			local bat = (maintenant * 1.4) % 1
 			vue.Anneau.Thickness = 1 + 9 * bat
@@ -823,8 +895,8 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 	end
 end
 
--- Joue la cinématique et attend sa fin.
-function FilmController.jouer(decor: Folder)
+-- Joue la cinématique et attend sa fin. `accueil` : commence par l'écran d'accueil.
+function FilmController.jouer(decor: Folder, accueil: boolean?)
 	if enCours then
 		return
 	end
@@ -838,13 +910,13 @@ function FilmController.jouer(decor: Folder)
 		table.insert(retours, faire)
 	end, function()
 		return passe
-	end)
+	end, accueil == true)
 	if not ok then
 		warn(`[FilmController] {erreur}`)
 	end
 	-- Écran noir : on range tout, du dernier changement au premier.
 	vue.Noir.BackgroundTransparency = 0
-	vue.Invite.Visible, vue.Titre.Visible = false, false
+	vue.Invite.Visible, vue.Titre.Visible, vue.Accueil.Visible, vue.Passer.Visible = false, false, false, false
 	for n = #retours, 1, -1 do
 		local range, pourquoi = pcall(retours[n])
 		if not range then
@@ -876,7 +948,7 @@ function FilmController.demarrer()
 			task.wait()
 		end
 		if PreferencesController.valeurs().Film then
-			FilmController.jouer(decor)
+			FilmController.jouer(decor, true)
 		end
 	end)
 	ReglagesController.surFilm(function()

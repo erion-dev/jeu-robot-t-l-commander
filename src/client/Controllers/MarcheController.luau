@@ -1,10 +1,11 @@
 --!strict
--- Le joueur à pied, dans le hangar : son dash (Eclair : il s'arrête net devant un mur), le trait de lumière que tout
+-- Le joueur à pied, dans le hangar : sa course, son dash (Eclair : il s'arrête net devant un mur), le trait de lumière que tout
 -- le monde voit derrière quelqu'un qui dashe, et la sensibilité de la vue de Roblox à la manette et au doigt.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local StarterPlayer = game:GetService("StarterPlayer")
 local UserInputService = game:GetService("UserInputService")
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
@@ -20,13 +21,20 @@ local HANGAR = Liste.Cartes[Liste.Accueil]
 local SERRE: Murs.Corps = { Rayon = 0.7, Bas = 2.4, Haut = 4.6, Bord = 0.9 } -- en marchant : Roblox l'arrête avant, ceci n'est qu'une sécurité
 local PLAT = Vector3.new(1, 0, 1)
 local REPOS = 1.1 -- secondes entre deux dashs
-local RAPIDE = 60 -- studs/s : seul un dash va aussi vite ; un joueur marche à 16
+local RAPIDE = 60 -- studs/s : seul un dash va aussi vite ; un joueur marche à 16 et court à 26
+local COURSE = 1.6 -- fois plus vite en courant
+local ARRET = 0.35 -- au doigt : secondes sans bouger avant de ne plus courir
 local BLEU = Color3.fromRGB(28, 27, 33)
+local VIF = Color3.fromRGB(20, 130, 185) -- bouton allumé
 
 local joueur = Players.LocalPlayer
 local dernier = -REPOS
 local bouton: TextButton
+local boutonCourse: TextButton
 local plein: Frame
+local tenue = false -- touche de course enfoncée
+local doigt = false -- course lancée au doigt : elle dure jusqu'à l'arrêt, ou un second appui
+local bouge = 0 -- dernière fois qu'il a bougé
 local murs = Murs.nouveau(HANGAR)
 local bon: Vector3? -- dernière place sûre dans le hangar, au niveau des pieds
 local avant: Vector3? -- direction regardée à l'image d'avant
@@ -52,6 +60,41 @@ end
 function MarcheController.marcher(oui: boolean)
 	aPied = oui
 	avant = nil
+	if not oui then
+		doigt = false
+		local _, h = racineDe(joueur)
+		if h and h.WalkSpeed > StarterPlayer.CharacterWalkSpeed then
+			h.WalkSpeed = StarterPlayer.CharacterWalkSpeed
+		end
+	end
+end
+
+-- Touche de course enfoncée, ou relâchée.
+function MarcheController.courir(oui: boolean)
+	tenue = oui
+end
+
+-- Vrai tant qu'il court pour de bon.
+function MarcheController.court(): boolean
+	local _, h = racineDe(joueur)
+	return aPied and (tenue or doigt) and h ~= nil and h.MoveDirection.Magnitude > 0.1 and not PreferencesController.bloque()
+end
+
+local function allure()
+	local _, h = racineDe(joueur)
+	if not (aPied and h) then
+		return
+	end
+	local maintenant = os.clock()
+	if h.MoveDirection.Magnitude > 0.1 then
+		bouge = maintenant
+	elseif maintenant - bouge > ARRET then
+		doigt = false
+	end
+	local vitesse = StarterPlayer.CharacterWalkSpeed * (if MarcheController.court() then COURSE else 1)
+	if math.abs(h.WalkSpeed - vitesse) > 0.01 then
+		h.WalkSpeed = vitesse
+	end
 end
 
 local function corpsVisible(personnage: Model): { BasePart }
@@ -157,7 +200,7 @@ local function interface()
 	gui.Name = "Marche"
 	gui.ResetOnSpawn = false
 	bouton = Instance.new("TextButton")
-	bouton.Name = "Dash"
+	bouton.Name = "Dash" -- le bouton de course est sa copie
 	bouton.AnchorPoint = Vector2.new(0.5, 0.5)
 	bouton.BackgroundColor3 = BLEU
 	bouton.BackgroundTransparency = 0.25
@@ -176,6 +219,14 @@ local function interface()
 	trait.Color = Color3.fromRGB(40, 190, 255)
 	trait.Thickness = 2
 	trait.Parent = bouton
+	boutonCourse = bouton:Clone()
+	boutonCourse.Name = "Sprint"
+	boutonCourse.Text = "SPRINT"
+	boutonCourse.Parent = gui
+	boutonCourse.Activated:Connect(function()
+		doigt = not doigt
+		bouge = os.clock()
+	end)
 	plein = Instance.new("Frame") -- pastille éteinte pendant le repos
 	plein.Size = UDim2.fromScale(1, 1)
 	plein.BackgroundColor3 = Color3.new(0, 0, 0)
@@ -193,6 +244,9 @@ local function interface()
 		bouton.Size = UDim2.fromOffset(cote, cote)
 		bouton.TextSize = cote * 0.22
 		bouton.Position = if petit then UDim2.new(1, -108 - cote / 2, 1, -52) else UDim2.new(1, -186 - cote / 2, 1, -140)
+		-- La course au-dessus du dash.
+		boutonCourse.Size, boutonCourse.TextSize = bouton.Size, cote * 0.19
+		boutonCourse.Position = bouton.Position - UDim2.fromOffset(0, cote + 10)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placer)
 	PreferencesController.surChangement(placer)
@@ -207,7 +261,10 @@ function MarcheController.demarrer()
 	RunService:BindToRenderStep("Marche", Enum.RenderPriority.Camera.Value + 1, function(dt)
 		regarder()
 		trainer(dt)
+		allure()
 		bouton.Visible = aPied and UserInputService.TouchEnabled and PreferencesController.appareil() == "Tactile"
+		boutonCourse.Visible = bouton.Visible
+		boutonCourse.BackgroundColor3 = if doigt then VIF else BLEU
 		plein.Visible = os.clock() - dernier < REPOS
 	end)
 end

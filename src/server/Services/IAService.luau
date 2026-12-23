@@ -314,7 +314,10 @@ local function penser(p: Pilote, dt: number)
 			end
 		end
 	end
-	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, lieux[p.Carte.Nom], vole)
+	-- Loin de là où il va, il court comme un joueur ; pas le plus facile. Une fois parti, il court jusqu'à être tout près.
+	local reste = if vers3 then ((vers3 - moi) * Vector3.new(1, 0, 1)).Magnitude else 0
+	local court = n.Allure >= 1 and reste > (if p.Conduite.Court then 16 else 26)
+	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, lieux[p.Carte.Nom], vole, court)
 	if not but or p.Modele:GetAttribute("Etourdi") or p.Modele:GetAttribute("Gele") then
 		return -- seul, sonné (son bouclier vient de se briser), ou la partie n'a pas commencé
 	end

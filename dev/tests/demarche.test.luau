@@ -45,89 +45,91 @@ do
 	end
 end
 
--- 2. Parcours : arrêt, ligne droite avec rampe, virage serré, marche en crabe, demi-tour sur place, arrêt.
+-- 2. Parcours, en marchant puis en courant : arrêt, ligne droite avec rampe, virage serré, marche en crabe, demi-tour sur place, arrêt.
 local H = Arachnide.Racine.Hauteur
-local position, lacet, vitesse = Vector3.new(0, H, 0), 0, Vector3.zero
-local marche = Demarche.new(Arachnide, Fiche, CFrame.new(position), sol)
-local visee = Visee.new({ PivotTourelle = Arachnide.ReduireTete(Fiche.PivotTourelle), InclinaisonTourelle = Fiche.InclinaisonTourelle, Tourillon = Fiche.Tourillon }, Arachnide.Visee, 0)
-local DT = 1 / 60
-local function consigne(t)
-	if t < 1 then return Vector3.zero, 0
-	elseif t < 4 then return Vector3.new(0, 0, -Arachnide.Vitesse), 0
-	elseif t < 6 then return CFrame.Angles(0, lacet, 0) * Vector3.new(0, 0, -Arachnide.Vitesse), 1.6
-	elseif t < 7.5 then return CFrame.Angles(0, lacet, 0) * Vector3.new(Arachnide.Vitesse * 0.8, 0, 0), 0
-	elseif t < 9 then return Vector3.zero, Arachnide.Rotation
-	end
-	return Vector3.zero, 0
-end
-
-local images, ratees, total, minAppui, pas, croise = {}, 0, 0, 8, 0, 0
-local rotation, ecartMax, rate = 0, 0, {}
-local fin
-local proches = {}
 local erreurVisee = 0
-for n = 1, 630 do
-	local t = n * DT
-	local v, w = consigne(t)
-	local dv = v - vitesse
-	local maxi = Arachnide.Acceleration * DT
-	vitesse = if dv.Magnitude > maxi then vitesse + dv.Unit * maxi else v
-	rotation += math.clamp(w - rotation, -12 * DT, 12 * DT)
-	lacet += rotation * DT
-	position += vitesse * DT
-	position = Vector3.new(position.X, H + sol(position), position.Z)
-	local s = marche:avancer(CFrame.new(position) * CFrame.Angles(0, lacet, 0), DT)
-	pas += #s.Poses
-	-- La tourelle vise un cap fixe puis balaie, pendant que le robot et sa tête tournent dessous.
-	local cap, site = if t < 1 then 0 else math.sin((t - 1) * 0.9) * 1.3, 0.1 + 0.15 * math.sin(t)
-	local v = visee:avancer(s.Tete, cap, site, DT)
-	local tir = v.Canon.LookVector
-	local vise = Vector3.new(-math.sin(cap) * math.cos(site), math.sin(site), -math.cos(cap) * math.cos(site))
-	if t > 0.5 then
-		erreurVisee = math.max(erreurVisee, math.deg(math.acos(math.min(1, tir:Dot(vise)))))
-	end
-	local appui, positions = 0, {}
-	for i, pied in marche.pieds do
-		total += 1
-		if not s.Pattes[i].Atteint then
-			ratees += 1
-			rate[Arachnide.Pattes[i].Nom] = (rate[Arachnide.Pattes[i].Nom] or 0) + 1
+for _, VITE in { Arachnide.Vitesse, Arachnide.Vitesse * Arachnide.Course } do
+	local position, lacet, vitesse = Vector3.new(0, H, 0), 0, Vector3.zero
+	local marche = Demarche.new(Arachnide, Fiche, CFrame.new(position), sol)
+	local visee = Visee.new({ PivotTourelle = Arachnide.ReduireTete(Fiche.PivotTourelle), InclinaisonTourelle = Fiche.InclinaisonTourelle, Tourillon = Fiche.Tourillon }, Arachnide.Visee, 0)
+	local DT = 1 / 60
+	local function consigne(t)
+		if t < 1 then return Vector3.zero, 0
+		elseif t < 4 then return Vector3.new(0, 0, -VITE), 0
+		elseif t < 6 then return CFrame.Angles(0, lacet, 0) * Vector3.new(0, 0, -VITE), 1.6
+		elseif t < 7.5 then return CFrame.Angles(0, lacet, 0) * Vector3.new(VITE * 0.8, 0, 0), 0
+		elseif t < 9 then return Vector3.zero, Arachnide.Rotation
 		end
-		if not pied.Avance then
-			appui += 1
-			assert(math.abs(pied.Position.Y - sol(pied.Position)) < 0.02, "pied posé hors du sol")
-		end
-		local ici = marche:place(i, marche.position, marche.lacet)
-		ecartMax = math.max(ecartMax, (Vector3.new(ici.X, 0, ici.Z) - Vector3.new(pied.Position.X, 0, pied.Position.Z)).Magnitude)
-		table.insert(positions, pied.Position)
+		return Vector3.zero, 0
 	end
-	for i = 1, 8 do for j = i + 1, 8 do
-		local d = positions[i] - positions[j]
-		if Vector3.new(d.X, 0, d.Z).Magnitude < 0.8 then croise += 1; proches[`{math.floor(t * 4) / 4} s {Arachnide.Pattes[i].Nom}/{Arachnide.Pattes[j].Nom}`] = true end
-	end end
-	if appui < 3 then print("  appuis", appui, t) end
-	minAppui = math.min(minAppui, appui)
-	fin = appui
-	if n % 3 == 0 then
-		local function c(cf) return { cf:GetComponents() } end
-		local pattes = {}
-		for i, p in s.Pattes do
-			pattes[i] = { Cote = Arachnide.Pattes[i].Cote, Cuisse = c(p.Cuisse), Tibia = c(p.Tibia), Pince = c(p.Pince) }
+
+	local images, ratees, total, minAppui, pas, croise = {}, 0, 0, 8, 0, 0
+	local rotation, ecartMax, rate = 0, 0, {}
+	local fin
+	local proches = {}
+	for n = 1, 630 do
+		local t = n * DT
+		local v, w = consigne(t)
+		local dv = v - vitesse
+		local maxi = Arachnide.Acceleration * DT
+		vitesse = if dv.Magnitude > maxi then vitesse + dv.Unit * maxi else v
+		rotation += math.clamp(w - rotation, -12 * DT, 12 * DT)
+		lacet += rotation * DT
+		position += vitesse * DT
+		position = Vector3.new(position.X, H + sol(position), position.Z)
+		local s = marche:avancer(CFrame.new(position) * CFrame.Angles(0, lacet, 0), DT)
+		pas += #s.Poses
+		-- La tourelle vise un cap fixe puis balaie, pendant que le robot et sa tête tournent dessous.
+		local cap, site = if t < 1 then 0 else math.sin((t - 1) * 0.9) * 1.3, 0.1 + 0.15 * math.sin(t)
+		local v = visee:avancer(s.Tete, cap, site, DT)
+		local tir = v.Canon.LookVector
+		local vise = Vector3.new(-math.sin(cap) * math.cos(site), math.sin(site), -math.cos(cap) * math.cos(site))
+		if t > 0.5 then
+			erreurVisee = math.max(erreurVisee, math.deg(math.acos(math.min(1, tir:Dot(vise)))))
 		end
-		table.insert(images, { Corps = c(s.Corps), Tete = c(s.Tete), Tourelle = c(v.Tourelle), Canon = c(v.Canon),
-			Pattes = pattes, Racine = c(CFrame.new(position)) })
+		local appui, positions = 0, {}
+		for i, pied in marche.pieds do
+			total += 1
+			if not s.Pattes[i].Atteint then
+				ratees += 1
+				rate[Arachnide.Pattes[i].Nom] = (rate[Arachnide.Pattes[i].Nom] or 0) + 1
+			end
+			if not pied.Avance then
+				appui += 1
+				assert(math.abs(pied.Position.Y - sol(pied.Position)) < 0.02, "pied posé hors du sol")
+			end
+			local ici = marche:place(i, marche.position, marche.lacet)
+			ecartMax = math.max(ecartMax, (Vector3.new(ici.X, 0, ici.Z) - Vector3.new(pied.Position.X, 0, pied.Position.Z)).Magnitude)
+			table.insert(positions, pied.Position)
+		end
+		for i = 1, 8 do for j = i + 1, 8 do
+			local d = positions[i] - positions[j]
+			if Vector3.new(d.X, 0, d.Z).Magnitude < 0.8 then croise += 1; proches[`{math.floor(t * 4) / 4} s {Arachnide.Pattes[i].Nom}/{Arachnide.Pattes[j].Nom}`] = true end
+		end end
+		if appui < 3 then print("  appuis", appui, t) end
+		minAppui = math.min(minAppui, appui)
+		fin = appui
+		if n % 3 == 0 then
+			local function c(cf) return { cf:GetComponents() } end
+			local pattes = {}
+			for i, p in s.Pattes do
+				pattes[i] = { Cote = Arachnide.Pattes[i].Cote, Cuisse = c(p.Cuisse), Tibia = c(p.Tibia), Pince = c(p.Pince) }
+			end
+			table.insert(images, { Corps = c(s.Corps), Tete = c(s.Tete), Tourelle = c(v.Tourelle), Canon = c(v.Canon),
+				Pattes = pattes, Racine = c(CFrame.new(position)) })
+		end
 	end
+	print(`à {VITE} studs/s, pas : {pas} ; appuis minimum : {minAppui} ; pattes tendues au maximum : {math.round(1000 * ratees / total) / 10} % ; écart max du pied : {math.round(ecartMax * 100) / 100} ; pieds trop proches : {croise}`)
+	for nom in proches do print("  proches", nom) end
+	for nom, n in rate do print("  tendue", nom, n) end
+	if process.args[1] and VITE == Arachnide.Vitesse then
+		fs.writeFile(process.args[1], serde.encode("json", images))
+	end
+	assert(minAppui >= 3, "le robot n'a plus assez d'appuis")
+	assert(ratees / total < 0.02, "pattes trop souvent tendues")
+	assert(croise == 0, "deux pieds se marchent dessus")
+	assert(fin == 8, "le robot ne se pose pas à l'arrêt")
 end
-print(`pas : {pas} ; appuis minimum : {minAppui} ; pattes tendues au maximum : {math.round(1000 * ratees / total) / 10} % ; écart max du pied : {math.round(ecartMax * 100) / 100} ; pieds trop proches : {croise}`)
-for nom in proches do print("  proches", nom) end
-for nom, n in rate do print("  tendue", nom, n) end
-if process.args[1] then
-	fs.writeFile(process.args[1], serde.encode("json", images))
-end
-assert(minAppui >= 3, "le robot n'a plus assez d'appuis")
-assert(ratees / total < 0.02, "pattes trop souvent tendues")
-assert(croise == 0, "deux pieds se marchent dessus")
-assert(fin == 8, "le robot ne se pose pas à l'arrêt")
 print(`écart maximum du canon avec la visée : {math.round(erreurVisee * 10) / 10} degrés`)
 assert(erreurVisee < 8, "le canon ne suit pas la visée")
 print("démarche : OK")

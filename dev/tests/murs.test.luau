@@ -236,7 +236,7 @@ for _, nom in Liste.Ordre do
 				Conduite.pousser(conduite, Vector3.new(hasard(-45, 45), 0, hasard(-45, 45)))
 				pousses += 1
 			end
-			Conduite.avancer(conduite, r, voulu, dt, lieu, essai % 2 == 0 and image % 90 < 60)
+			Conduite.avancer(conduite, r, voulu, dt, lieu, essai % 2 == 0 and image % 90 < 60, image % 150 > 60)
 			local p = r.Position - c.Centre
 			hautMax = math.max(hautMax, p.Y)
 			assert(Plan.dedans(c, p, Murs.Robot.Bord - 0.1), `{nom} : robot dehors, en {p}`)

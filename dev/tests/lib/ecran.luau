@@ -7,6 +7,7 @@
 	  ecran.modules["src/client/Controllers/X.luau"] = { ... }    remplace un module
 	  local X = ecran.charger("src/client/Controllers/Y.luau")
 	  ecran.arbre(objet)                                          tableau pour tools/apercu_menu.py
+	  ecran.horloge = 0                                           os.clock() donne ce nombre
 ]]
 
 local fs = require("@lune/fs")
@@ -14,7 +15,7 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local task = require("@lune/task")
 
-local ecran = { communs = {} :: { [string]: any }, services = {} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
+local ecran = { horloge = nil :: number?, communs = {} :: { [string]: any }, services = {} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
 
 local SIGNAUX = {}
 for _, nom in {
@@ -67,6 +68,51 @@ function methodes.Destroy(o: any)
 	for _, e in table.clone(infos[o].Enfants) do
 		methodes.Destroy(e)
 	end
+end
+function methodes.FindFirstChildWhichIsA(o: any, classe: string): any
+	for _, e in infos[o].Enfants do
+		if infos[e].Vrai:IsA(classe) then
+			return e
+		end
+	end
+	return nil
+end
+function methodes.GetDescendants(o: any): any
+	local liste = ecran.tous(o)
+	table.remove(liste, 1)
+	return liste
+end
+function methodes.IsDescendantOf(o: any, autre: any): boolean
+	local p = infos[o].Parent
+	while p and p ~= autre do
+		p = infos[p].Parent
+	end
+	return p ~= nil
+end
+-- Comme dans Roblox : ce qui n'est pas Archivable n'est pas copié, et une copie désigne les morceaux copiés, pas les vrais.
+function methodes.Clone(o: any): any
+	if o.Archivable == false then
+		return nil
+	end
+	local copies = {}
+	local function copier(x: any): any
+		local y = ecran.creer(infos[x].Vrai.ClassName)
+		copies[x] = y
+		infos[y].Attributs = table.clone(infos[x].Attributs)
+		for _, e in infos[x].Enfants do
+			if e.Archivable ~= false then
+				copier(e).Parent = y
+			end
+		end
+		return y
+	end
+	local copie = copier(o)
+	for x, y in copies do
+		for cle, valeur in infos[x].Valeurs do
+			y[cle] = copies[valeur or 0] or valeur
+		end
+	end
+	return copie
 end
 function methodes.GetPropertyChangedSignal(o: any, nom: string): any
 	local s = infos[o].Signaux
@@ -131,6 +177,11 @@ function objet.__newindex(o: any, cle: string, valeur: any)
 		if valeur then
 			table.insert(infos[valeur].Enfants, o)
 		end
+		return
+	end
+	if valeur == nil then
+		local _ = i.Vrai[cle] -- Lune ne sait pas vider une propriété ; elle doit au moins exister
+		i.Valeurs[cle] = nil
 		return
 	end
 	i.Vrai[cle] = if infos[valeur or 0] then infos[valeur].Vrai else valeur -- erreur si elle n'existe pas ou si ce n'est pas le bon type
@@ -213,6 +264,9 @@ local env: { [string]: any } = {
 	Enum = roblox.Enum, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
 	UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange,
 	TweenInfo = { new = function() return {} end },
+	os = setmetatable({ clock = function()
+		return ecran.horloge or os.clock()
+	end }, { __index = os }),
 	NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint, Font = roblox.Font, task = task,
 	workspace = setmetatable({}, { __index = function(_, nom)
 		return assert(ecran.services.Workspace, "workspace à imiter")[nom]
@@ -228,6 +282,9 @@ function ecran.charger(chemin: string): any
 		ici.script = noeud((chemin:gsub("%.luau$", "")))
 		ici.require = function(module: any): any
 			return ecran.charger(`{module.Chemin}.luau`)
+		end
+		if infos[ecran.services.Workspace or 0] then
+			ici.workspace = ecran.services.Workspace -- un vrai objet du faux écran : on peut y ranger des choses
 		end
 		setmetatable(ici :: any, { __index = getfenv() })
 		ecran.modules[chemin] = luau.load(fs.readFile(chemin), { debugName = chemin, environment = ici })()

@@ -33,6 +33,7 @@ local FOND = Color3.fromRGB(24, 27, 33)
 local ORANGE = Arachnide.Couleurs.Accent
 local ROUGE = Color3.fromRGB(235, 70, 60)
 local BLEU = Color3.fromRGB(90, 170, 255)
+local MOUVEMENT = Color3.fromRGB(20, 130, 185) -- boutons tactiles pour bouger
 
 local joueur = Players.LocalPlayer
 local MAINTIEN = 0.22 -- secondes d'appui avant que la pince reste ouverte devant
@@ -51,6 +52,7 @@ local salve: Combat.Salve?
 local barreTurbo: Frame
 local boutonSaut: TextButton
 local boutonDash: TextButton
+local boutonSprint: TextButton
 local boutonMode: TextButton
 
 local panneau: Frame
@@ -363,7 +365,7 @@ local function rafraichir(dt: number)
 	boutonArrache.Visible = modele ~= nil and tactile
 	boutonBloque.Visible = modele ~= nil and tactile
 	boutonRemettre.Visible = modele ~= nil and tactile
-	for _, b in { boutonSaut, boutonDash, boutonMode, boutonGrenade } do
+	for _, b in { boutonSaut, boutonDash, boutonSprint, boutonMode, boutonGrenade } do
 		b.Visible = modele ~= nil and tactile
 	end
 	compter(modele)
@@ -385,6 +387,7 @@ local function rafraichir(dt: number)
 		AideController.montrer(false, {}, {}, if DecorController.arene() or tactile or PreferencesController.bloque() then {} else {
 			{ Touche = "Invoquer", Texte = "jouer", Vif = true },
 			{ Touche = "Dash", Texte = "foncer" },
+			{ Touche = "Sprint", Texte = "courir" },
 			{ Touche = "Reglages", Texte = "paramètres" },
 		})
 		EtatRobot.montrer(schemaMoi, nil, "")
@@ -420,6 +423,7 @@ local function rafraichir(dt: number)
 	barreTurbo.Size = UDim2.fromScale(carburant, 1)
 	barreTurbo.BackgroundColor3 = if carburant > 0.3 then Color3.fromRGB(40, 190, 255) else ORANGE
 	boutonDash.BackgroundTransparency = if elan >= 1 then 0.1 else 0.65
+	boutonSprint.BackgroundColor3 = if PilotageController.lance() then ORANGE else MOUVEMENT
 	boutonMode.Text = if mode == "Rafale" then "RAFALE" else "RAYON"
 	local bouclier, casse = EtatRobot.bouclier(modele)
 	local sonne = modele:GetAttribute("Etourdi") == true
@@ -576,17 +580,18 @@ local function interface()
 	boutonRemettre = bouton("Remettre", "REMETTRE", 66, -160, -262, 11)
 	boutonRemettre.BackgroundColor3 = Color3.fromRGB(60, 165, 95)
 	boutonRemettre.Activated:Connect(remettre)
-	local bleu = Color3.fromRGB(20, 130, 185)
 	boutonSaut = bouton("Saut", "SAUT", 76, -258, -68)
-	boutonSaut.BackgroundColor3 = bleu
+	boutonSaut.BackgroundColor3 = MOUVEMENT
 	boutonSaut.InputBegan:Connect(function(entree)
 		if entree.UserInputType == Enum.UserInputType.Touch then
 			PilotageController.sauter(entree, true)
 		end
 	end)
 	boutonDash = bouton("Dash", "DASH", 62, -246, -156)
-	boutonDash.BackgroundColor3 = bleu
+	boutonDash.BackgroundColor3 = MOUVEMENT
 	boutonDash.Activated:Connect(PilotageController.dash)
+	boutonSprint = bouton("Sprint", "SPRINT", 62, -340, -62, 12)
+	boutonSprint.Activated:Connect(PilotageController.courir)
 	boutonGrenade = bouton("Grenade", "GRENADE", 70, -335, -130, 12)
 	boutonGrenade.BackgroundColor3 = ROUGE
 	boutonGrenade.Activated:Connect(grenader)

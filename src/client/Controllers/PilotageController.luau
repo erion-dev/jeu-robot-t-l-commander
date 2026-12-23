@@ -2,11 +2,12 @@
 -- Dans le hangar, on marche avec son personnage. Dans une arène, télécommande : les commandes habituelles de Roblox
 -- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra ; le personnage reste dans le public et on ne lâche
 -- jamais la télécommande : pour partir, retour au hangar. Les autres touches sont celles des paramètres : retour au hangar, sauter
--- (encore en l'air : double saut ; maintenir : voler), élan (à pied aussi).
+-- (encore en l'air : double saut ; maintenir : voler), élan et course (à pied aussi).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
@@ -20,6 +21,7 @@ local PartieController = require(script.Parent.PartieController)
 local PreferencesController = require(script.Parent.PreferencesController)
 local SonController = require(script.Parent.SonController)
 local ViseeController = require(script.Parent.ViseeController)
+local VisionController = require(script.Parent.VisionController)
 
 local PilotageController = {}
 
@@ -30,6 +32,10 @@ local pilote = false -- dans une arène ; dans le hangar, on marche
 local conduite: Conduite.Conduite?
 local boutonHangar: TextButton
 local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
+local tenue = false -- touche de course enfoncée
+local doigt = false -- course lancée au doigt : elle dure jusqu'à l'arrêt, ou un second appui
+local bouge = 0 -- dernière fois que le manche a bougé
+local ARRET = 0.35 -- au doigt : secondes sans bouger avant de ne plus courir
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
 local lieu: Conduite.Lieu? -- les murs de l'arène où l'on est
 local rayon = RaycastParams.new()
@@ -45,6 +51,7 @@ local function appliquer()
 	local h = humanoide()
 	pilote = DecorController.arene()
 	local enPilotage = pilote and racine ~= nil
+	MarcheController.marcher(not pilote) -- d'abord : il rend sa vitesse normale à celui qui courait
 	if h then
 		if pilote and not marcheAvant then
 			marcheAvant = { Vitesse = h.WalkSpeed, Saut = h.JumpHeight, Puissance = h.JumpPower }
@@ -70,7 +77,6 @@ local function appliquer()
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 30
 	end
-	MarcheController.marcher(not pilote)
 	boutonHangar.Text = "Retour au hangar" .. PreferencesController.indice("Hangar")
 	boutonHangar.Visible = pilote
 end
@@ -116,6 +122,17 @@ function PilotageController.sauter(cle: any, appuye: boolean)
 	end
 end
 
+-- Au doigt : un appui lance la course, un autre l'arrête.
+function PilotageController.courir()
+	doigt = not doigt
+	bouge = os.clock()
+end
+
+-- La course lancée au doigt est-elle en marche ?
+function PilotageController.lance(): boolean
+	return doigt
+end
+
 -- Élan dans la direction du manche, ou tout droit.
 function PilotageController.dash()
 	local camera, r, c, ici = workspace.CurrentCamera, racine, conduite, lieu
@@ -146,6 +163,9 @@ function PilotageController.turbo(): (number, number)
 end
 
 local function conduire(dt: number)
+	if conduite then
+		conduite.Court = false
+	end
 	if racine and conduite and pilote then
 		local carte = DecorController.carte()
 		local ici = lieu
@@ -154,9 +174,16 @@ local function conduire(dt: number)
 			lieu = ici
 		end
 		if (racine.Position - carte.Centre).Magnitude < 600 then
-			Conduite.avancer(conduite, racine, direction(), dt, ici :: Conduite.Lieu, next(sauts) ~= nil)
+			local vers = direction()
+			if vers.Magnitude > 0.1 then
+				bouge = os.clock()
+			elseif os.clock() - bouge > ARRET then
+				doigt = false
+			end
+			Conduite.avancer(conduite, racine, vers, dt, ici :: Conduite.Lieu, next(sauts) ~= nil, tenue or doigt)
 		end
 	end
+	VisionController.courir(if pilote then conduite ~= nil and conduite.Court else MarcheController.court())
 end
 
 local function interface()
@@ -203,6 +230,7 @@ function PilotageController.demarrer()
 	-- Dans chaque arène, on arrive aux commandes d'un robot neuf.
 	joueur:GetAttributeChangedSignal("Carte"):Connect(function()
 		table.clear(sauts)
+		doigt = false
 		appliquer()
 	end)
 	PreferencesController.surChangement(appliquer)
@@ -226,8 +254,17 @@ function PilotageController.demarrer()
 				MarcheController.dash()
 			end
 		end
+		return Enum.ContextActionResult.Sink
+	end, priorite)
+	PreferencesController.lier("Sprint", function(etat)
+		tenue = etat == Enum.UserInputState.Begin
+		MarcheController.courir(tenue)
 		return Enum.ContextActionResult.Sink -- Maj ne verrouille pas la souris
 	end, priorite)
+	UserInputService.WindowFocusReleased:Connect(function()
+		tenue = false -- la touche a été relâchée ailleurs : Roblox ne le dit pas
+		MarcheController.courir(false)
+	end)
 
 	task.spawn(function()
 		local module = joueur:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript

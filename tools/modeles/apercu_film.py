@@ -11,7 +11,7 @@ film, dossier, sortie = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
 ips = float(sys.argv[4]) if len(sys.argv) > 4 else 12
 txt = open(os.path.join(ROOT, "src/shared/Film/Ouverture.luau"), encoding="utf-8").read()
 nombre = lambda x: float(x) if re.match(r"[\d.]+$", x) else float(re.search(x + r"\b[^=\n]*= (.*)", txt)[1].split(",")[re.search(r"local (.*" + x + r".*?) =", txt)[1].split(", ").index(x)])
-pauses = [(float(a), t) for a, t in re.findall(r'\{ A = ([\d.]+), Texte = "(\w+)"', txt)]
+pauses = [(float(a), t) for a, t in re.findall(r'\{ A = ([\d.]+), (?:Texte = "(\w+)", )?Rythme', txt)]
 evenements = [(nombre(a), n, int(k or 1)) for a, n, k in re.findall(r'\{ A = ([\w.]+), Nom = "(\w+)"(?:, N = (\d))? \}', txt)]
 police = lambda n: ImageFont.truetype(next(p for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf") if os.path.exists(p)), n)
 
@@ -29,7 +29,7 @@ for i, f in enumerate(film):
     # Le temps n'avance presque plus : on attend le joueur.
     if i and f["T"] - film[i - 1]["T"] < .4 / ips:
         action = min(pauses, key=lambda p: abs(p[0] - f["T"]))[1]
-        p1, p2 = police(h // 26), police(h // 17); touche = "Z" if action == "AVANCER" else "ESPACE"
+        p1, p2 = police(h // 26), police(h // 17); touche = "N'IMPORTE QUELLE TOUCHE" if action else "APPUIE SUR N'IMPORTE QUELLE TOUCHE"
         l1, l2 = d.textlength(touche, p1) + 24, d.textlength(action, p2); x = (w - l1 - l2 - 14) / 2; y = h * .77
         d.rounded_rectangle((x, y - h * .042, x + l1, y + h * .042), 8, fill=(255, 122, 26)); d.text((x + 12, y), touche, font=p1, fill=(8, 9, 12), anchor="lm"); d.text((x + l1 + 14, y), action, font=p2, fill=(255, 255, 255), anchor="lm")
     u = i / ips - titre

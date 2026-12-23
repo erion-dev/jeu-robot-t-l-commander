@@ -380,9 +380,63 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 			end
 		end
 	end
+	-- La course : plus vite que la marche, le serveur la laisse faire ; en garde ou à terre il ne court pas ; un tricheur est ramené.
+	local courses = {}
+	for _, cas in { "marche", "course", "course en sautant", "course, 2 pattes en moins", "garde", "à terre", "triche" } do
+		serveur.image = nil
+		RobotService.refaire(un)
+		local modele = serveur.monde:FindFirstChild("Robots"):FindFirstChild(`Robot_{un.UserId}`)
+		local r = modele.PrimaryPart
+		local de = r.Position - carte.Centre - HAUT
+		local sens, place = Vector3.zAxis, 0
+		for a = 0, 6.2, 0.1 do
+			local vers = Vector3.new(math.sin(a), 0, math.cos(a))
+			local loin = (lieu.Murs:aller(de, de + vers * 34, Murs.Robot) - de):Dot(vers)
+			if loin > place then
+				sens, place = vers, loin
+			end
+		end
+		assert(place > 26, `pas de place pour courir en {de}`)
+		local conduite = Conduite.nouvelle(r)
+		local part = false
+		serveur.image = function(dt)
+			if cas == "garde" then
+				modele:SetAttribute("Bloque", true)
+			elseif cas == "à terre" then
+				modele:SetAttribute("Pattes", "99000000")
+			elseif cas:find("2 pattes") then
+				modele:SetAttribute("Pattes", "09990999")
+			end
+			if cas == "triche" and part then
+				r.CFrame += sens * 45 * dt
+			else
+				Conduite.avancer(conduite, r, if part then sens else Vector3.zero, dt, lieu, false, cas ~= "marche")
+			end
+		end
+		serveur.avancer(4)
+		part = true
+		if cas == "course en sautant" then
+			assert(Conduite.sauter(conduite, r))
+		end
+		local debut, loin, recul, quand = r.Position, 0, 0, serveur.temps
+		local vite = 0
+		while serveur.temps < quand + (if cas == "triche" then 2 else 10) and (cas == "triche" or loin < place - 6) do
+			local avant = r.Position
+			serveur.avancer(serveur.PAS)
+			local fait = (r.Position - debut):Dot(sens)
+			loin = math.max(loin, fait)
+			recul = math.max(recul, loin - fait)
+			vite = math.max(vite, (r.Position - avant):Dot(sens) / serveur.PAS)
+		end
+		assert((recul > 0.5) == (cas == "triche"), `{cas} : ramené de {recul} studs`)
+		courses[cas] = vite
+		sain(cas)
+	end
+	assert(math.abs(courses["marche"] - 11) < 0.6 and math.abs(courses["course"] - 16.5) < 0.6, `marche {courses["marche"]}, course {courses["course"]}`)
+	assert(courses["course en sautant"] > 16 and courses["course, 2 pattes en moins"] < courses["course"] and courses["garde"] < 6 and courses["à terre"] < 4, "il court quand il ne peut pas")
 	serveur.image = memoire
 	RobotService.refaire(un)
-	print(`élans : OK, {math.round(longs / nombre * 10) / 10} studs en moyenne`)
+	print(`élans : OK, {math.round(longs / nombre * 10) / 10} studs en moyenne ; course : {math.round(courses["course"] * 10) / 10} studs/s`)
 end
 
 -- Ceux qui arrivent, partent, arrêtent, ou demandent n'importe quoi.

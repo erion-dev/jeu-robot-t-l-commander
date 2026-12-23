@@ -4,6 +4,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
+local Attaches = require(Shared.Film.Attaches)
 local Fiche = require(Shared.Film.TelecommandeFiche)
 local Ouverture = require(Shared.Film.Ouverture)
 local Posture = require(Shared.Film.Posture)
@@ -38,9 +39,9 @@ local function texte(parent: Instance, contenu: string, police: Enum.Font, taill
 end
 
 local function articulation(porteur: BasePart, porte: BasePart, attache: string): Posture.Lien?
-	local a, b = porteur:FindFirstChild(attache), porte:FindFirstChild(attache)
-	if a and b and a:IsA("Attachment") and b:IsA("Attachment") then
-		return { Parent = porteur.Name, Dans = a.Position, Ici = b.Position }
+	local a, b = Attaches.chercher(porteur, attache), Attaches.chercher(porte, attache)
+	if a and b then
+		return { Parent = porteur.Name, Dans = Attaches.dans(a).Position, Ici = Attaches.dans(b).Position }
 	end
 	for _, m in porte:GetChildren() do
 		if m:IsA("Motor6D") and m.Part0 == porteur and m.Part1 == porte then

@@ -18,6 +18,8 @@ local bords: { Frame } = {}
 local secousse = 0
 local alerte = false -- une grenade va sauter tout près : les bords battent
 local poussee = 0 -- élargit la vue pendant un élan
+local courant = false
+local course = 0 -- 0 à 1 : la vue s'élargit un peu tant qu'on court
 local elargie = false -- le champ de vision n'est pas celui des réglages
 
 -- `force` : 0 à 1.
@@ -40,6 +42,11 @@ function VisionController.elancer()
 	poussee = 1
 end
 
+-- On court, robot ou à pied.
+function VisionController.courir(oui: boolean)
+	courant = oui
+end
+
 -- `tete` : part de vie de la tête de son robot, nil quand on ne pilote pas. À appeler caméra placée.
 function VisionController.avancer(tete: number?, dt: number)
 	if not tete then
@@ -58,18 +65,20 @@ function VisionController.avancer(tete: number?, dt: number)
 	if camera then
 		local normal = PreferencesController.valeurs().Champ
 		poussee *= math.exp(-5 * dt)
+		course += ((if courant then 1 else 0) - course) * (1 - math.exp(-7 * dt))
+		local large = 14 * poussee + 6 * course
 		secousse = math.max(0, secousse - dt * (1 + secousse * 3.5))
 		if tete and secousse > 0.01 then
 			-- Déplacement et roulis seulement : le regard, donc la visée, ne bouge pas.
 			local t, f = os.clock() * 34, secousse * secousse * 0.5 + secousse * 0.12
 			camera.CFrame *= CFrame.new(math.noise(t, 0) * f * 1.6, math.noise(0, t) * f * 1.6, 0) * CFrame.Angles(0, 0, math.noise(t, t) * f * 0.09)
 		end
-		if force > 0 or poussee > 0.02 then
+		if force > 0 or large > 0.05 then
 			-- Balancement lent : la vue tangue, le regard ne bouge pas.
 			local t = os.clock()
 			elargie = true
 			camera.CFrame *= CFrame.Angles(0, 0, math.sin(t * 6) * 0.07 * force)
-			camera.FieldOfView = normal + math.sin(t * 4.3) * 5 * force + 14 * poussee
+			camera.FieldOfView = normal + math.sin(t * 4.3) * 5 * force + large
 		elseif elargie or camera.FieldOfView ~= normal then
 			camera.FieldOfView = normal
 			elargie = false

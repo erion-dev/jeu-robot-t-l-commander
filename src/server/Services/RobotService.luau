@@ -16,7 +16,7 @@ local CombatService = require(script.Parent.CombatService)
 local RobotService = {}
 
 local CONTROLE = 0.25 -- secondes entre deux vérifications
-local MARGE_VITESSE = 1.6
+local VITESSE = Arachnide.Vitesse * Arachnide.Course * 1.35 -- studs/s, avec toutes ses pattes : il court, et le réseau saccade
 local MARGE_STUDS = 3
 local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
 local MARGE_DASH = 11 -- en plus, juste après un élan
@@ -209,9 +209,9 @@ local function verifier(joueur: Player, suivi: Suivi)
 	if not (p.Y >= BAS and p.Y <= HAUT and Plan.dedans(suivi.Carte, p, MARGE_MUR) and murs[suivi.Carte.Nom]:libre(pieds, DANS_UN_MUR)) then
 		-- Dehors, ou dans un mur : retour à la dernière bonne place.
 		ramener(suivi, suivi.Bonne)
-	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + marge) then
+	elseif not (trajet.Magnitude <= VITESSE * suivi.Allure * dt + marge) then
 		local doute = suivi.Doute or maintenant
-		if maintenant - suivi.Dash >= REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= MARGE_DASH + Arachnide.Vitesse * MARGE_VITESSE * dt + marge then
+		if maintenant - suivi.Dash >= REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= MARGE_DASH + VITESSE * dt + marge then
 			-- Il s'est peut-être élancé : l'annonce arrive.
 			suivi.Doute, suivi.Quand = doute, maintenant - dt
 		else

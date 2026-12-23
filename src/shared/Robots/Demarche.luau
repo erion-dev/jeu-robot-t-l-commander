@@ -158,6 +158,7 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 
 	local allure = self.vitesse.Magnitude + math.abs(self.rotation) * 6.3
 	local part = math.clamp(allure / robot.Vitesse, 0, 1)
+	local court = math.clamp((self.vitesse.Magnitude / robot.Vitesse - 1) / (robot.Course - 1), 0, 1) -- 0 : il marche ; 1 : il court
 	local vol = blessures ~= nil and blessures.Vol == true
 	if self.vol and not vol then
 		-- Il touche le sol : chaque pied rejoint sa place, le corps encaisse.
@@ -169,8 +170,8 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 	self.vol = vol
 	self.voisins = if blessures and blessures.Voisins then blessures.Voisins else {}
 	local bouge = allure > ARRET and not vol
-	local foulee = robot.Foulee.Min + (robot.Foulee.Max - robot.Foulee.Min) * part
-	local cadence = math.clamp(allure * robot.PartPosee / foulee, 0.8, 3.8)
+	local foulee = robot.Foulee.Min + (robot.Foulee.Max - robot.Foulee.Min) * part + (robot.Foulee.Course - robot.Foulee.Max) * court
+	local cadence = math.clamp(allure * robot.PartPosee / foulee, 0.8, 3.8 + 0.6 * court)
 	local dureePas = (1 - robot.PartPosee) / cadence
 	local dureeAppui = robot.PartPosee / cadence
 	local levee = robot.Levee.Min + (robot.Levee.Max - robot.Levee.Min) * part
@@ -286,10 +287,11 @@ function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Bles
 		self.hauteur, self.chute = self.position.Y - robot.Racine.Hauteur + robot.HauteurCorps, 0
 	end
 	local acceleration = repere:VectorToObjectSpace(self.vitesse - self.elan)
-	self.tangage = vers(self.tangage, math.atan(avantY / poidsZ) + math.clamp(acceleration.Z * 0.022, -0.12, 0.12), 9, dt)
+	local sens = repere:VectorToObjectSpace(self.vitesse) * (0.07 * court / math.max(self.vitesse.Magnitude, 1)) -- en courant, il se penche là où il va
+	self.tangage = vers(self.tangage, math.atan(avantY / poidsZ) + math.clamp(acceleration.Z * 0.022, -0.12, 0.12) + sens.Z, 9, dt)
 	self.roulis = vers(
 		self.roulis,
-		math.atan(droiteY / poidsX) - math.clamp(acceleration.X * 0.018, -0.1, 0.1) + math.sin(self.phase * TAU) * 0.022 * part,
+		math.atan(droiteY / poidsX) - math.clamp(acceleration.X * 0.018, -0.1, 0.1) - sens.X + math.sin(self.phase * TAU) * 0.022 * part,
 		9,
 		dt
 	)

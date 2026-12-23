@@ -51,7 +51,8 @@ Preferences.Actions = {
 	{ Cle = "Saisir", Texte = "Saisir, arracher", Clavier = "E", Manette = "ButtonX" },
 	{ Cle = "Bloquer", Texte = "Bloquer", Clavier = "F", Manette = "ButtonL1" },
 	{ Cle = "Sauter", Texte = "Sauter, voler", Clavier = "Space", Manette = "ButtonA" },
-	{ Cle = "Dash", Texte = "Foncer (dash)", Clavier = "LeftShift", Manette = "ButtonR1" },
+	{ Cle = "Dash", Texte = "Foncer (dash)", Clavier = "Q", Manette = "ButtonB" }, -- Q : par sa place, la touche A d'un clavier français
+	{ Cle = "Sprint", Texte = "Courir (maintenir)", Clavier = "LeftShift", Manette = "ButtonR1" },
 	{ Cle = "Mode", Texte = "Changer de laser", Clavier = "C", Manette = "DPadRight" },
 	{ Cle = "Grenade", Texte = "Grenade", Clavier = "T", Manette = "DPadUp" },
 	{ Cle = "Remettre", Texte = "Se remettre une patte", Clavier = "G", Manette = "DPadDown" },
@@ -157,6 +158,32 @@ local function nombre(x: any, r: { Defaut: number, Min: number, Max: number, Pas
 	return math.round(math.min(cran, r.Max) * 100) / 100
 end
 
+-- Une sauvegarde d'avant la course : le dash y a encore la touche qui sert maintenant à courir. Il prend sa nouvelle touche, si elle est
+-- libre ; un dash que le joueur a mis ailleurs ne bouge pas.
+local DEPLACEES = {
+	{ Appareil = "Clavier", Avant = "LeftShift", Apres = "Q" },
+	{ Appareil = "Manette", Avant = "ButtonR1", Apres = "ButtonB" },
+}
+local function actuelles(touches: any): any
+	if touches.Sprint ~= nil or type(touches.Dash) ~= "table" then
+		return touches
+	end
+	local dash = table.clone(touches.Dash)
+	for _, x in DEPLACEES do
+		local appareil = x.Appareil
+		local libre = true
+		for _, paire in touches do
+			libre = libre and not (type(paire) == "table" and paire[appareil] == x.Apres)
+		end
+		if dash[appareil] == x.Avant and libre then
+			dash[appareil] = x.Apres
+		end
+	end
+	local neuves = table.clone(touches)
+	neuves.Dash = dash
+	return neuves
+end
+
 -- Rend des réglages complets et corrects à partir de n'importe quoi : sauvegarde ancienne, message d'un tricheur, rien du tout.
 function Preferences.valider(x: any): Valeurs
 	local source: any = if type(x) == "table" then x else {}
@@ -183,7 +210,7 @@ function Preferences.valider(x: any): Valeurs
 	local image = source.ViseurImage
 	v.ViseurImage = if type(image) == "number" and image >= 1 and image < Preferences.ImageMax and image % 1 == 0 then image else 0
 	v.ViseurAvecImage = v.ViseurAvecImage and v.ViseurImage > 0
-	local touches: any = if type(source.Touches) == "table" then source.Touches else {}
+	local touches: any = actuelles(if type(source.Touches) == "table" then source.Touches else {})
 	for _, appareil in { "Clavier", "Manette" } :: { Appareil } do
 		local prises: { [string]: boolean } = {}
 		local choisies: { [string]: string } = {}

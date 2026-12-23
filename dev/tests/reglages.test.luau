@@ -74,6 +74,26 @@ end
 assert(Preferences.valider(cas[8]).Touches.Laser.Clavier == "F")
 assert(Preferences.valider(cas[9]).Touches.Frapper.Clavier == "", "MouseButton1 est pris par la grenade : frapper n'a plus de touche")
 
+-- Une sauvegarde d'avant la course : le dash quitte Maj et R1, qui servent à courir ; une touche choisie par le joueur reste.
+do
+	local function relire(changer: (any) -> ())
+		local vieux: any = serde.decode("json", serde.encode("json", Preferences.defaut()))
+		vieux.Touches.Sprint = nil
+		vieux.Touches.Dash = { Clavier = "LeftShift", Manette = "ButtonR1" }
+		changer(vieux.Touches)
+		local t = Preferences.valider(vieux).Touches
+		return { t.Dash.Clavier, t.Dash.Manette, t.Sprint.Clavier, t.Sprint.Manette }
+	end
+	assert(pareil(relire(function() end), { "Q", "ButtonB", "LeftShift", "ButtonR1" }))
+	assert(pareil(relire(function(t) t.Dash.Clavier = "V" end), { "V", "ButtonB", "LeftShift", "ButtonR1" }))
+	assert(pareil(relire(function(t) t.Grenade.Clavier = "Q" end), { "LeftShift", "ButtonB", "", "ButtonR1" }))
+	-- Déjà la nouvelle version : le joueur peut remettre le dash sur Maj.
+	local neuf = Preferences.defaut()
+	assert(Preferences.assigner(neuf, "Dash", "Clavier", "LeftShift"))
+	local t = Preferences.valider(neuf).Touches
+	assert(t.Dash.Clavier == "LeftShift" and t.Sprint.Clavier == "Q")
+end
+
 -- Changer une touche : échange avec l'action qui l'avait.
 local v = Preferences.defaut()
 local ok, autre = Preferences.assigner(v, "Grenade", "Clavier", "F")

@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Attaches = require(ReplicatedStorage.Shared.Film.Attaches)
 local Ouverture = require(ReplicatedStorage.Shared.Film.Ouverture)
 local Posture = require(ReplicatedStorage.Shared.Film.Posture)
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
@@ -47,8 +48,9 @@ local function joint(personnage: Model, nom: string, porteur: string): Joint?
 			end
 		elseif d:IsA("AnimationConstraint") then
 			local a, b = d.Attachment0, d.Attachment1
-			if a and b and a.Parent and b.Parent and b.Parent.Name == nom and a.Parent.Name == porteur then
-				return { Joint = d, Nom = nom, Porteur = porteur, Dans = a.CFrame, Ici = b.CFrame }
+			local x, y = Attaches.piece(a), Attaches.piece(b)
+			if a and b and x and y and y.Name == nom and x.Name == porteur then
+				return { Joint = d, Nom = nom, Porteur = porteur, Dans = Attaches.dans(a), Ici = Attaches.dans(b) }
 			end
 		end
 	end
