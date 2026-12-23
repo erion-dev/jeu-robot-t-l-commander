@@ -91,6 +91,7 @@ end
 local function interface(passer: () -> ()): Vue
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Film"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.DisplayOrder = 30

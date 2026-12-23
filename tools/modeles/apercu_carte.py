@@ -205,6 +205,7 @@ v3 = lambda cle: Vector([float(x) for x in re.search(cle + r" = (?:\{ Place = )?
 MANCHE, BOUTON, ANTENNE, ECRAN = v3("Manche"), v3("Bouton"), v3("Antenne"), v3("Ecran")
 COURSE = float(re.search(r"Course = ([\d.]+)", txt)[1])
 tele_neon, ecran_m = neon(ORANGE, rang="tele"), neon((1, .5, .12), .9, rang="ecran")
+ecran_m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (.01, .006, .003, 1)  # éteint, il est noir
 for m_ in re.finditer(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', txt):
     nom, seg, c = m_[1], m_[2], Vector([float(x) for x in m_[3].split(",")])
     for sens in ((1, -1) if seg == "Manche" else (0,)):
