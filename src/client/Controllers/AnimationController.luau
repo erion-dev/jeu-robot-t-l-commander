@@ -18,6 +18,7 @@ local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
 local MembreController = require(script.Parent.MembreController)
 local OmbreController = require(script.Parent.OmbreController)
+local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
 local ViseeController = require(script.Parent.ViseeController)
@@ -247,6 +248,9 @@ local function monter(modele: Model)
 	blessure.Name = "Blessure"
 	blessure.Parent = poussiere[1].Parent and (poussiere[1].Parent :: Instance).Parent
 	local fumee = EffetsController.fumee(blessure)
+	if Liste.ici(racine.Position).Eau then
+		EffetsController.bulles(blessure)
+	end
 	local etincelles = EffetsController.etincelles(blessure)
 	local _, lacet = racine.CFrame:ToOrientation()
 	dossier.Parent = workspace:WaitForChild("Visuels")

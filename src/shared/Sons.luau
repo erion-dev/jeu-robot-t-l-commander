@@ -186,6 +186,8 @@ local Sons: { [string]: Son } = {
 	FondArene = { Boucle = true, Couches = { { Ids = { 9114057104 }, Force = 0.22 } } }, -- vent léger
 	FondCasse = { Boucle = true, Couches = { { Ids = { 9114057128 }, Force = 0.38 } } }, -- vent du désert, poussière
 	FondFonderie = { Boucle = true, Couches = { { Ids = { 9112796831 }, Force = 0.4 } } }, -- une vraie fonderie, à l'intérieur : machines, sifflements
+	FondAbysses = { Boucle = true, Couches = { { Ids = { 9112889917 }, Force = 0.4 }, { Ids = { 9112795583 }, Force = 0.16 } } }, -- sous l'eau : bulles graves, métal qui résonne ; grondement sourd
+	FondNiveau0 = { Boucle = true, Couches = { { Ids = { 9112823813 }, Force = 0.34 }, { Ids = { 9125446564 }, Force = 0.14 } } }, -- néons qui bourdonnent ; air conditionné
 	FondEntrepot = { Boucle = true, Couches = { { Ids = { 9112823813 }, Force = 0.16 }, { Ids = { 9112795463 }, Force = 0.3 } } }, -- tube qui bourdonne ; grondement sourd
 
 	-- ---- La cinématique

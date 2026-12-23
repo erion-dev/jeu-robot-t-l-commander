@@ -23,6 +23,7 @@ local MARGE_DASH = Eclair.Robot.Portee + 1 -- en plus, juste après un dash : le
 local ATTENTE_DASH = 0.6 -- secondes entre les deux, au plus
 local REPOS_DASH = Turbo.ReposDash - 0.5 -- le réseau rapproche parfois deux dashs
 local VOL_MAX = Turbo.Vol + 3.5 -- secondes en l'air : au-delà, il triche
+local VOL_EAU = 3 -- de plus sous l'eau
 local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
 local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
 local BAS, HAUT = -10, 48 -- on peut voler depuis un toit ; la barrière des murs monte à 52
@@ -205,7 +206,7 @@ local function verifier(joueur: Player, suivi: Suivi)
 			suivi.Doute = nil
 			ramener(suivi, suivi.Bonne)
 		end
-	elseif maintenant - suivi.Sol > VOL_MAX then
+	elseif maintenant - suivi.Sol > VOL_MAX + (if suivi.Carte.Eau then VOL_EAU else 0) then
 		suivi.Sol = maintenant
 		ramener(suivi, suivi.BonneSol)
 	else

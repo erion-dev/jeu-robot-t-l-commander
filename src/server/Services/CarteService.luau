@@ -58,6 +58,9 @@ local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 			p.CastShadow = b.Matiere ~= "Neon" and b.Taille.Y > 0.5
 		end
 		p.Reflectance = b.Reflet or 0
+		if b.Verre then
+			p.Transparency, p.CastShadow = b.Verre, false
+		end
 		p.Parent = if b.Barriere then invisibles else dossier
 	end
 	if c.Nom == Liste.Accueil then

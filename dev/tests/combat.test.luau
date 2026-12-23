@@ -168,6 +168,22 @@ do
 	assert(etat.Carburant > 0.99 and not etat.Air, "plein pas refait")
 	Turbo.dash(etat)
 	assert(etat.Repos == Turbo.ReposDash and etat.VY == 0, "dash sans repos")
+	-- Sous l'eau : plus haut, plus lent, mais il redescend toujours bien avant que le serveur le croie tricheur.
+	do
+		local p, h, haut, t = Turbo.nouveau(), 0, 0, 0
+		p.Eau = true
+		Turbo.sauter(p)
+		repeat
+			if p.VY < 2 and not p.Double then
+				Turbo.sauter(p)
+			end
+			t += 1 / 60
+			h = math.max(0, h + (Turbo.avancer(p, 1 / 60, true, h, 100) or 0) / 60)
+			haut = math.max(haut, h)
+		until not p.Air
+		print(`sous l'eau : {math.round(haut * 10) / 10} studs de haut, {math.round(t * 10) / 10} s de vol`)
+		assert(haut < 26 and t > Turbo.Vol + 1 and t < Turbo.Vol + 5, "vol sous l'eau")
+	end
 	-- Un plafond juste au-dessus : il monte jusque-là, pas plus haut, et retombe.
 	do
 		local p, h = Turbo.nouveau(), 0

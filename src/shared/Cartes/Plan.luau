@@ -21,6 +21,7 @@ export type Bloc = {
 	Contour: boolean?, -- contour d'une pièce du décor : caché dès que la pièce est dessinée
 	Barriere: boolean?, -- invisible ; arrête les robots et les joueurs, pas les tirs
 	Reflet: number?, -- brillance, 0 à 1 (flaque)
+	Verre: number?, -- transparence, 0 à 1 (vitre, surface de l'eau)
 }
 export type Piece = { Nom: string, Cadre: CFrame, Taille: Vector3, Teinte: Color3?, Lueur: Color3?, Anime: string? }
 export type Segments = { [string]: CFrame }
@@ -42,8 +43,8 @@ export type Enclos = { Rayon: number } | { Min: Vector2, Max: Vector2 } -- rond,
 export type Porte = { Vers: string, Cadre: CFrame }
 -- Métal en fusion : une surface qui coule vers +Z de son cadre (`Chute` : une colonne debout qui tombe).
 export type Coulee = { Cadre: CFrame, Taille: Vector3, Chute: boolean, Vitesse: number }
--- Étincelles : en continu, ou une poignée à chaque coup du marteau-pilon (`Coup`).
-export type Gerbe = { Place: Vector3, Large: number, Force: number, Coup: boolean? }
+-- Étincelles : en continu, ou une poignée à chaque coup du marteau-pilon (`Coup`). `Bulles` : une colonne de bulles à la place.
+export type Gerbe = { Place: Vector3, Large: number, Force: number, Coup: boolean?, Bulles: boolean? }
 export type Carte = {
 	Nom: string,
 	Titre: string,
@@ -64,13 +65,14 @@ export type Carte = {
 	Largages: { Vector3 }, -- où tombent les armes
 	Ambiance: any,
 	Plafond: number?, -- hauteur du plafond ; nil : à ciel ouvert
+	Eau: boolean?, -- sous l'eau : on retombe lentement (Turbo)
 }
 
 local Plan = {
 	Marche = 2.6,
 	Couvert = 4.6,
 	-- Nos matières et celle de Roblox qu'elles remplacent (tools/envoyer_modele.py).
-	Matieres = { Pont = "Metal", Blindage = "Metal", Beton = "Concrete", Grille = "Metal", Terre = "Ground", Tole = "CorrodedMetal" } :: { [string]: string },
+	Matieres = { Pont = "Metal", Blindage = "Metal", Beton = "Concrete", Grille = "Metal", Terre = "Ground", Tole = "CorrodedMetal", Sable = "Sand", Papier = "Fabric", Moquette = "Fabric", Dalle = "Concrete" } :: { [string]: string },
 }
 
 local V, C = Vector3.new, CFrame.new
@@ -119,6 +121,20 @@ local CONTOURS: { [string]: { { any } } } = {
 	Conduit = {},
 	Poutre = {},
 	Chaine = {},
+	-- Pièces du fond marin (tools/modeles/abysse.py).
+	Proue = { { "Bloc", V(14.6, 15.4, 32), V(0, 7.8, -19) }, { "Bloc", V(11.4, 13, 12.6), V(0, 7.9, -41) }, { "Bloc", V(6, 8, 9), V(0, 8, -51.6) }, { "Bloc", V(5.4, 11, 15.4), V(0, 19, -22.4) } },
+	Poupe = { { "Bloc", V(14.6, 15.4, 32), V(0, 7.8, 19) }, { "Bloc", V(11, 12, 14), V(0, 8, 41.4) }, { "Cylindre", V(14.4, 15, 14.4), V(0, 8, 50) } },
+	Module = { { "Cylindre", V(16.4, 14, 16.4), V(0, 7, 0) } },
+	Roche = { { "Cylindre", V(10, 7, 10), V(0, 3.5, 0) } },
+	Aiguille = { { "Cylindre", V(11.4, 24, 11.4), V(0, 12, 0) } },
+	Arceau = {},
+	Baleine = {},
+	Caudale = {},
+	Poisson = {},
+	Meduse = {},
+	Corail = {},
+	Eventail = {},
+	Algue = {},
 }
 
 function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, enclos: Enclos, limite: number, bord: number): Carte

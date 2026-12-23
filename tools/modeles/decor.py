@@ -20,8 +20,8 @@ from armes import biseauter, cable
 from canon import tour
 
 ROOT = A.ROOT
-# Matière de chaque face : coque peinte, mécanique noire, orange, rayures de danger, acier nu, caoutchouc.
-C, N, O, H, S, K = range(6)
+# Matière de chaque face : coque peinte, mécanique noire, orange, rayures de danger, acier nu, caoutchouc, roche, vivant (corail, algue).
+C, N, O, H, S, K, R, V = range(8)
 
 
 # ---- Formes : (sommets, faces)
@@ -511,6 +511,17 @@ def peindre(r, noms, plaque=1.0, suie=0.0):
     metal[m], rugo[m] = 1, (0.28 + 0.2 * brosse)[m]
     m = classe == K
     couleur[m], metal[m], rugo[m] = (0.02, 0.02, 0.023), 0, 0.85
+    m = classe == R
+    if m.any():
+        strate = 0.5 + 0.5 * np.sin(z * 2.1 + 5 * P.nuage(p, 0.25, 51))
+        couleur[m] = (np.array([0.115, 0.125, 0.135]) * (0.55 + 0.75 * P.nuage(p, 0.8, 52) + 0.25 * strate)[..., None])[m]
+        metal[m], rugo[m] = 0, 0.92
+    m = classe == V
+    if m.any():
+        # Clair et sans couleur propre : chaque carte lui donne sa teinte. Plus vif vers le haut, moucheté.
+        vif = 0.5 + 0.35 * P.pas(-1, 1, r["nor"][..., 2]) + 0.35 * (P.nuage(p, 1.6, 53) - 0.5) + 0.25 * P.pas(0.68, 0.76, P.bruit(p, 3.2, 54))
+        couleur[m] = (np.array([0.62, 0.6, 0.58]) * vif[..., None])[m]
+        metal[m], rugo[m] = 0, 0.6
     ombre = (0.5 + 0.5 * np.clip(r["ao"][..., 0], 0, 1)) * (1 - 0.3 * P.pas(0.15, -0.75, r["nor"][..., 2]))
     # Le bas des pièces est plus sale : poussière et éclaboussures.
     sale = P.pas(2.6, 0, z)[..., None] * 0.4 * (0.4 + 0.9 * P.nuage(p, 0.9, 41))[..., None]
@@ -557,7 +568,7 @@ def formes(pieces, chemin, pas=32, haut=6):
         b.inputs["Base Color"].default_value = (*c, 1); b.inputs["Roughness"].default_value = rough; b.inputs["Metallic"].default_value = met
         b.inputs["Emission Color"].default_value = (*c, 1); b.inputs["Emission Strength"].default_value = emit
         return m
-    mats = [mat(tuple(P.BLANC)), mat((.05, .055, .07), .4, .5), mat(tuple(P.ORANGE)), mat((.35, .09, .01)), mat((.3, .3, .32), .35, .9), mat((.02, .02, .02))]
+    mats = [mat(tuple(P.BLANC)), mat((.05, .055, .07), .4, .5), mat(tuple(P.ORANGE)), mat((.35, .09, .01)), mat((.3, .3, .32), .35, .9), mat((.02, .02, .02)), mat((.2, .21, .22), .9), mat((.8, .3, .35))]
     lum = mat((1, .25, .03), emit=2.5)
     noms = []
     for nom, segment, ob in pieces:

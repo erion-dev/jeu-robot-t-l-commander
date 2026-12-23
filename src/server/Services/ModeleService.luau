@@ -13,6 +13,7 @@ local ArachnideFiche = require(Shared.Robots.ArachnideFiche)
 local Armes = require(Shared.Robots.Armes)
 local ArmesFiche = require(Shared.Robots.ArmesFiche)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
+local AbysseFiche = require(Shared.Cartes.AbysseFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local TelecommandeFiche = require(Shared.Film.TelecommandeFiche)
 
@@ -89,7 +90,7 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		if arme and piece.Material == Enum.Material.Neon then
 			piece.Color = arme.Couleur
 		end
-		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Telecommande" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Telecommande" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
 		if surface and piece.Material ~= Enum.Material.Neon then
 			piece.Reflectance = 0
@@ -107,7 +108,7 @@ function ModeleService.charger()
 	local dossier = Instance.new("Folder")
 	dossier.Name = "ModelesRobots"
 	dossier.Parent = ReplicatedStorage
-	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Telecommande = TelecommandeFiche } :: { [string]: any } do
+	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Telecommande = TelecommandeFiche } :: { [string]: any } do
 		task.spawn(function()
 			local contenu = telecharger(nom, (Assets.Modeles :: any)[nom])
 			if not contenu then

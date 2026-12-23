@@ -143,7 +143,58 @@ def tole():
     ecrire("Tole", clair, 7 * o - 5 * j + 3 * vis + f, .5 + .3 * coule, .5 - .4 * coule, .8, np.clip(.75 * coule * pas(.35, .7, n) + .5 * pas(.62, .8, nuage(6, 540)) + .4 * tour, 0, .9))
 
 
-MATIERES = {"Pont": pont, "Blindage": blindage, "Beton": beton, "Grille": grille, "Terre": terre, "Tole": tole}
+def sable():
+    """Fond de l'océan : sable ridé par le courant, coquilles. 26 studs."""
+    n, f, g = nuage(3, 610), nuage(14, 620), nuage(100, 630)
+    # Les rides ondulent : un nombre entier de tours par motif, dévié par du bruit qui se répète.
+    w = v * 13 + 1.1 * (nuage(3, 640) - .5) * 2 + .35 * np.sin(2 * np.pi * u * 2)
+    ride = (.5 + .5 * np.sin(2 * np.pi * w)) ** 1.6
+    coquille = pas(.86, .90, bruit(150, 650)) * pas(.5, .6, bruit(6, 651))
+    clair = .56 + .16 * (n - .5) + .12 * (f - .5) + .14 * (g - .5) + .16 * (ride - .4) + .09 * coquille
+    ecrire("Sable", clair, 9 * ride + 4 * f + 1.4 * g + 3 * coquille, .9 - .1 * ride, np.zeros_like(u), .7, None, (1.0, .94, .80))
+
+
+def papier():
+    """Papier peint jauni du niveau zéro : rayures fines, chevrons, traces d'humidité. 12 studs."""
+    k = 6  # lés par motif
+    x = (u * k) % 1
+    raie = pas(.46, .47, np.abs(x - .5)) + .55 * pas(.03, .02, np.abs(np.abs(x - .5) - .36))
+    # Petits chevrons dans chaque lé.
+    y = (v * 24 + np.abs(((u * k * 2) % 1) - .5) * 1.6) % 1
+    chevron = pas(.13, .08, np.abs(y - .5)) * pas(.33, .31, np.abs(x - .5))
+    n, f, g = nuage(3, 710), nuage(18, 720), nuage(90, 730)
+    humide = pas(.56, .74, nuage(3, 740)) * (.6 + .5 * nuage(10, 741))
+    lisere = np.exp(-((nuage(3, 740) - .56) / .012) ** 2) * .5
+    joint = bord(u * 3, .006)
+    clair = .72 + .05 * (n - .5) + .05 * (f - .5) + .05 * (g - .5) - .13 * chevron - .09 * raie - .05 * humide - .03 * lisere - .16 * joint
+    ecrire("Papier", clair, 1.4 * chevron + 1.2 * raie - 3 * joint + .8 * g, .82 - .2 * humide, np.zeros_like(u), .6)
+
+
+def moquette():
+    """Moquette humide : poils ras, grandes auréoles. 14 studs."""
+    n, f = nuage(4, 810), nuage(24, 820)
+    poil = np.random.default_rng(830).random((N, N), np.float32)
+    poil = (poil + np.roll(poil, 1, 0) + np.roll(poil, 1, 1) + np.roll(poil, 2, 0)) / 4
+    touffe = bruit(200, 840)
+    humide = pas(.52, .70, nuage(3, 850))
+    lisere = np.exp(-((nuage(3, 850) - .52) / .014) ** 2) * .4
+    clair = .60 + .10 * (n - .5) + .10 * (f - .5) + .34 * (poil - .5) + .16 * (touffe - .5) - .05 * humide - .02 * lisere
+    ecrire("Moquette", clair, 3.2 * poil + 2.4 * touffe + 1.5 * f, .97 - .28 * humide, np.zeros_like(u), .8)
+
+
+def dalle():
+    """Faux plafond : quatre dalles piquetées dans leurs rails. 16 studs."""
+    x, y = (u * 4) % 1, (v * 2) % 1
+    rail = np.maximum(bord(u * 4, .03), bord(v * 2, .015))
+    creux = np.maximum(bord(u * 4, .055), bord(v * 2, .028)) - rail
+    trou = pas(.70, .78, bruit(170, 910)) * (1 - rail)
+    n, f = nuage(4, 920), nuage(30, 930)
+    tache = pas(.66, .78, nuage(3, 940)) * (.5 + .6 * nuage(9, 941)) * (1 - rail)
+    clair = .72 + .06 * (n - .5) + .06 * (f - .5) - .26 * trou - .30 * creux + .02 * rail - .07 * tache
+    ecrire("Dalle", clair, 5 * rail - 3 * trou - 4 * creux + .6 * f, .92 - .3 * rail, np.zeros_like(u), .7, .1 * tache)
+
+
+MATIERES = {"Sable": sable, "Papier": papier, "Moquette": moquette, "Dalle": dalle, "Pont": pont, "Blindage": blindage, "Beton": beton, "Grille": grille, "Terre": terre, "Tole": tole}
 if __name__ == "__main__":
     for nom in sys.argv[1:] or MATIERES:
         MATIERES[nom]()

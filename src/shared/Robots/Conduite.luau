@@ -169,6 +169,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	end
 
 	-- Où l'a mis la dernière image ? S'il est entré dans un mur, il en ressort avant qu'on le voie.
+	c.Turbo.Eau = lieu.Murs.Carte.Eau
 	local ici = pieds(c, r, lieu)
 	-- Une image figée pendant une chute l'a fait passer sous le sol : on cherche depuis sa dernière hauteur.
 	local bon = c.Bon

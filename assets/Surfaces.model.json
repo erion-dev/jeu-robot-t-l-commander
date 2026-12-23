@@ -60,6 +60,16 @@
         "NormalMap": "rbxassetid://120832632885169",
         "RoughnessMap": "rbxassetid://93318991940277"
       }
+    },
+    {
+      "Name": "Abysse_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://116699388201086",
+        "MetalnessMap": "rbxassetid://84023668502645",
+        "NormalMap": "rbxassetid://105445636782746",
+        "RoughnessMap": "rbxassetid://89554650530768"
+      }
     }
   ]
 }

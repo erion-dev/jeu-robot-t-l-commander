@@ -11,6 +11,7 @@ export type Etat = {
 	Pousse: boolean, -- turbos allumés
 	Coince: number, -- secondes posé sur un autre robot
 	Repos: number, -- secondes avant le prochain dash
+	Eau: boolean?, -- sous l'eau : il saute plus doucement et retombe lentement
 }
 
 local Turbo = {
@@ -22,6 +23,7 @@ local Turbo = {
 	Plein = 4, -- secondes au sol pour refaire le plein
 	Plafond = 12, -- hauteur maximum au-dessus du sol
 	ReposDash = 2.4,
+	Eau = { Saut = 0.74, Pesanteur = 0.42, Chute = 0.5 }, -- part de chaque valeur sous l'eau
 	Suspendu = 4, -- un dash en l'air interrompt la chute
 }
 
@@ -35,7 +37,7 @@ function Turbo.sauter(t: Etat): boolean
 		return false
 	end
 	t.Double = t.Air
-	t.Air, t.VY, t.Depuis, t.Coince = true, Turbo.Saut, 0, 0
+	t.Air, t.VY, t.Depuis, t.Coince = true, Turbo.Saut * (if t.Eau then Turbo.Eau.Saut else 1), 0, 0
 	return true
 end
 
@@ -71,7 +73,11 @@ function Turbo.avancer(t: Etat, dt: number, tenu: boolean, hauteur: number, libr
 		local but = math.clamp((Turbo.Plafond - hauteur) * 3, -4, Turbo.Montee)
 		t.VY += (but - t.VY) * (1 - math.exp(-7 * dt))
 	else
-		t.VY = math.max(t.VY - Turbo.Pesanteur * dt, -Turbo.ChuteMax)
+		local pesanteur, chute = Turbo.Pesanteur, Turbo.ChuteMax
+		if t.Eau then
+			pesanteur, chute = pesanteur * Turbo.Eau.Pesanteur, chute * Turbo.Eau.Chute
+		end
+		t.VY = math.max(t.VY - pesanteur * dt, -chute)
 	end
 	if t.VY > 0 and t.VY * dt > libre then
 		t.VY = math.max(libre, 0) -- la tête touche un plafond ou une passerelle

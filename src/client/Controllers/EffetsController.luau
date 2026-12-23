@@ -377,6 +377,21 @@ local function volutes(sombre: Color3, taille: number): Recette
 end
 
 -- Fumée d'un robot abîmé : quelques volutes, pas un nuage.
+function EffetsController.bulles(dans: Instance): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = `rbxassetid://{Textures.Bulle}`
+	e.Rate = if LEGER then 3 else 7
+	e.Lifetime = NumberRange.new(1.6, 3.2)
+	e.Speed = NumberRange.new(4, 8)
+	e.SpreadAngle = Vector2.new(24, 24)
+	e.EmissionDirection = Enum.NormalId.Top
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15, 0.1), NumberSequenceKeypoint.new(1, 0.42, 0.25) })
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.8, 0.35), NumberSequenceKeypoint.new(1, 1) })
+	e.LightEmission, e.LightInfluence = 0.5, 0.2
+	e.Parent = dans
+	return e
+end
+
 function EffetsController.fumee(parent: Instance): ParticleEmitter
 	local x = volutes(Color3.fromRGB(62, 64, 70), 2.6)
 	x.Debit = 4

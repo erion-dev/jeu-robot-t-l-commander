@@ -249,3 +249,16 @@ ecrire("Croute", plaque * (.72 + .28 * froid[..., 0]), np.array([.78, .16, .02])
 filets = sum(k * np.sin(2 * np.pi * (gx * fx + .035 * np.sin(2 * np.pi * (gy * fy + p)) * fx ** .5) + p * 7) for fx, fy, p, k in ((3, 1, .1, 1), (7, 2, .45, .8), (13, 1, .7, .6), (23, 3, .2, .45)))
 paquets = .5 + .5 * np.sin(2 * np.pi * (gy * 2 + .3 * np.sin(2 * np.pi * gx * 2)))
 ecrire("Coulee", pas(.25, 1.9, filets) * (.45 + .55 * paquets), np.dstack([np.ones_like(gx), .86 + .1 * paquets, .5 + .35 * paquets]))
+
+# ---- Fond de l'océan : reflets de la surface sur le sable (se répètent dans les deux sens), et une bulle.
+n = 512
+gy, gx = np.mgrid[0:n, 0:n] / n * 2 * np.pi
+px, py = gx - 250, gy - 250
+ix, iy, c = px.copy(), py.copy(), np.ones_like(px)
+for k in range(5):
+    t = 23.7 * (1 - 3.5 / (k + 1))
+    ix, iy = px + np.cos(t - ix) + np.sin(t + iy), py + np.sin(t - iy) + np.cos(t + ix)
+    c += 1 / np.hypot(px * .005 / np.sin(ix + t), py * .005 / np.cos(iy + t))
+ecrire("Caustique", np.clip(np.abs(1.17 - (c / 5) ** 1.4) ** 8, 0, 1))
+x, y, r, a = grille(128)
+ecrire("Bulle", pas(.94, .88, r) * (.04 + .75 * np.exp(-((.88 - r).clip(0) / .09) ** 2) * (.55 + .45 * (-x - y) / np.maximum(r, .1) / 1.42)) + np.exp(-(np.hypot(x + .36, y + .38) / .13) ** 2))

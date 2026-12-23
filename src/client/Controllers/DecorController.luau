@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Assets = require(Shared.Assets)
+local AbysseFiche = require(Shared.Cartes.AbysseFiche)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local Liste = require(Shared.Cartes.Liste)
@@ -27,7 +28,7 @@ local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
 
-type Anime = { Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean? }
+type Anime = { Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Centre: CFrame, Rayon: number }
 type Panneau = { Carte: string, Texte: TextLabel }
 type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number }
 type Prete = {
@@ -36,7 +37,8 @@ type Prete = {
 	Animes: { Anime },
 	Ondes: { { Part: BasePart, Cadre: CFrame, Phase: number } },
 	Panneaux: { Panneau },
-	Coulees: { { Texture: Texture, Vitesse: number } }, -- motifs du métal en fusion, qui défilent
+	Coulees: { { Texture: Texture, Vitesse: number, Travers: number? } }, -- motifs du métal en fusion ou de l'eau, qui défilent
+	Rais: { { Rayon: Beam, Phase: number } }, -- lumière qui descend de la surface
 	Coups: { { Place: Vector3, Jet: ParticleEmitter } }, -- étincelles des marteaux-pilons
 	Bruits: { SonController.Boucle }, -- fond de la carte, métal qui coule
 }
@@ -49,6 +51,7 @@ local numero = 0 -- voyage en cours : un plus récent l'annule
 local rideau: Frame
 local avantOuverture: ((Folder) -> ())? -- la cinématique, avant d'ouvrir le rideau la première fois
 local premiere = true
+local impair = false
 local titre: TextLabel
 local sousTitre: TextLabel
 local trait: Frame
@@ -146,11 +149,79 @@ local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube })
 	end
 end
 
--- Poussière qui flotte ou braises qui montent, dans toute la carte.
+local function bulle(dans: Instance, debit: number, taille: number): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = `rbxassetid://{Assets.Effets.Bulle}`
+	e.Rate = debit * (if LEGER then 0.5 else 1)
+	e.Lifetime = NumberRange.new(5, 9)
+	e.Speed = NumberRange.new(3, 6)
+	e.SpreadAngle = Vector2.new(10, 10)
+	e.EmissionDirection = Enum.NormalId.Top
+	e.Acceleration = Vector3.new(0.2, 0.5, 0)
+	e.Drag = 0.2
+	e.Color = ColorSequence.new(Color3.fromRGB(210, 246, 255))
+	e.LightEmission = 0.5
+	e.LightInfluence = 0.2
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, taille * 0.5, taille * 0.3), NumberSequenceKeypoint.new(1, taille, taille * 0.5) })
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.1, 0.2), NumberSequenceKeypoint.new(0.85, 0.3), NumberSequenceKeypoint.new(1, 1) })
+	e.Parent = dans
+	return e
+end
+
+-- Sous l'eau : les reflets de la surface dansent sur le sable, et des rayons de lumière descendent en travers.
+local function noyer(c: Plan.Carte, prete: Prete)
+	local nombre: number? = c.Ambiance.Rais
+	if not nombre then
+		return
+	end
+	local sol = forme(Vector3.new(250, 0.1, 250), CFrame.new(c.Centre + Vector3.new(0, 0.12, 0)), BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
+	sol.Name = "Reflets"
+	sol.Transparency = 1
+	for i = 1, if LEGER then 1 else 2 do
+		local t = Instance.new("Texture")
+		t.Texture = `rbxassetid://{Assets.Effets.Caustique}`
+		t.Face = Enum.NormalId.Top
+		t.StudsPerTileU, t.StudsPerTileV = if i == 1 then 44 else 61, if i == 1 then 44 else 61
+		t.Color3 = Color3.fromRGB(190, 250, 255)
+		t.Transparency = if i == 1 then 0.45 else 0.6
+		t.ZIndex = i
+		t.Parent = sol
+		table.insert(prete.Coulees, { Texture = t, Vitesse = if i == 1 then 1.5 else -1.1, Travers = if i == 1 then 0.9 else 1.7 })
+	end
+	for i = 1, nombre do
+		local a, d = i * 2.4, 26 * math.sqrt(i)
+		local pied = c.Centre + Vector3.new(math.sin(a) * d, 0, math.cos(a) * d)
+		local bas = forme(Vector3.one * 0.2, CFrame.new(pied), BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
+		bas.Transparency = 1
+		local haut, fin = Instance.new("Attachment"), Instance.new("Attachment")
+		haut.Position = Vector3.new(22, 90, 14)
+		haut.Parent, fin.Parent = bas, bas
+		local b = Instance.new("Beam")
+		b.Attachment0, b.Attachment1 = haut, fin
+		b.Texture = `rbxassetid://{Assets.Effets.Faisceau}`
+		b.TextureMode = Enum.TextureMode.Stretch
+		b.Width0, b.Width1 = 5 + i % 3 * 3, 13 + i % 4 * 5
+		b.Color = ColorSequence.new(Color3.fromRGB(150, 236, 255))
+		b.Transparency = NumberSequence.new(0.78, 1)
+		b.LightEmission, b.LightInfluence = 1, 0
+		b.FaceCamera = true
+		b.Segments = 1
+		b.Parent = bas
+		table.insert(prete.Rais, { Rayon = b, Phase = i * 1.7 })
+	end
+end
+
+-- Poussière qui flotte, bulles ou braises qui montent, dans toute la carte.
 local function flotter(c: Plan.Carte, dossier: Folder)
 	local genre = c.Ambiance.Poussiere
 	if not genre then
 		return
+	end
+	if genre == "Bulles" then
+		local fond = forme(Vector3.new(c.Bord * 2, 1, c.Bord * 2), CFrame.new(c.Centre + Vector3.new(0, 1, 0)), BLANC, Enum.Material.SmoothPlastic, dossier)
+		fond.Name = "Bulles"
+		fond.Transparency = 1
+		bulle(fond, 26, 0.55)
 	end
 	local braises = genre == "Braises"
 	local large = c.Bord * 2
@@ -200,6 +271,10 @@ local function fondre(c: Plan.Carte, prete: Prete)
 		local p = forme(Vector3.new(g.Large, 0.2, g.Large), CFrame.new(c.Centre + g.Place), BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
 		p.Name = "Gerbe"
 		p.Transparency = 1
+		if g.Bulles then
+			bulle(p, 12 * g.Force, 1.1)
+			continue
+		end
 		local e = Instance.new("ParticleEmitter")
 		e.Texture = `rbxassetid://{Assets.Effets.Trait}`
 		e.Orientation = Enum.ParticleOrientation.VelocityParallel
@@ -269,19 +344,25 @@ end
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
-	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Coups = {}, Bruits = {} }
-	-- Les grandes pièces de la fonderie sont dans un second modèle : on ne l'attend que pour y aller.
-	local forge = false
-	for _, x in ForgeFiche.Pieces do
-		for _, p in c.Pieces do
-			forge = forge or p.Nom == x.Segment
-		end
-	end
+	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Coups = {}, Bruits = {} }
 	local source = charger("Decor", DecorFiche.Pieces)
-	local autre = if forge then charger("Forge", ForgeFiche.Pieces) else nil
 	if source then
+		-- Les grandes pièces de la fonderie et des abysses ont leur modèle : on ne l'attend que pour y aller.
+		local sources = { source }
+		for nom, fiche in { Forge = ForgeFiche, Abysse = AbysseFiche } :: { [string]: any } do
+			local utile = false
+			for _, x in fiche.Pieces do
+				for _, p in c.Pieces do
+					utile = utile or p.Nom == x.Segment
+				end
+			end
+			local modele = if utile then charger(nom, fiche.Pieces) else nil
+			if modele then
+				table.insert(sources, modele)
+			end
+		end
 		local parNom: { [string]: { Instance } } = {}
-		for _, modele in { source, autre } :: { any } do
+		for _, modele in sources do
 			for _, piece in modele:GetChildren() do
 				local segment = piece:GetAttribute("Segment") :: string
 				parNom[segment] = parNom[segment] or {}
@@ -290,7 +371,14 @@ local function construire(c: Plan.Carte): Prete
 		end
 		for i, p in c.Pieces do
 			local cadre = p.Cadre + c.Centre
-			local anime: Anime? = if p.Anime then { Parts = {}, Cadre = cadre, Genre = p.Anime, Phase = i } else nil
+			local anime: Anime? = if p.Anime then {
+				Parts = {},
+				Cadre = cadre,
+				Genre = p.Anime,
+				Phase = i,
+				Centre = CFrame.new(c.Centre),
+				Rayon = (p.Cadre.Position * Vector3.new(1, 0, 1)).Magnitude,
+			} else nil
 			for _, piece in parNom[p.Nom] or {} do
 				local copie, ici = copier(piece, cadre, p.Taille, dossier)
 				if copie.Material == Enum.Material.Neon then
@@ -338,6 +426,7 @@ local function construire(c: Plan.Carte): Prete
 		table.insert(prete.Bruits, SonController.boucle(c.Ambiance.Son, dossier))
 	end
 	flotter(c, dossier)
+	noyer(c, prete)
 	fondre(c, prete)
 	for _, porte in c.Portes do
 		ouvrir(porte, c.Centre, prete)
@@ -535,8 +624,23 @@ local function animer()
 		return
 	end
 	local t = os.clock()
-	for _, a in prete.Animes do
+	impair = not impair
+	for i, a in prete.Animes do
+		if LEGER and #prete.Animes > 40 and (i % 2 == 0) == impair then
+			continue -- téléphone : une moitié par image
+		end
 		local tour
+		if a.Genre == "Ronde" or a.Genre == "Queue" then
+			-- Il nage en rond autour du centre de la carte, le nez en avant. La queue de la baleine bat à sa suite.
+			local grand = a.Rayon > 80
+			local angle = CFrame.Angles(0, t * (if grand then 9 else 7) / a.Rayon, 0)
+			local nage = if a.Genre == "Queue" then CFrame.Angles(math.sin(t * 1.15) * 0.3, 0, 0) else CFrame.new(0, math.sin(t * 0.8 + a.Phase) * 0.6, 0) * CFrame.Angles(0, math.sin(t * 5 + a.Phase) * (if grand and #a.Parts > 0 and a.Parts[1].Part.Size.Magnitude > 20 then 0 else 0.14), 0)
+			local cadre = a.Centre * angle * a.Centre:ToObjectSpace(a.Cadre) * nage
+			for _, x in a.Parts do
+				x.Part.CFrame = cadre * x.Place
+			end
+			continue
+		end
 		if a.Genre == "Tourne" then
 			tour = CFrame.Angles(0, 0, t * 1.6 + a.Phase)
 		elseif a.Genre == "Engrenage" or a.Genre == "Contraire" then
@@ -550,6 +654,12 @@ local function animer()
 				frapper(prete, a.Cadre.Position)
 			end
 			a.Pose = u < 0.5
+		elseif a.Genre == "Onde" then
+			tour = CFrame.Angles(math.sin(t * 0.7 + a.Phase) * 0.06, math.sin(t * 0.4 + a.Phase) * 0.12, math.cos(t * 0.55 + a.Phase * 1.3) * 0.07)
+		elseif a.Genre == "Meduse" then
+			-- Une poussée, puis elle redescend doucement.
+			local u = t * 0.5 + a.Phase
+			tour = CFrame.new(math.sin(u * 0.37) * 4, math.sin(u) * 2.4 + math.sin(u * 2) * 0.5, math.cos(u * 0.29) * 4) * CFrame.Angles(math.sin(u * 0.6) * 0.16, u * 0.1, math.cos(u * 0.5) * 0.16)
 		else
 			tour = CFrame.Angles(0, math.sin(t * 0.35 + a.Phase) * 0.5, 0)
 		end
@@ -569,6 +679,13 @@ local function animer()
 	end
 	for _, k in prete.Coulees do
 		k.Texture.OffsetStudsV = (t * k.Vitesse) % k.Texture.StudsPerTileV
+		if k.Travers then
+			k.Texture.OffsetStudsU = (t * k.Travers) % k.Texture.StudsPerTileU
+		end
+	end
+	for _, r in prete.Rais do
+		local force = 0.5 + 0.5 * math.sin(t * 0.33 + r.Phase)
+		r.Rayon.Transparency = NumberSequence.new(0.94 - 0.2 * force, 1)
 	end
 	for _, onde in prete.Ondes do
 		local haut = (t * 0.28 + onde.Phase) % 1

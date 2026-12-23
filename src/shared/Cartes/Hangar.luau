@@ -19,7 +19,7 @@ Plan.bloc(c, V(16, 0.5, 32), C(0, -0.13, 40), "Pont", Color3.fromRGB(128, 132, 1
 for _, x in { -8.4, 8.4 } do
 	Plan.bloc(c, V(0.5, 0.5, 30), C(x, -0.17, 40), "Neon", ORANGE, true)
 end
-local PORTAILS = { { "Casse", 70, 64 }, { "Arene", 33, 74 }, { "Entrepot", -33, 74 }, { "Fonderie", -70, 64 } } -- carte, angle, distance
+local PORTAILS = { { "Casse", 76, 66 }, { "Abysses", 48, 74 }, { "Arene", 20, 78 }, { "Entrepot", -20, 78 }, { "Niveau0", -48, 74 }, { "Fonderie", -76, 66 } } -- carte, angle, distance
 for _, x in PORTAILS do
 	local axe = C(0, 0, -4) * A(0, rad(x[2] :: number), 0)
 	for _, cote in { -5.4, 5.4 } do

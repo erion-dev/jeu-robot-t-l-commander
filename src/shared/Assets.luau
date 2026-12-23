@@ -2,6 +2,7 @@
 -- Écrit par tools/envoyer_modele.py : ids des modèles sur Roblox (0 = pas encore envoyé).
 return {
 	Modeles = {
+		Abysse = 112255018149742,
 		Arachnide = 129630245023456,
 		Armes = 88958732087194,
 		Decor = 108260305367066,
@@ -43,5 +44,7 @@ return {
 		Reflet = 135634227375921,
 		Croute = 126880810453444,
 		Coulee = 89181258421549,
+		Caustique = 71225736669707,
+		Bulle = 90261087287721,
 	},
 }
