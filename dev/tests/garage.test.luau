@@ -166,6 +166,20 @@ for i, taille in { PC, TELEPHONE } do
 	assert(robot:GetAttribute("Equipement") == Modifs.ecrire(Modifs.Defaut))
 	ecran.tirer(menu:WaitForChild("Fermer"), "Activated")
 end
+-- Le curseur qui passe sur un bouton l'éclaire à peine, et sa couleur revient quand il s'en va.
+local function ecartCouleur(a: any, b: any): number
+	return math.max(math.abs(a.R - b.R), math.abs(a.G - b.G), math.abs(a.B - b.B))
+end
+local survoles = 0
+for _, b in ecran.tous(menu, "ImageButton") do
+	local avant = b.ImageColor3
+	ecran.tirer(b, "InputBegan", { UserInputType = Enum.UserInputType.MouseMovement })
+	assert(ecartCouleur(b.ImageColor3, avant) < 0.17, `{b.Name} change de couleur sous le curseur`)
+	ecran.tirer(b, "InputEnded", { UserInputType = Enum.UserInputType.MouseMovement })
+	assert(ecartCouleur(b.ImageColor3, avant) < 0.005, `{b.Name} perd sa couleur après le curseur`)
+	survoles += 1
+end
+assert(survoles > 60, `{survoles} boutons essayés`)
 -- Partir dans une arène le ferme.
 ecran.tirer(ouvrir, "Activated")
 arene = true

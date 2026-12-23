@@ -226,7 +226,7 @@ end
 export type Bouton = { Objet: ImageButton, Texte: TextLabel, Icone: ImageLabel?, Choisi: ImageLabel, Peindre: (Color3, number?) -> () }
 
 local function vivre(b: ImageButton, dedans: { GuiObject }): (Color3, number?) -> ()
-	local base = C.Acier
+	local base = b.ImageColor3 -- sa couleur de départ : beaucoup de boutons n'en changent jamais
 	local survol, appui, enfonce = false, false, false
 	local function montrer()
 		b.ImageColor3 = if appui then base:Lerp(C.Noir, 0.22) elseif survol then base:Lerp(C.Blanc, 0.16) else base
