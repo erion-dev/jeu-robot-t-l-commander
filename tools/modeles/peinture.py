@@ -42,8 +42,9 @@ def deplier(obs, agrandis=()):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def releves(obs):
-    """Pour chaque texel : position dans le segment, normale, creux (0 à 1), arête (0 à 1), numéro de pièce."""
+def releves(obs, portee=0.45, biseau_vu=0.05, classes=False):
+    """Pour chaque texel : position dans le segment, normale, creux (0 à 1), arête (0 à 1), numéro de pièce.
+    `portee` et `biseau_vu` : taille des creux et des arêtes, en studs. `classes` : relève aussi l'attribut « classe » des faces."""
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     s.render.bake.use_clear = False
@@ -59,9 +60,9 @@ def releves(obs):
     nt.nodes.active = cible
     coord, geo, infos = N("ShaderNodeTexCoord"), N("ShaderNodeNewGeometry"), N("ShaderNodeObjectInfo")
     ao = N("ShaderNodeAmbientOcclusion")
-    ao.inputs["Distance"].default_value, ao.samples, ao.only_local = 0.45, 24, True
+    ao.inputs["Distance"].default_value, ao.samples, ao.only_local = portee, 24, True
     biseau, point, inv = N("ShaderNodeBevel"), N("ShaderNodeVectorMath"), N("ShaderNodeMath")
-    biseau.inputs["Radius"].default_value, biseau.samples = 0.05, 12
+    biseau.inputs["Radius"].default_value, biseau.samples = biseau_vu, 12
     point.operation, inv.operation = "DOT_PRODUCT", "SUBTRACT"
     inv.inputs[0].default_value = 1
     nt.links.new(biseau.outputs[0], point.inputs[0])
@@ -74,7 +75,10 @@ def releves(obs):
         o.select_set(True)
     bpy.context.view_layer.objects.active = obs[0]
     res = {}
-    for nom, prise, n in (("pos", coord.outputs["Object"], 1), ("nor", geo.outputs["True Normal"], 1), ("ao", ao.outputs["AO"], 4),
+    attribut = N("ShaderNodeAttribute")
+    attribut.attribute_name = "classe"
+    passes = (("classe", attribut.outputs["Fac"], 1),) if classes else ()
+    for nom, prise, n in passes + (("pos", coord.outputs["Object"], 1), ("nor", geo.outputs["True Normal"], 1), ("ao", ao.outputs["AO"], 4),
                           ("arete", inv.outputs[0], 6), ("id", infos.outputs["Object Index"], 1)):
         im = bpy.data.images.new(nom, TAILLE, TAILLE, float_buffer=True, is_data=True)
         im.generated_color = (0, 0, 0, 0)

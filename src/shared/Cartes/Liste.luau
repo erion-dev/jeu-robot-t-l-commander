@@ -1,0 +1,30 @@
+--!strict
+-- Toutes les cartes. `Hangar` est celle où l'on arrive ; on se bat dans les autres.
+
+local Plan = require(script.Parent.Plan)
+
+local Liste = {
+	Ordre = { "Hangar", "Arene", "Casse", "Fonderie" },
+	Accueil = "Hangar",
+}
+
+Liste.Cartes = {
+	Hangar = require(script.Parent.Hangar),
+	Arene = require(script.Parent.Arene),
+	Casse = require(script.Parent.Casse),
+	Fonderie = require(script.Parent.Fonderie),
+} :: { [string]: Plan.Carte }
+
+-- Carte où se trouve ce point du monde.
+function Liste.ici(point: Vector3): Plan.Carte
+	local choix, record = Liste.Cartes[Liste.Accueil], math.huge
+	for _, c in Liste.Cartes do
+		local loin = (point - c.Centre).Magnitude
+		if loin < record then
+			choix, record = c, loin
+		end
+	end
+	return choix
+end
+
+return Liste

@@ -24,6 +24,16 @@ local Combat = {
 	Parade = 0.2, -- part des dégâts qui passe
 	ChocParade = 9, -- équilibre perdu à chaque coup bloqué
 	AllureGarde = 0.5,
+	-- Vie du bouclier : chaque coup arrêté en enlève. Vide, il se brise et le robot est sonné, sans défense.
+	Bouclier = {
+		Vie = 100,
+		Usure = 1.5, -- points perdus par point de dégât arrêté : une demi-douzaine de coups de pince le brise
+		Pause = 1.5, -- secondes sans rien arrêter avant qu'il se recharge
+		Plein = 8, -- secondes pour se recharger en entier ; en garde, il ne se recharge pas
+		Retour = 35, -- brisé, on ne peut le relever qu'à partir de là
+		Etourdi = 2.2, -- secondes sans pouvoir bouger ni frapper
+		Reste = 45, -- équilibre rendu : un robot sonné ne tombe pas en plus
+	},
 	Recharge = 6, -- secondes entre deux salves : l'arme principale, ce sont les pinces
 	Vitesse = 450, -- studs par seconde
 	Rayon = 0.5,
@@ -75,6 +85,37 @@ local Combat = {
 	HauteurBouche = 4.4, -- au-dessus du centre de la racine
 	LongueurBouche = 3.5,
 }
+
+export type Bouclier = { Vie: number, Casse: boolean, Coup: number, Brise: number }
+
+function Combat.bouclier(): Bouclier
+	return { Vie = Combat.Bouclier.Vie, Casse = false, Coup = -math.huge, Brise = -math.huge }
+end
+
+-- Le bouclier arrête un coup de cette force. Renvoie vrai s'il se brise.
+function Combat.userBouclier(b: Bouclier, degats: number, maintenant: number): boolean
+	if b.Casse or degats <= 0 then
+		return false
+	end
+	b.Coup = maintenant
+	b.Vie = math.max(0, b.Vie - degats * Combat.Bouclier.Usure)
+	if b.Vie > 0 then
+		return false
+	end
+	b.Casse, b.Brise = true, maintenant
+	return true
+end
+
+function Combat.rechargerBouclier(b: Bouclier, enGarde: boolean, maintenant: number, dt: number)
+	local x = Combat.Bouclier
+	if enGarde or maintenant - b.Coup < x.Pause or (b.Casse and maintenant - b.Brise < x.Etourdi) then
+		return
+	end
+	b.Vie = math.min(x.Vie, b.Vie + x.Vie / x.Plein * dt)
+	if b.Vie >= x.Retour then
+		b.Casse = false
+	end
+end
 
 local AVANCE = 0.15 -- secondes d'avance acceptées (délai du réseau), jamais cumulées
 local ECART_BOUCHE = 7

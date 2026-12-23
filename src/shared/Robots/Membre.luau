@@ -15,8 +15,7 @@ local Membre = {
 	-- Lancé, il explose au premier choc : `Souffle` frappe tout ce qui est autour, sauf celui qui l'a lancé.
 	Epave = { Poignee = 3.05, Souffle = { Rayon = 11, Corps = 14, Choc = 30, Poussee = 15 }, Rayon = 2, Large = 3, Duree = 40, Maximum = 3, Poussee = 1.7 },
 	Rayon = 0.8, -- taille d'un objet en vol, pour ce qu'il touche
-	LanceMax = 64, -- plus loin du centre, ou plus haut que HautMax : tombée sur le balcon, personne ne peut la prendre
-	HautMax = 6,
+	HautMax = 6, -- plus haut, elle est tombée sur un toit ou un balcon : personne ne peut la prendre
 	-- Lancer d'une patte ; une arme fait plus ou moins mal selon sa force (voir Armes).
 	Jet = { Tete = 14, Corps = 18, Patte = 20, Choc = 30, Poussee = 18 },
 }

@@ -6,6 +6,8 @@ local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Equilibre = require(ReplicatedStorage.Shared.Robots.Equilibre)
 
+local EffetsController = require(script.Parent.EffetsController)
+
 local EtatRobot = {}
 
 local FOND = Color3.fromRGB(24, 27, 33)
@@ -14,9 +16,9 @@ local VERT = Color3.fromRGB(60, 165, 95)
 local ORANGE = Color3.fromRGB(205, 115, 25)
 local ROUGE = Color3.fromRGB(205, 50, 42)
 
-EtatRobot.Taille = Vector2.new(216, 200)
+EtatRobot.Taille = Vector2.new(216, 224)
 
-export type Schema = { Cadre: Frame, Titre: TextLabel, Tete: TextLabel, Corps: TextLabel, Pattes: { TextLabel } }
+export type Schema = { Cadre: Frame, Titre: TextLabel, Tete: TextLabel, Corps: TextLabel, Pattes: { TextLabel }, Bouclier: Frame, TexteBouclier: TextLabel }
 
 function EtatRobot.couleur(part: number): Color3
 	return if part <= 0 then PERDU elseif part > 0.6 then VERT elseif part > 0.3 then ORANGE else ROUGE
@@ -66,15 +68,42 @@ function EtatRobot.nouveau(parent: Instance, nom: string): Schema
 		local pied = Equilibre.pied(i)
 		pattes[i] = case(pied.X * 15, pied.Z * 11.5, 46, 20, 12)
 	end
+	-- Vie du bouclier : une barre sous le robot.
+	local fond = case(0, 98, 196, 18, 12)
+	fond.BackgroundColor3 = Color3.fromRGB(55, 60, 70)
+	fond.Text = ""
+	local plein = Instance.new("Frame")
+	plein.BorderSizePixel = 0
+	plein.Parent = fond
+	local rond = Instance.new("UICorner")
+	rond.CornerRadius = UDim.new(0, 6)
+	rond.Parent = plein
+	local texte = case(0, 98, 196, 18, 12)
+	texte.BackgroundTransparency = 1
+	texte.TextStrokeTransparency = 0.5
+	texte.ZIndex = 2
 	local schema = {
 		Cadre = cadre,
 		Titre = titre,
 		Tete = case(0, -13, 118, 24, 14),
 		Corps = case(0, 14, 118, 24, 14),
 		Pattes = pattes,
+		Bouclier = plein,
+		TexteBouclier = texte,
 	}
 	cadre.Parent = parent
 	return schema
+end
+
+-- Vie du bouclier (0 à 1), et s'il est brisé.
+function EtatRobot.bouclier(modele: Model): (number, boolean)
+	return ((modele:GetAttribute("Bouclier") or Combat.Bouclier.Vie) :: number) / Combat.Bouclier.Vie, modele:GetAttribute("BouclierCasse") == true
+end
+
+-- Remplit une barre de bouclier : grise tant qu'il est brisé.
+function EtatRobot.remplir(plein: Frame, part: number, casse: boolean)
+	plein.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
+	plein.BackgroundColor3 = if casse then Color3.fromRGB(120, 126, 138) else EffetsController.couleurBouclier(part)
 end
 
 -- Affiche l'état d'un robot ; nil cache le schéma.
@@ -89,6 +118,9 @@ function EtatRobot.montrer(schema: Schema, modele: Model?, titre: string)
 	schema.Tete.BackgroundColor3 = EtatRobot.couleur(tete)
 	schema.Corps.Text = `Corps {math.ceil(corps * 100)} %`
 	schema.Corps.BackgroundColor3 = EtatRobot.couleur(corps)
+	local part, casse = EtatRobot.bouclier(modele)
+	EtatRobot.remplir(schema.Bouclier, part, casse)
+	schema.TexteBouclier.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" elseif casse then `Bouclier brisé {math.ceil(part * 100)} %` else `Bouclier {math.ceil(part * 100)} %`
 	for i, case in schema.Pattes do
 		local n = pattes[i] or 100
 		case.Text = if n <= 0 then "—" else `{n} %`

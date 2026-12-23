@@ -29,6 +29,7 @@ local suivi: Vector3? -- point suivi, lissé
 local libre = false -- un menu est ouvert : la souris n'est plus prise
 local lacetVue, regardeA = 0, 0
 local jaugeTir: Frame
+local jaugeBouclier: Frame
 local viseur: Frame
 local traits: { UIStroke } = {}
 local ronds: { Frame } = {}
@@ -120,6 +121,13 @@ function ViseeController.etat(charge: number)
 	for _, r in ronds do
 		r.BackgroundColor3 = couleur
 	end
+end
+
+-- Vie du bouclier sous le viseur, seulement quand elle compte : en garde ou entamé.
+function ViseeController.bouclier(part: number, couleur: Color3, vu: boolean)
+	jaugeBouclier.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
+	jaugeBouclier.BackgroundColor3 = couleur
+	;(jaugeBouclier.Parent :: Frame).Visible = vu
 end
 
 -- `r` : robot piloté, nil quand on marche avec son personnage.
@@ -300,19 +308,24 @@ function ViseeController.demarrer()
 		b.Parent = marque
 		table.insert(barres, b)
 	end
-	local fond = Instance.new("Frame")
-	fond.AnchorPoint = Vector2.new(0.5, 0)
-	fond.Position = UDim2.new(0.5, 0, 1, 6)
-	fond.Size = UDim2.fromOffset(44, 5)
-	fond.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
-	fond.BackgroundTransparency = 0.3
-	fond.BorderSizePixel = 0
-	fond.Visible = false
-	fond.Parent = viseur
-	jaugeTir = Instance.new("Frame")
-	jaugeTir.BackgroundColor3 = Accent
-	jaugeTir.BorderSizePixel = 0
-	jaugeTir.Parent = fond
+	local function jauge(y: number, large: number, haut: number): Frame
+		local fond = Instance.new("Frame")
+		fond.AnchorPoint = Vector2.new(0.5, 0)
+		fond.Position = UDim2.new(0.5, 0, 1, y)
+		fond.Size = UDim2.fromOffset(large, haut)
+		fond.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
+		fond.BackgroundTransparency = 0.3
+		fond.BorderSizePixel = 0
+		fond.Visible = false
+		fond.Parent = viseur
+		local plein = Instance.new("Frame")
+		plein.BackgroundColor3 = Accent
+		plein.BorderSizePixel = 0
+		plein.Parent = fond
+		return plein
+	end
+	jaugeTir = jauge(6, 44, 5)
+	jaugeBouclier = jauge(15, 84, 7)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 
 	task.spawn(function()

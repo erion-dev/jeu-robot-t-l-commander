@@ -6,6 +6,7 @@ src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de
   python3 tools/envoyer_modele.py Arachnide --forme      (forme seule : dépliage inchangé)
   python3 tools/envoyer_modele.py --sons                 (sons de assets/sons ; ajouter des noms pour n'envoyer qu'eux)
   python3 tools/envoyer_modele.py --effets               (textures de assets/effets, pareil)
+  python3 tools/envoyer_modele.py --matieres             (matières de assets/matieres, pareil ; donne assets/variantes)
 
 Les textures assets/textures/<Nom>_<Jeu>_<Genre>.png donnent assets/Surfaces.model.json
 (une SurfaceAppearance par jeu, rangée dans ServerStorage).
@@ -13,6 +14,7 @@ Les textures assets/textures/<Nom>_<Jeu>_<Genre>.png donnent assets/Surfaces.mod
 CreatorUserId : tools/roblox.json. Clé : variable ROBLOX_API_KEY, jamais affichée.
 """
 import json, os, re, sys, time, urllib.error, urllib.request, uuid
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API = "https://apis.roblox.com/assets/v1"
@@ -28,6 +30,8 @@ def requete(methode, url, corps=None, entetes=None):
         sys.exit(f"Échec HTTP {e.code} : {e.read().decode(errors='replace')[:400]}")
 
 
+# Matière de Roblox remplacée, et taille du motif en studs. La première est aussi dans src/shared/Cartes/Plan.luau.
+MATIERES = {"Pont": ("Metal", 16), "Blindage": ("Metal", 22), "Beton": ("Concrete", 24), "Grille": ("Metal", 8), "Terre": ("Ground", 28), "Tole": ("CorrodedMetal", 10)}
 CARTES = {"Couleur": "ColorMap", "Relief": "NormalMap", "Rugosite": "RoughnessMap", "Metal": "MetalnessMap"}
 
 
@@ -59,14 +63,28 @@ def envoyer(chemin, genre, titre, mime):
     return r["assetId"]
 
 
+def images(dossier, motif):
+    """Envoie les images <jeu>_<Genre>.png, quatre à la fois ; renvoie {jeu: {propriété: id}}."""
+    trouves = [m for m in (re.fullmatch(rf"({motif})_({'|'.join(CARTES)})\.png", f) for f in sorted(os.listdir(dossier))) if m]
+    jeux = {}
+    with ThreadPoolExecutor(4) as pool:
+        for m, numero in zip(trouves, pool.map(lambda m: envoyer(os.path.join(dossier, m[0]), "Image", m[0][:-4].replace("_", " "), "image/png"), trouves)):
+            jeux.setdefault(m[1], {})[CARTES[m[2]]] = f"rbxassetid://{numero}"
+    return jeux
+
+
+def matieres(choisies):
+    variantes = os.path.join(ROOT, "assets", "variantes")
+    os.makedirs(variantes, exist_ok=True)
+    for nom, cartes in images(os.path.join(ROOT, "assets", "matieres"), "|".join(choisies or MATIERES)).items():
+        base, studs = MATIERES[nom]
+        with open(os.path.join(variantes, f"{nom}.model.json"), "w", encoding="utf-8") as f:
+            json.dump({"ClassName": "MaterialVariant", "Properties": {"BaseMaterial": base, "StudsPerTile": studs, **cartes}}, f, indent=2)
+
+
 def textures(nom):
     dossier = os.path.join(ROOT, "assets", "textures")
-    jeux = {}
-    for fichier in sorted(os.listdir(dossier)):
-        m = re.fullmatch(rf"({nom}_\w+)_({'|'.join(CARTES)})\.png", fichier)
-        if m:
-            numero = envoyer(os.path.join(dossier, fichier), "Image", fichier[:-4].replace("_", " "), "image/png")
-            jeux.setdefault(m[1], {})[CARTES[m[2]]] = f"rbxassetid://{numero}"
+    jeux = images(dossier, rf"{nom}_\w+")
     surfaces = os.path.join(ROOT, "assets", "Surfaces.model.json")
     with open(surfaces, encoding="utf-8") as f:
         arbre = json.load(f)
@@ -99,6 +117,8 @@ def main():
         return lot("--sons", "sons", "Audio", "audio/ogg")
     if "--effets" in sys.argv:
         return lot("--effets", "effets", "Image", "image/png")
+    if "--matieres" in sys.argv:
+        return matieres(sys.argv[sys.argv.index("--matieres") + 1:])
     nom = sys.argv[1]
     if "--forme" not in sys.argv:
         textures(nom)

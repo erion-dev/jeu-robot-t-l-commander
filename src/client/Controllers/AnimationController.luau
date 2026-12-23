@@ -2,6 +2,7 @@
 -- Montre et anime tous les robots sur cet écran. Le serveur ne connaît que la racine ; les pièces
 -- visibles n'existent que chez chaque joueur et sont déplacées ensemble juste avant l'affichage.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
@@ -53,6 +54,7 @@ type Visuel = {
 	Bulle: BasePart,
 	GardeHaute: number, -- 0 devant, 1 au-dessus de la tête
 	Garde: number, -- 0 baissée, 1 levée
+	Sonne: number, -- 1 : sonné, bouclier brisé ; il s'affaisse
 	BrasGarde: { number },
 	Creux: number, -- vitesse verticale la plus basse de ce vol : une remontée brusque est un double saut
 	Gestes: { [number]: Geste },
@@ -87,7 +89,7 @@ type Visuel = {
 	Aspire: ParticleEmitter,
 	Ecran: EffetsController.Ecran,
 	Elan: boolean,
-	Prochain: { Fantome: number, Arc: number }, -- instants des effets répétés
+	Prochain: { Fantome: number, Arc: number, Sonne: number }, -- instants des effets répétés
 	Sillages: { [number]: BasePart }, -- rubans des pinces qui frappent
 	Rails: { Piece }, -- bras du canon, allongé quand il vise vers le bas
 	Sortie: number,
@@ -163,12 +165,20 @@ local TURBOS = RobotPieces.Turbos
 
 local eteindre: (Model) -> ()
 
+-- Seuls les robots de la carte où l'on est ont une image.
+local function ici(modele: Model): boolean
+	return modele:GetAttribute("Carte") == Players.LocalPlayer:GetAttribute("Carte")
+end
+
 local function monter(modele: Model)
+	if visuels[modele] or not ici(modele) then
+		return
+	end
 	local nom = modele:GetAttribute("Robot") :: string
 	local genre = RobotPieces.genre(nom)
 	local racine = modele:WaitForChild("Racine", 30) :: BasePart?
 	local source = if genre then RobotPieces.source(nom) else nil
-	if not (genre and racine and source and modele.Parent) then
+	if not (genre and racine and source and modele.Parent) or visuels[modele] or not ici(modele) then
 		return
 	end
 
@@ -232,6 +242,7 @@ local function monter(modele: Model)
 		}, genre.Reglages.Visee, lacet),
 		Creux = math.huge,
 		Garde = 0,
+		Sonne = 0,
 		GardeHaute = 0,
 		BrasGarde = {},
 		Pieces = pieces,
@@ -289,7 +300,7 @@ local function monter(modele: Model)
 		Aspire = EffetsController.aspirer(foyer),
 		Ecran = EffetsController.ecran(dossier),
 		Elan = false,
-		Prochain = { Fantome = 0, Arc = 0 },
+		Prochain = { Fantome = 0, Arc = 0, Sonne = 0 },
 		Sillages = {},
 		Boule = boule,
 		Lampe = lampe,
@@ -404,6 +415,23 @@ local function eclairer(v: Visuel)
 	EffetsController.luire(v.Lueur, chauffe * vibre)
 	v.Lampe.Brightness = if etat == "Vide" then 0.3 else 1 + 5 * chauffe
 	v.Lampe.Range = 7 + 9 * chauffe
+end
+
+-- Bouclier brisé : l'écran vole en éclats, puis le robot s'affaisse et crépite tant qu'il est sonné.
+local function sonner(v: Visuel, dt: number)
+	local sonne = v.Modele:GetAttribute("Etourdi") == true
+	if sonne and v.Sonne == 0 then
+		EffetsController.briserEcran(v.Ecran.Part.CFrame)
+	end
+	v.Sonne = math.clamp(v.Sonne + (if sonne then dt / 0.18 else -dt / 0.35), if sonne then 0.01 else 0, 1)
+	if v.Sonne > 0 then
+		local maintenant = os.clock()
+		v.Lampe.Brightness *= if math.noise(maintenant * 11, 7) > 0 then 1 else 0.1
+		if sonne and maintenant >= v.Prochain.Sonne and v.Dernier then
+			v.Prochain.Sonne = maintenant + 0.09
+			EffetsController.sonne(v.Dernier.Corps)
+		end
+	end
 end
 
 -- En l'air ? Mesuré pareil pour tous les robots. Montre aussi la retombée et les flammes des turbos.
@@ -805,7 +833,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	local pivote = leve * 1.05 -- levé, il penche en arrière : il couvre le devant et le dessus
 	local face = regard * math.cos(pivote) + HAUT * math.sin(pivote)
 	local dessus = HAUT * math.cos(pivote) - regard * math.sin(pivote)
-	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus), doux(v.Garde))
+	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus), doux(v.Garde), ((v.Modele:GetAttribute("Bouclier") or 100) :: number) / Combat.Bouclier.Vie)
 	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
 	local par = if saisie then visuels[saisie.Par] else nil
@@ -1005,6 +1033,9 @@ local function afficher(dt: number)
 		local penche = etat.Penche * (if chute then 1.5 else 1) + v.CoteFrappe * 0.2 * v.Frappe + v.Secousse
 		voler(v, if v.Dernier then v.Dernier.Corps else nil, dt)
 		eclairer(v)
+		sonner(v, dt)
+		local mou = doux(v.Sonne)
+		penche += Vector3.new(math.sin(maintenant * 5.3), 0, math.cos(maintenant * 4.1)) * 0.06 * mou
 		table.clear(v.Voisins)
 		for _, autre in visuels do
 			local ecart = autre.Racine.Position - v.Racine.Position
@@ -1019,13 +1050,13 @@ local function afficher(dt: number)
 			Vol = v.Vol,
 			Absentes = etat.Absentes,
 			Penche = penche,
-			Baisse = if chute or not etat.Debout then 1.9 else v.Appui,
+			Baisse = if chute or not etat.Debout then 1.9 else math.max(v.Appui, 1.1 * mou),
 			Bras = bras,
 			Nerf = if math.abs(v.Frappe) > 0.1 or v.Secousse.Magnitude > 0.02 then 15 else nil,
 		})
 		local lance = lancerCorps(v, s)
 		local cou = v.Marche.robot.PivotTete
-		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z, 0, -v.Hoche.X) * CFrame.new(-cou)
+		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z - 0.3 * mou, 0, -v.Hoche.X) * CFrame.new(-cou)
 		v.Dernier = s
 		sillonner(v, s)
 		local tete, coque = EtatRobot.vies(v.Modele)
@@ -1036,11 +1067,13 @@ local function afficher(dt: number)
 		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") then 0 else 1
 		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)
 		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
-		local lacet, site = ViseeController.viser(v.Racine)
+		local lacet, siteMoi = ViseeController.viser(v.Racine)
+		local site = (siteMoi or v.Modele:GetAttribute("ViseeSite") or v.Visee.site) :: number
+		site += (-0.55 - site) * mou -- sonné, le canon pend
 		local vise = v.Visee:avancer(
 			s.Tete,
 			lacet or v.Modele:GetAttribute("ViseeLacet") or v.Visee.lacet,
-			site or v.Modele:GetAttribute("ViseeSite") or v.Visee.site,
+			site,
 			dt,
 			lacet ~= nil
 		)
@@ -1122,9 +1155,21 @@ function AnimationController.demarrer()
 				v.Dossier:Destroy()
 			end
 		end)
-		for _, modele in robots:GetChildren() do
-			task.spawn(monter, modele :: Model)
+		local function monterTous()
+			for _, modele in robots:GetChildren() do
+				task.spawn(monter, modele :: Model)
+			end
 		end
+		Players.LocalPlayer:GetAttributeChangedSignal("Carte"):Connect(function()
+			for modele, v in table.clone(visuels) do
+				if not ici(modele) then
+					visuels[modele] = nil
+					v.Dossier:Destroy()
+				end
+			end
+			monterTous()
+		end)
+		monterTous()
 	end)
 	-- Juste après la caméra de Roblox : le canon suit le regard de cette image, sans retard.
 	RunService:BindToRenderStep("AfficherRobots", Enum.RenderPriority.Camera.Value + 1, afficher)

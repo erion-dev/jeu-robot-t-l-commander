@@ -1,6 +1,7 @@
 --!strict
--- Télécommande : les commandes habituelles de Roblox (clavier, manche tactile, manette) dirigent le
--- robot par rapport à la caméra. R, Y (manette) ou le bouton : passer du robot à son personnage.
+-- Dans le hangar, on marche avec son personnage. Dans une arène, télécommande : les commandes habituelles de Roblox
+-- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra. R, Y (manette) ou le bouton : passer du robot à son personnage.
+-- L ou le bouton : retour au hangar (à la manette, par le menu).
 -- Espace, A (manette) ou SAUT : sauter ; encore en l'air : double saut ; maintenir : voler. Maj gauche, R1 ou DASH : élan.
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -11,6 +12,7 @@ local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
 local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local AnimationController = require(script.Parent.AnimationController)
+local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
 local MenuController = require(script.Parent.MenuController)
 local ViseeController = require(script.Parent.ViseeController)
@@ -23,6 +25,7 @@ local racine: BasePart?
 local pilote = true
 local conduite: Conduite.Conduite?
 local bouton: TextButton
+local boutonHangar: TextButton
 local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
 local rayon = RaycastParams.new()
@@ -61,6 +64,8 @@ local function appliquer()
 		joueur.CameraMaxZoomDistance = 30
 	end
 	bouton.Text = if pilote then "Quitter le robot (R)" else "Piloter le robot (R)"
+	bouton.Visible = DecorController.arene()
+	boutonHangar.Visible = bouton.Visible
 end
 
 -- Coup reçu par notre robot. `haut` : rebond, après avoir écrasé quelqu'un.
@@ -82,6 +87,9 @@ function PilotageController.arreter(poussee: Vector3)
 end
 
 local function basculer()
+	if not DecorController.arene() then
+		return
+	end
 	pilote = not pilote
 	table.clear(sauts)
 	appliquer()
@@ -175,7 +183,9 @@ local function interface()
 		end)
 		return b
 	end
-	bouton = creer("Bascule", 0, basculer)
+	bouton = creer("Bascule", -100, basculer)
+	boutonHangar = creer("Hangar", 100, MenuController.rentrer)
+	boutonHangar.Text = "Retour au hangar (L)"
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 
@@ -187,6 +197,19 @@ function PilotageController.demarrer()
 		end
 		return Enum.ContextActionResult.Pass
 	end, false, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
+	ContextActionService:BindAction("RetourHangar", function(_, etat)
+		if etat == Enum.UserInputState.Begin then
+			MenuController.rentrer()
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.L)
+	-- Dans chaque arène, on arrive aux commandes d'un robot neuf.
+	joueur:GetAttributeChangedSignal("Carte"):Connect(function()
+		pilote = true
+		table.clear(sauts)
+		appliquer()
+	end)
+	appliquer()
 	-- Avant les commandes de Roblox, qui gardent le bouton A pour elles.
 	local priorite = Enum.ContextActionPriority.High.Value + 1
 	ContextActionService:BindActionAtPriority("Sauter", function(_, etat)

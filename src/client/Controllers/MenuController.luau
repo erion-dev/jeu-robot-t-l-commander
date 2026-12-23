@@ -1,5 +1,6 @@
 --!strict
--- Menu du robot IA : choisir son niveau, l'invoquer ou le retirer. B, croix gauche (manette) ou le bouton.
+-- Menu du robot IA, dans une arène : choisir son niveau, l'invoquer ou le retirer ; et rentrer au hangar. B, croix gauche (manette) ou
+-- le bouton.
 
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
@@ -8,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
 local Difficultes = require(ReplicatedStorage.Shared.Robots.Difficultes)
+local DecorController = require(script.Parent.DecorController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local MenuController = {}
@@ -30,7 +32,7 @@ function MenuController.ouvert(): boolean
 end
 
 local function niveauActuel(): number
-	return if evenement then (evenement:GetAttribute("Niveau") or 0) :: number else 0
+	return if evenement then (evenement:GetAttribute(`Niveau_{DecorController.carte().Nom}`) or 0) :: number else 0
 end
 
 local function rafraichir()
@@ -48,6 +50,7 @@ local function rafraichir()
 end
 
 local function montrer(oui: boolean)
+	oui = oui and DecorController.arene()
 	if oui == ouvert then
 		return
 	end
@@ -71,6 +74,14 @@ local function demander(niveau: number)
 		evenement:FireServer(niveau)
 	end
 	montrer(false)
+end
+
+function MenuController.rentrer()
+	montrer(false)
+	local retour = ReplicatedStorage:FindFirstChild("RetourHangar") :: RemoteEvent?
+	if retour and DecorController.arene() then
+		retour:FireServer()
+	end
 end
 
 local function bouton(nom: string, parent: Instance, x: number, y: number, largeur: number, hauteur: number, couleur: Color3): TextButton
@@ -110,7 +121,7 @@ local function interface()
 		montrer(not ouvert)
 	end)
 
-	local hauteur = 46 + #Difficultes * 48 + 92
+	local hauteur = 46 + #Difficultes * 48 + 134
 	cadre = Instance.new("Frame")
 	cadre.Name = "Menu"
 	cadre.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -175,6 +186,10 @@ local function interface()
 	boutonRetirer.Activated:Connect(function()
 		demander(0)
 	end)
+	local rentrer = bouton("Rentrer", cadre, 14, bas + 88, LARGEUR - 28, 34, Color3.fromRGB(36, 40, 48))
+	rentrer.Text = "Retour au hangar"
+	rentrer.TextSize = 14
+	rentrer.Activated:Connect(MenuController.rentrer)
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	ajuster()
 	rafraichir()
@@ -182,10 +197,17 @@ end
 
 function MenuController.demarrer()
 	interface()
+	local function arriver()
+		montrer(false)
+		boutonMenu.Visible = DecorController.arene()
+		rafraichir()
+	end
+	Players.LocalPlayer:GetAttributeChangedSignal("Carte"):Connect(arriver)
+	arriver()
 	task.spawn(function()
 		local e = ReplicatedStorage:WaitForChild("Invoquer") :: RemoteEvent
 		evenement = e
-		e:GetAttributeChangedSignal("Niveau"):Connect(rafraichir)
+		e.AttributeChanged:Connect(rafraichir)
 		rafraichir()
 	end)
 	ContextActionService:BindAction("MenuRobot", function(_, etat, entree)

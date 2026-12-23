@@ -35,6 +35,7 @@ local TOUCHES: { [string]: Touche } = {
 	Remettre = { Clavier = Enum.KeyCode.G, Manette = "Croix bas", Tactile = "REMETTRE" },
 	Invoquer = { Clavier = Enum.KeyCode.B, Manette = "Croix gauche", Tactile = "En haut" },
 	Quitter = { Clavier = Enum.KeyCode.R, Manette = "Y", Tactile = "En haut" },
+	Hangar = { Clavier = Enum.KeyCode.L, Manette = "Croix gauche", Tactile = "En haut" },
 	Cacher = { Clavier = Enum.KeyCode.H, Manette = "Appui stick gauche", Tactile = "?" },
 }
 -- Ordre de la liste. Le texte de certaines lignes change en jeu (voir `montrer`).
@@ -51,6 +52,7 @@ local LISTE = {
 	{ "Remettre", "Se remettre une patte" },
 	{ "Invoquer", "Invoquer un robot" },
 	{ "Quitter", "Lâcher la télécommande" },
+	{ "Hangar", "Retour au hangar" },
 	{ "Cacher", "Cacher les touches" },
 }
 local LARGEUR, HAUT_LIGNE = 268, 25

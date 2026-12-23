@@ -3,6 +3,7 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "MaterialService": { "$className": "MaterialService", "$path": "assets/variantes" },
     "ServerStorage": { "Surfaces": { "$path": "assets/Surfaces.model.json" } },
     "ServerScriptService": { "Server": { "$path": "src/server" } },
     "StarterPlayer": { "StarterPlayerScripts": { "Client": { "$path": "src/client" } } },

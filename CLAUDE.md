@@ -25,9 +25,22 @@
 - Une seule patte est modélisée : `D` et `G` sont des miroirs exacts, réutilisés 4 fois chacun.
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
-- Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau` et `gestes.test.luau`.
+- Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau` et `cartes.test.luau`.
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
+
+## Cartes
+- Un hangar (`Hangar`, où l'on arrive à pied) et trois arènes : `Arene`, `Casse`, `Fonderie`. Une carte = un module de `src/shared/Cartes/`
+  écrit avec `Plan` (pur) : blocs, pièces du décor, robots géants, lampes, départs, places de pilotes, largages d'armes, ambiance. L'ajouter
+  aussi dans `Liste` et, pour y aller, donner un portail au hangar.
+- Hauteurs (testées) : un robot passe par-dessus jusqu'à 2,6 studs (`Plan.Marche`) ; un abri fait 4,6 ou plus (`Plan.Couvert`) ; rien entre les deux.
+- `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
+  du joueur et des robots ; portails, événement `RetourHangar`). Un robot n'existe que dans une arène. Les pièces du décor y sont des boîtes
+  invisibles (`Contour`) ; `DecorController` pose les vraies formes, lampes, ciel et portails sur chaque écran, seulement pour la carte où l'on est.
+- `Relief` (pur) : où l'on peut marcher et par où passer ; le robot IA s'en sert (un par arène, `Niveau_<carte>`), le test aussi.
+- Décor : `python3 tools/modeles/decor.py` (`--formes image.png` : sans textures, rapide) puis `envoyer_modele.py Decor`. Matières qui se répètent :
+  `tools/matieres.py` puis `envoyer_modele.py --matieres` (donne `assets/variantes`, teintées par la couleur des blocs).
+- Aperçu sans Studio : `lune run dev/tests/cartes.test.luau cartes.json` puis `tools/modeles/apercu_carte.py`.
 
 ## Combat
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,
@@ -35,6 +48,8 @@
 - `CombatService` est le seul à changer la vie, les pattes et l'équilibre ; l'état passe par les attributs du
   robot (Tete, Corps, Pattes, PattesPourcent, Equilibre, Chute, Bloque, Protege, Detruit). Les écrans ne font que demander et montrer.
 - Seule la tête cassée détruit le robot. Moins de pattes = plus lent ; il rampe tant qu'il lui en reste une.
+- Bouclier : il s'use en bloquant et se recharge baissé (`Combat.Bouclier`, `CombatService.pare`, attributs `Bouclier`, `BouclierCasse`). Vidé, il se brise :
+  le robot est sonné (`Etourdi` : ni marche, ni coup, ni tir) puis attend qu'il se recharge. Barre sous le viseur, dans `EtatRobot` et au-dessus des autres robots.
 - Coup : la partie touchée dépend de la hauteur regardée (`Combat.zone`). Garde (F, L1) : `Combat.pare`, toute la moitié avant, et aussi le dessus quand on regarde vers le haut (`Combat.gardeHaute`).
 - Écran : `EtatRobot` (pourcentages), `VisionController` (vue troublée, bords rouges près d'une grenade), `EffetsController` (effets), `AideController`
   (touches : liste à droite, H pour la cacher, et ce qu'on peut faire tout de suite). Choix de l'utilisateur : aucun message sur ce qui
@@ -64,7 +79,7 @@
 - Pièces d'un robot à l'écran, vivant ou détruit : `RobotPieces`.
 - Laser sur un robot : `AnimationController.encaisser` (éclat, secousse, point brûlant), `EffetsController.impactRobot`, croix du viseur
   (`ViseeController.marquer`) et recul (`Poussee`).
-- Robot IA : absent au départ. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
+- Robot IA : absent au départ, un par arène. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
 - Turbos (`Turbo`, pur) : saut (Espace, A), double saut (une fois par vol), vol en maintenant, élan (Maj, R1). `RobotService` vérifie la durée en l'air et
   la vitesse ; une barrière invisible au-dessus des murs garde les robots dans l'arène sans arrêter les tirs.
 - Écraser : `CombatService.retomber` mesure lui-même la hauteur du saut (`ChuteMin` : il faut voler, un seul écrasement par saut) ; dégâts `Combat.Direct` (dessus) et `Combat.Onde` (autour).

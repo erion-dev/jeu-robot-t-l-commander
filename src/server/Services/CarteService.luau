@@ -1,0 +1,191 @@
+--!strict
+-- Construit toutes les cartes (Shared/Cartes), chacune loin des autres, et y emmène les joueurs : portails du hangar, retour
+-- demandé par le joueur. L'attribut `Carte` du joueur dit où il est ; il n'a un robot que dans une arène.
+-- Le serveur ne pose que ce qui compte pour les chocs : les pièces du décor y sont des boîtes invisibles, que chaque écran
+-- habille (DecorController).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
+
+local CarteService = {}
+
+local CONTROLE = 0.12 -- secondes entre deux regards sur les portails : personne ne les traverse plus vite
+local REPOS = 0.8 -- entre deux voyages d'un joueur
+
+type Changement = (Player, Plan.Carte) -> ()
+local changements: { Changement } = {}
+local voyages: { [Player]: number } = {}
+
+local function construire(c: Plan.Carte, parent: Instance)
+	local dossier = Instance.new("Folder")
+	dossier.Name = c.Nom
+	for _, b in c.Blocs do
+		local p = Instance.new(if b.Forme == "Coin" then "WedgePart" else "Part") :: BasePart
+		p.Name = if b.Barriere then "Barriere" elseif b.Contour then "Contour" else "Bloc"
+		p.Anchored = true
+		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		local cadre = b.Cadre
+		if b.Forme == "Cylindre" then
+			-- Un cylindre de Roblox est couché le long de X.
+			(p :: Part).Shape = Enum.PartType.Cylinder
+			p.Size = Vector3.new(b.Taille.Y, b.Taille.X, b.Taille.Z)
+			cadre *= CFrame.Angles(0, 0, math.pi / 2)
+		else
+			p.Size = b.Taille
+		end
+		p.CFrame = cadre + c.Centre
+		p.Color = b.Teinte
+		local base = Plan.Matieres[b.Matiere]
+		p.Material = (Enum.Material :: any)[base or b.Matiere]
+		if base then
+			p.MaterialVariant = b.Matiere
+		end
+		p.CanTouch = false
+		if b.Barriere or b.Contour then
+			p.Transparency = 1
+			p.CastShadow = false
+			p.CanQuery = not b.Barriere
+		elseif not b.Solide then
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CastShadow = b.Matiere ~= "Neon" and b.Taille.Y > 0.5
+		end
+		p.Parent = dossier
+	end
+	if c.Nom == Liste.Accueil then
+		for _, place in c.Pilotes do
+			local depart = Instance.new("SpawnLocation")
+			depart.Name = "Arrivee"
+			depart.Anchored = true
+			depart.Neutral = true
+			depart.Duration = 0
+			depart.Size = Vector3.new(4, 0.2, 4)
+			depart.CFrame = place + c.Centre + Vector3.new(0, 0.05, 0)
+			depart.Transparency = 1
+			depart.CanCollide = false
+			depart.CanQuery = false
+			depart.CastShadow = false
+			depart.Parent = dossier
+		end
+	end
+	dossier.Parent = parent
+end
+
+function CarteService.carteDe(joueur: Player): Plan.Carte
+	return Liste.Cartes[(joueur:GetAttribute("Carte") or Liste.Accueil) :: string]
+end
+
+-- Joueurs présents sur cette carte.
+function CarteService.presents(nom: string): number
+	local n = 0
+	for _, joueur in Players:GetPlayers() do
+		if CarteService.carteDe(joueur).Nom == nom then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Appelé chaque fois qu'un joueur arrive quelque part.
+function CarteService.surChangement(faire: Changement)
+	table.insert(changements, faire)
+end
+
+-- Pose le personnage à une place de la carte où personne d'autre ne se tient.
+local function poser(joueur: Player, c: Plan.Carte)
+	local personnage = joueur.Character
+	local racine = personnage and personnage:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not (personnage and racine) then
+		return
+	end
+	local choix, record = c.Pilotes[1], -1
+	for _, place in c.Pilotes do
+		local proche = 1e3
+		for _, autre in Players:GetPlayers() do
+			local r = autre ~= joueur and autre.Character and autre.Character.PrimaryPart
+			if r then
+				proche = math.min(proche, (r.Position - c.Centre - place.Position).Magnitude)
+			end
+		end
+		if proche > record then
+			choix, record = place, proche
+		end
+	end
+	racine.AssemblyLinearVelocity = Vector3.zero
+	personnage:PivotTo(choix + c.Centre + Vector3.new(0, 3.2, 0))
+end
+
+function CarteService.aller(joueur: Player, nom: string)
+	local c = Liste.Cartes[nom]
+	local maintenant = os.clock()
+	if not c or CarteService.carteDe(joueur) == c or maintenant - (voyages[joueur] or -1e3) < REPOS then
+		return
+	end
+	voyages[joueur] = maintenant
+	joueur:SetAttribute("Carte", nom)
+	poser(joueur, c)
+	for _, faire in changements do
+		task.spawn(faire, joueur, c)
+	end
+end
+
+local function accueillir(joueur: Player)
+	joueur:SetAttribute("Carte", Liste.Accueil)
+	joueur.CharacterAdded:Connect(function(personnage)
+		personnage:WaitForChild("HumanoidRootPart", 10)
+		task.wait(0.1) -- Roblox place d'abord le personnage dans le hangar
+		local c = CarteService.carteDe(joueur)
+		if c.Nom ~= Liste.Accueil and joueur.Character == personnage then
+			poser(joueur, c)
+		end
+	end)
+end
+
+function CarteService.construire()
+	local dossier = Instance.new("Folder")
+	dossier.Name = "Arene" -- tout ce qui arrête les tirs et les robots est dedans
+	for _, nom in Liste.Ordre do
+		construire(Liste.Cartes[nom], dossier)
+	end
+	dossier.Parent = workspace
+end
+
+function CarteService.demarrer()
+	local retour = Instance.new("RemoteEvent")
+	retour.Name = "RetourHangar"
+	retour.OnServerEvent:Connect(function(joueur: Player)
+		CarteService.aller(joueur, Liste.Accueil)
+	end)
+	retour.Parent = ReplicatedStorage
+
+	Players.PlayerAdded:Connect(accueillir)
+	Players.PlayerRemoving:Connect(function(joueur)
+		voyages[joueur] = nil
+	end)
+	for _, joueur in Players:GetPlayers() do
+		accueillir(joueur)
+	end
+
+	local hangar = Liste.Cartes[Liste.Accueil]
+	task.spawn(function()
+		while true do
+			task.wait(CONTROLE)
+			for _, joueur in Players:GetPlayers() do
+				local racine = joueur.Character and joueur.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if racine and CarteService.carteDe(joueur) == hangar then
+					for _, porte in hangar.Portes do
+						local p = (porte.Cadre + hangar.Centre):PointToObjectSpace(racine.Position)
+						if math.abs(p.X) < 7.5 and math.abs(p.Z) < 2.4 and p.Y > -2 and p.Y < 16 then
+							CarteService.aller(joueur, porte.Vers)
+							break
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+return CarteService

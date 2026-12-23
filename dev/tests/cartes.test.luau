@@ -1,0 +1,155 @@
+--[[
+	Les cartes : pièces connues, hauteurs nettes (on passe ou on est arrêté), départs dégagés, et un robot peut
+	aller de n'importe quel départ à toutes les places d'armes. Le robot IA contourne les obstacles pour rejoindre sa cible.
+	  lune run dev/tests/cartes.test.luau [cartes.json]
+	cartes.json : les cartes entières, pour tools/modeles/apercu_carte.py.
+]]
+
+local fs = require("@lune/fs")
+local process = require("@lune/process")
+local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
+local load = require("./lib/load")
+
+local Vector3, CFrame = roblox.Vector3, roblox.CFrame
+local Liste = load("src/shared/Cartes/Liste.luau")
+local Plan = load("src/shared/Cartes/Plan.luau")
+local Fiche = load("src/shared/Cartes/DecorFiche.luau")
+local Cerveau = load("src/shared/Robots/Cerveau.luau")
+local Relief = load("src/shared/Cartes/Relief.luau")
+
+local connues, triangles = {}, {}
+for _, p in Fiche.Pieces do
+	connues[p.Segment] = true
+	triangles[p.Segment] = (triangles[p.Segment] or 0) + p.Triangles
+end
+local MATIERES = { Neon = true, SmoothPlastic = true }
+for nom, base in Plan.Matieres do
+	MATIERES[nom] = true
+	local variante = serde.decode("json", fs.readFile(`assets/variantes/{nom}.model.json`))
+	assert(variante.Properties.BaseMaterial == base, `{nom} : la variante remplace {variante.Properties.BaseMaterial}, pas {base}`)
+end
+local PAS = Relief.Pas
+local TETE = 10.5
+
+if process.args[1] then
+	local function plat(v: any): any
+		local t = typeof(v)
+		if t == "Vector3" then
+			return { v.X, v.Y, v.Z }
+		elseif t == "CFrame" then
+			return { v:GetComponents() }
+		elseif t == "Color3" then
+			return { v.R, v.G, v.B }
+		elseif type(v) == "table" then
+			local r = {}
+			for k, x in v do
+				r[k] = plat(x)
+			end
+			return r
+		end
+		return v
+	end
+	fs.writeFile(process.args[1], serde.encode("json", plat(Liste.Cartes)))
+end
+
+for _, nom in Liste.Ordre do
+	local c = Liste.Cartes[nom]
+	assert(c.Nom == nom)
+	for _, b in c.Blocs do
+		assert(MATIERES[b.Matiere], `{nom} : matière inconnue {b.Matiere}`)
+	end
+	local total = 0
+	for _, p in c.Pieces do
+		assert(connues[p.Nom], `{nom} : pièce inconnue {p.Nom}`)
+		total += triangles[p.Nom]
+	end
+	for _, r in c.Robots do
+		total += if r.Genre == "Robot" then 40000 else 2600
+	end
+
+	-- Marche de proche en proche depuis le premier départ (ou la première place, dans le hangar).
+	local hangar = nom == Liste.Accueil
+	local relief = Relief.nouveau(c)
+	local depuis = (if hangar then c.Pilotes else c.Departs)[1].Position
+	if hangar then
+		relief:explorer(depuis, 1, 1, 5.5)
+	else
+		relief:explorer(depuis)
+	end
+	local surface = 0
+	for _ in relief.marche do
+		surface += PAS * PAS
+	end
+	local function atteint(p: any, quoi: string)
+		local i, k = relief:proche(p)
+		local ok = i and math.abs(relief.marche[i * 1000 + k] - p.Y) < 0.8 and (Vector3.new(i, 0, k) * PAS - p * Vector3.new(1, 0, 1)).Magnitude < 5
+		assert(ok, `{nom} : on n'arrive pas à {quoi} ({p})`)
+	end
+	for i, d in c.Departs do
+		local p = d.Position
+		assert(p.Magnitude < c.Limite, `{nom} : départ {i} hors limite`)
+		assert(relief:libre(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y, 6.4, Relief.Bas, TETE), `{nom} : départ {i} encombré`)
+		local vers = (p * Vector3.new(-1, 0, -1)).Unit
+		assert(d.LookVector:Dot(vers) > 0.9, `{nom} : départ {i} ne regarde pas le centre`)
+		atteint(p, `départ {i}`)
+	end
+	for i, p in c.Largages do
+		assert((p * Vector3.new(1, 0, 1)).Magnitude < 62, `{nom} : largage {i} trop loin`)
+		assert(relief:libre(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y, 1, 0.8, 60), `{nom} : largage {i} sous un obstacle`)
+		atteint(p, `largage {i}`)
+	end
+	for i, p in c.Portes do
+		atteint(p.Cadre.Position, `portail {i}`)
+		assert(Liste.Cartes[p.Vers], `portail vers {p.Vers} ?`)
+	end
+	for i, p in c.Pilotes do
+		local h = relief:sol(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y)
+		assert(h and math.abs(h - p.Y) < 0.6, `{nom} : place de pilote {i} dans le vide ({h} au lieu de {p.Y})`)
+		assert(relief:libre(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y, 1, 1, 6), `{nom} : place de pilote {i} encombrée`)
+	end
+	-- Le robot IA part de chaque départ vers chaque autre : il doit arriver au contact, sans traverser personne ni rester coincé.
+	if not hangar then
+		local pire = 0
+		for i, d in c.Departs do
+			for j, but in c.Departs do
+				if i ~= j then
+					local champ = relief:champ(but.Position)
+					assert(champ, `{nom} : pas de chemin vers le départ {j}`)
+					local moi, y, t = d.Position, d.Position.Y, 0
+					while (but.Position - moi).Magnitude > 12 do
+						t += 0.1
+						assert(t < 30, `{nom} : le robot IA reste coincé vers {moi}, entre les départs {i} et {j}`)
+						local vers = Cerveau.rejoindre(relief, champ, moi, but.Position)
+						assert(vers and vers.Magnitude < 1.001, `{nom} : pas de direction en {moi}`)
+						local apres = moi + vers * 1.2
+						local i2, k2 = math.round(apres.X / PAS), math.round(apres.Z / PAS)
+						local h = relief:sol(i2, k2, y)
+						if h and relief:libre(i2, k2, h, 3, Relief.Bas, Relief.Haut) then
+							moi, y = Vector3.new(apres.X, h, apres.Z), h
+						end
+					end
+					pire = math.max(pire, t)
+				end
+			end
+		end
+		print(`{nom} : le robot IA rejoint n'importe qui en {math.ceil(pire)} s au plus`)
+	end
+	-- Rien entre « on passe » et « c'est un abri ».
+	local flous = {}
+	for cle, h in relief.marche do
+		local i = math.round(cle / 1000)
+		for _, s in relief:colonne(i, cle - i * 1000) do
+			local e = s[2] - h
+			if s[1] < h + 1 and e > Plan.Marche + 0.05 and e < Plan.Couvert - 0.05 then
+				flous[math.round(e * 10) / 10] = true
+			end
+		end
+	end
+	assert(next(flous) == nil, `{nom} : hauteurs ambiguës {serde.encode("json", flous)}`)
+	print(`{nom} : {#c.Blocs} blocs, {#c.Pieces} pièces, {#c.Robots} robots, {#c.Lampes} lampes, {total // 1000}k triangles, {surface} studs² où marcher`)
+	assert(total < 620000, `{nom} : trop de triangles pour un téléphone`)
+
+end
+
+print("cartes : OK")

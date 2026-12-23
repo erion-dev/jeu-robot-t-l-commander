@@ -30,6 +30,16 @@
         "NormalMap": "rbxassetid://77575221426310",
         "RoughnessMap": "rbxassetid://137168555004523"
       }
+    },
+    {
+      "Name": "Decor_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://120472142463696",
+        "MetalnessMap": "rbxassetid://123294027709095",
+        "NormalMap": "rbxassetid://140545359378830",
+        "RoughnessMap": "rbxassetid://124449672879006"
+      }
     }
   ]
 }

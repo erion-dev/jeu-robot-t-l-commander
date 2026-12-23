@@ -42,7 +42,7 @@ function Conduite.pousser(c: Conduite, poussee: Vector3)
 	c.Vitesse += poussee
 end
 
--- Peut-il sauter ou s'élancer ? Pas en tombant, tenu, en garde ou sans aucune patte.
+-- Peut-il sauter ou s'élancer ? Pas en tombant, tenu, sonné, en garde ou sans aucune patte.
 -- Celui qui tient une patte peut s'élancer (`elan`) : c'est ainsi qu'il l'arrache d'un coup.
 local function libre(modele: Instance, elan: boolean?): boolean
 	return not (
@@ -50,6 +50,7 @@ local function libre(modele: Instance, elan: boolean?): boolean
 		or modele:GetAttribute("Chute")
 		or (modele:GetAttribute("Prise") and not (elan and modele:GetAttribute("Tient")))
 		or modele:GetAttribute("Bloque")
+		or modele:GetAttribute("Etourdi")
 	) and Equilibre.etat(modele:GetAttribute("Pattes") :: string?).Restantes > 0
 end
 
@@ -99,6 +100,9 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	end
 	if chute then
 		allure = math.min(allure, TOMBE)
+	end
+	if modele:GetAttribute("Etourdi") then
+		allure, voulu = 0, Vector3.zero -- bouclier brisé : il ne peut plus rien faire
 	end
 
 	local sol = hauteurSol(r.CFrame, rayon)

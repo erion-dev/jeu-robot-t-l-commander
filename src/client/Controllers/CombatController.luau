@@ -68,6 +68,7 @@ local boutonGrenade: TextButton
 local cadreSerie: Frame
 local texteSerie: TextLabel
 local gardes: { [any]: boolean } = {} -- ce qui maintient la garde
+local etaitSonne = false
 local boutonRemettre: TextButton
 local gardeEnvoyee: Model? -- robot pour lequel le serveur nous sait en garde
 
@@ -96,7 +97,7 @@ end
 local function tirer()
 	local modele = ViseeController.tir()
 	local maintenant = os.clock()
-	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or next(gardes) or MenuController.ouvert() then
+	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or next(gardes) or MenuController.ouvert() then
 		return
 	end
 	local s = Combat.salve(mode, maintenant)
@@ -150,7 +151,7 @@ local function mitrailler()
 	if not s then
 		return
 	end
-	if not (modele and canon) or next(gardes) or s.Coups <= 0 then
+	if not (modele and canon) or next(gardes) or modele:GetAttribute("Etourdi") or s.Coups <= 0 then
 		salve = nil
 		return
 	end
@@ -192,7 +193,7 @@ local function frapper(): boolean
 	local modele = ViseeController.tir()
 	local camera = workspace.CurrentCamera
 	local maintenant = os.clock()
-	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
+	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
 		return false
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
@@ -302,7 +303,7 @@ local function placer(tactile: boolean)
 	end
 end
 
-type Moment = { Membre: Instance?, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean }
+type Moment = { Membre: Instance?, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean, Sonne: boolean }
 
 -- Touches utiles à cet instant : ce qu'on peut faire, jamais ce qui vient de se passer.
 local function conseiller(modele: Model, x: Moment)
@@ -329,7 +330,7 @@ local function conseiller(modele: Model, x: Moment)
 	elseif x.AuSol then
 		dis("Saisir", `ramasser : {MembreController.arme(x.AuSol).Nom:lower()}`)
 	elseif x.Patte then
-		dis("Saisir", "lui arracher la patte")
+		dis("Saisir", if x.Sonne then "il est sonné : arrache-lui la patte !" else "lui arracher la patte", x.Sonne)
 	end
 	if x.Remettre then
 		dis("Remettre", "te remettre la patte", true)
@@ -409,12 +410,20 @@ local function rafraichir(dt: number)
 	barreTurbo.BackgroundColor3 = if carburant > 0.3 then Color3.fromRGB(40, 190, 255) else ORANGE
 	boutonDash.BackgroundTransparency = if elan >= 1 then 0.1 else 0.65
 	boutonMode.Text = if mode == "Rafale" then "RAFALE" else "RAYON"
+	local bouclier, casse = EtatRobot.bouclier(modele)
+	local sonne = modele:GetAttribute("Etourdi") == true
+	ViseeController.bouclier(bouclier, if casse then Color3.fromRGB(150, 156, 168) else EffetsController.couleurBouclier(bouclier), bouclier < 1 or next(gardes) ~= nil)
+	boutonBloque.BackgroundTransparency = if casse then 0.65 else 0.15
+	if sonne and not etaitSonne then
+		VisionController.troubler(0.55)
+	end
+	etaitSonne = sonne
 	local pattes = (modele:GetAttribute("Pattes") or "99999999") :: string
 	local etat = Equilibre.etat(pattes)
 
 	local membre = MembreController.porte(modele)
 	local cible, patteVisee = aPortee(modele)
-	local peut = etat.Restantes > 0 and not next(gardes) and not modele:GetAttribute("Chute")
+	local peut = etat.Restantes > 0 and not next(gardes) and not modele:GetAttribute("Chute") and not sonne
 	local tend = next(tensions) ~= nil and peut
 	AnimationController.tendre(tend)
 	local pret = cible ~= nil and maintenant >= prochainArrache and peut and not membre
@@ -425,6 +434,7 @@ local function rafraichir(dt: number)
 	local remise = Equilibre.placeVide(etat.Absentes) ~= nil
 		and not next(gardes)
 		and not modele:GetAttribute("Chute")
+		and not sonne
 		and not modele:GetAttribute("Prise")
 		and (if membre then MembreController.genre(membre) == "Patte" else MembreController.patteAutour(ici))
 	boutonRemettre.BackgroundTransparency = if remise then 0.1 else 0.65
@@ -438,6 +448,7 @@ local function rafraichir(dt: number)
 		Tend = tend,
 		Remettre = remise,
 		Ecraser = ecrasePret and adversaire ~= nil,
+		Sonne = cible ~= nil and cible:GetAttribute("Etourdi") == true,
 	})
 end
 
@@ -601,7 +612,7 @@ local function etiquette(modele: Model)
 	end
 	local panneauVie = Instance.new("BillboardGui")
 	panneauVie.Name = "Etiquette"
-	panneauVie.Size = UDim2.fromOffset(170, 46)
+	panneauVie.Size = UDim2.fromOffset(170, 52)
 	panneauVie.StudsOffsetWorldSpace = Vector3.new(0, 11, 0)
 	panneauVie.AlwaysOnTop = true
 	panneauVie.MaxDistance = 160
@@ -630,21 +641,35 @@ local function etiquette(modele: Model)
 	plein.BorderSizePixel = 0
 	plein.Parent = fond
 	arrondir(plein, UDim.new(0, 4))
+	local fond2 = Instance.new("Frame")
+	fond2.Position = UDim2.fromOffset(10, 30)
+	fond2.Size = UDim2.new(1, -20, 0, 5)
+	fond2.BackgroundColor3 = FOND
+	fond2.BorderSizePixel = 0
+	fond2.Parent = panneauVie
+	arrondir(fond2, UDim.new(0, 3))
+	local plein2 = Instance.new("Frame")
+	plein2.BorderSizePixel = 0
+	plein2.Parent = fond2
+	arrondir(plein2, UDim.new(0, 3))
 	local detail = titre:Clone()
-	detail.Position = UDim2.fromOffset(0, 30)
+	detail.Position = UDim2.fromOffset(0, 36)
 	detail.Size = UDim2.new(1, 0, 0, 16)
 	detail.TextSize = 12
 	detail.Parent = panneauVie
 	local function vie()
 		local part, corps = EtatRobot.vies(modele)
-		detail.Text = `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
+		local ecran, casse = EtatRobot.bouclier(modele)
+		EtatRobot.remplir(plein2, ecran, casse)
+		detail.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" else `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
 		plein.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1)
 		plein.BackgroundColor3 = EtatRobot.couleur(part)
 		panneauVie.Enabled = part > 0
 	end
 	vie()
-	modele:GetAttributeChangedSignal("Tete"):Connect(vie)
-	modele:GetAttributeChangedSignal("Corps"):Connect(vie)
+	for _, nom in { "Tete", "Corps", "Bouclier", "BouclierCasse", "Etourdi" } do
+		modele:GetAttributeChangedSignal(nom):Connect(vie)
+	end
 	panneauVie.Parent = racine
 end
 
@@ -783,7 +808,7 @@ local function ecouter()
 		end
 	end)
 	evenement("DetruitVu").OnClientEvent:Connect(function(auteur: Model?, cible: Model?, serie: number, gagne: boolean)
-		if not (auteur and cible) or mien(cible) then
+		if not (auteur and cible) or mien(cible) or auteur:GetAttribute("Carte") ~= joueur:GetAttribute("Carte") then
 			return
 		elseif mien(auteur) then
 			local r = auteur.PrimaryPart

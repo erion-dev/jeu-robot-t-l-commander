@@ -82,6 +82,35 @@ for zone, hauteur in { Tete = 7.6, Corps = 5, Patte = 1.5 } do
 		assert(Combat.zone(Combat.siteRegarde(depart, regard, 0, cible, 10), 10) == zone, `regard vers {zone}`)
 	end
 end
+-- Bouclier : une demi-douzaine de coups le brise, il se recharge hors de la garde, et brisé il ne revient pas tout de suite.
+do
+	local x = Combat.Bouclier
+	local b, t, coups = Combat.bouclier(), 0, 0
+	repeat
+		coups += 1
+		t += 0.8
+		Combat.rechargerBouclier(b, true, t, 0.8)
+	until Combat.userBouclier(b, Combat.Coup.Corps * (if coups % 3 == 0 then Combat.Lourd else 1), t)
+	assert(coups >= 4 and coups <= 7, `bouclier brisé en {coups} coups`)
+	assert(b.Vie == 0 and b.Casse and not Combat.userBouclier(b, 50, t), "un bouclier brisé ne se brise pas deux fois")
+	local brise, retour, plein = t, nil, nil
+	while not plein do
+		t += 0.1
+		Combat.rechargerBouclier(b, false, t, 0.1)
+		if t - brise < x.Etourdi - 0.05 then assert(b.Vie == 0, "il se recharge pendant qu'il est sonné") end
+		if not b.Casse and not retour then retour = t - brise end
+		if b.Vie >= x.Vie then plein = t - brise end
+	end
+	assert(retour > x.Etourdi + 1 and retour < 8 and plein < 13, `retour {retour}, plein {plein}`)
+	b.Vie, b.Coup = 50, t
+	Combat.rechargerBouclier(b, false, t + x.Pause - 0.1, 0.1)
+	assert(b.Vie == 50, "il se recharge en plein combat")
+	Combat.rechargerBouclier(b, true, t + 9, 0.1)
+	assert(b.Vie == 50, "il se recharge en garde")
+	assert(Combat.userBouclier(Combat.bouclier(), 1e3, 0), "la grenade doit le briser")
+	assert(not Combat.userBouclier(Combat.bouclier(), Combat.Rafale.Coups * Combat.Rafale.Degats.Patte, 0), "une seule salve ne doit pas le briser")
+	print(`bouclier : brisé en {coups} coups ; relevable après {math.round(retour * 10) / 10} s, plein après {math.round(plein * 10) / 10} s`)
+end
 -- Pince tendue : elle attrape une patte devant, jamais derrière ni de trop loin, et choisit la patte visée.
 do
 	local entier = Equilibre.etat(nil).Absentes
@@ -256,8 +285,8 @@ do
 	assert((s.Pattes[i].Pince.Position - cible).Magnitude < 1.2, "coup trop court")
 end
 
--- 4. IA : une minute contre une cible qui tourne, plusieurs tirages ; reste dans l'arène, hors du plateau, bouge.
-local pires, dmin, sommeD, nD, contacts = 0, 1e9, 0, 0, 0
+-- 4. IA : une minute contre une cible qui tourne, plusieurs tirages ; reste dans l'arène, bouge (les obstacles sont dans cartes.test).
+local pires, dmin, sommeD, nD = 0, 1e9, 0, 0
 for graine = 1, 12 do
 	local rng = graine * 7919
 	local function alea() rng = (rng * 16807) % 2147483647; return rng / 2147483647 end
@@ -271,10 +300,6 @@ for graine = 1, 12 do
 		assert(voulu.Magnitude <= 1.001)
 		v = v:Lerp(voulu * 11, 0.15)
 		moi += v / 60
-		if math.abs(moi.X) < 15 and math.abs(moi.Z) < 15 then -- le plateau arrête le robot
-			if math.abs(moi.X) > math.abs(moi.Z) then moi = Vector3.new(math.sign(moi.X) * 15, 0, moi.Z) else moi = Vector3.new(moi.X, 0, math.sign(moi.Z) * 15) end
-			contacts += 1
-		end
 		trajet += v.Magnitude / 60
 		pires = math.max(pires, moi.Magnitude)
 		local dist = Vector3.new(cible.X - moi.X, 0, cible.Z - moi.Z).Magnitude
@@ -284,7 +309,7 @@ for graine = 1, 12 do
 	assert(trajet > 250, `IA trop immobile ({trajet} studs, tirage {graine})`)
 	assert(graine % 3 == 0 or arrache, `l'IA ne vient jamais au contact (tirage {graine})`)
 end
-print(`IA : rayon max {math.round(pires)}, distance moyenne {math.round(sommeD / nD)}, images contre le plateau {contacts}`)
+print(`IA : rayon max {math.round(pires)}, distance moyenne {math.round(sommeD / nD)}`)
 assert(pires < 58, "l'IA sort de l'arène")
 
 local images = {} -- poses pour tools/modeles/apercu.py (premier argument : fichier json)

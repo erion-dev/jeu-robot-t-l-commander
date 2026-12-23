@@ -13,6 +13,9 @@ local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Epave = require(ReplicatedStorage.Shared.Robots.Epave)
 local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
+local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
+local CarteService = require(script.Parent.CarteService)
 
 local MembreService = {}
 
@@ -111,12 +114,24 @@ local function suivre(o: Objet)
 	end
 end
 
+-- Objets de ce genre sur cette carte ; nil : armes tombées du ciel.
+local function nombre(carte: Plan.Carte, genre: string?): number
+	local n = 0
+	for _, o in objets do
+		if (o.Genre == genre or (genre == nil and table.find(Armes.AuSol, o.Genre))) and Liste.ici(o.Position) == carte then
+			n += 1
+		end
+	end
+	return n
+end
+
 -- Nouvel objet, qui retombe : une patte arrachée (`cote`), une arme ou un robot détruit. `details` : autres attributs de sa fiche.
 function MembreService.creer(genre: string, cote: string?, depart: Vector3, vitesse: Vector3, details: { [string]: any }?): Objet
 	local maximum = if genre == "Patte" then Membre.Maximum elseif genre == "Epave" then Membre.Epave.Maximum else math.huge
-	if MembreService.nombre(genre) >= maximum then
+	local carte = Liste.ici(depart)
+	if nombre(carte, genre) >= maximum then
 		for _, o in objets do
-			if o.Genre == genre and o.Etat ~= "Main" then
+			if o.Genre == genre and o.Etat ~= "Main" and Liste.ici(o.Position) == carte then
 				retirer(o, false)
 				break
 			end
@@ -150,17 +165,6 @@ function MembreService.creer(genre: string, cote: string?, depart: Vector3, vite
 	table.insert(objets, o)
 	fiche.Parent = dossier
 	return o
-end
-
--- Objets de ce genre dans l'arène ; nil : armes tombées du ciel.
-function MembreService.nombre(genre: string?): number
-	local n = 0
-	for _, o in objets do
-		if o.Genre == genre or (genre == nil and table.find(Armes.AuSol, o.Genre)) then
-			n += 1
-		end
-	end
-	return n
 end
 
 -- Grenade lancée par `auteur` : `explose` est appelé là où elle saute.
@@ -284,20 +288,29 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Ec
 	dossier = Instance.new("Folder")
 	dossier.Name = "Membres"
 	dossier.Parent = workspace
-	-- De temps en temps, une arme tombe du ciel ; jamais deux fois la même de suite.
-	task.spawn(function()
-		local tour = math.random(#Armes.AuSol)
-		task.wait(Armes.Premiere)
-		while true do
-			if MembreService.nombre() < Armes.Maximum then
-				tour = (tour + math.random(#Armes.AuSol - 1) - 1) % #Armes.AuSol + 1
-				local angle, loin = math.random() * 2 * math.pi, 18 + math.random() * 26
-				local place = Vector3.new(math.cos(angle) * loin, 45, math.sin(angle) * loin)
-				MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
-			end
-			task.wait(Armes.Delai)
+	-- De temps en temps, une arme tombe du ciel dans chaque arène où l'on joue ; jamais deux fois la même de suite.
+	for _, carte in Liste.Cartes do
+		if #carte.Largages == 0 then
+			continue
 		end
-	end)
+		task.spawn(function()
+			local tour = math.random(#Armes.AuSol)
+			while true do
+				while CarteService.presents(carte.Nom) == 0 do
+					task.wait(1)
+				end
+				task.wait(Armes.Premiere)
+				while CarteService.presents(carte.Nom) > 0 do
+					if nombre(carte) < Armes.Maximum then
+						tour = (tour + math.random(#Armes.AuSol - 1) - 1) % #Armes.AuSol + 1
+						local place = carte.Centre + carte.Largages[math.random(#carte.Largages)] + Vector3.new(0, 45, 0)
+						MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
+					end
+					task.wait(Armes.Delai)
+				end
+			end
+		end)
+	end
 	RunService.Heartbeat:Connect(function()
 		for _, o in table.clone(objets) do
 			if o.Etat == "Vol" then
@@ -305,7 +318,8 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Ec
 			elseif o.Etat == "Colle" then
 				suivre(o)
 			elseif o.Etat == "Sol" then
-				local perdu = o.Position.Y > Membre.HautMax or (o.Position * Vector3.new(1, 0, 1)).Magnitude > Membre.LanceMax
+				local carte = Liste.ici(o.Position)
+				local perdu = o.Position.Y > Membre.HautMax or ((o.Position - carte.Centre) * Vector3.new(1, 0, 1)).Magnitude > carte.Limite - 8
 				local duree = if perdu then 3 elseif o.Genre == "Patte" then Membre.Duree elseif o.Genre == "Epave" then Membre.Epave.Duree else math.huge
 				if os.clock() - o.Sol > duree then
 					retirer(o, false)

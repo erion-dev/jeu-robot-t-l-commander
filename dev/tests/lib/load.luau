@@ -1,8 +1,8 @@
 --[[
 	Charge un module du jeu dans Lune avec les types Roblox (Instance, Vector3, CFrame,
-	Color3, Enum...) comme dans Roblox. Seul require possible : un module voisin
-	(script.Parent.Nom). Les chemins partent de la racine du dépôt (lancer les tests
-	depuis la racine).
+	Color3, Enum...) comme dans Roblox. Seul require possible : par un chemin relatif
+	(script.Parent.Nom, script.Parent.Parent.Dossier.Nom). Les chemins partent de la racine
+	du dépôt (lancer les tests depuis la racine).
 ]]
 
 local fs = require("@lune/fs")
@@ -28,17 +28,20 @@ local globals = {
 
 local loaded: { [string]: any } = {}
 
-local function load(path: string): any
-	-- script.Parent.Nom → le chemin du module voisin, que notre require charge à son tour.
-	local folder = path:match("^(.*)/") or "."
-	local siblings = setmetatable({}, {
+-- Dossier ou module du projet ; notre require charge à son tour le fichier `Chemin`.
+local function noeud(chemin: string): any
+	return setmetatable({ Chemin = chemin }, {
 		__index = function(_, name)
-			return `{folder}/{name}.luau`
+			return noeud(if name == "Parent" then chemin:match("^(.*)/") or "." else `{chemin}/{name}`)
 		end,
 	})
+end
+
+local function load(path: string): any
 	local env: { [string]: any } = table.clone(globals)
-	env.script = { Parent = siblings }
-	env.require = function(target: string): any
+	env.script = { Parent = noeud(path:match("^(.*)/") or ".") }
+	env.require = function(module: any): any
+		local target = `{module.Chemin}.luau`
 		if loaded[target] == nil then
 			loaded[target] = load(target)
 		end

@@ -23,7 +23,7 @@ local CLAIR = Color3.fromRGB(255, 226, 170)
 local ROUGE = Color3.fromRGB(255, 60, 40)
 local LASER = Color3.fromRGB(40, 190, 255)
 local COEUR = Color3.fromRGB(225, 250, 255)
-local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4, LaserTouche = 0.8, Marque = 0.45, Lame = 0.6, Fauche = 0.7, Plasma = 0.9, Soudure = 0.8 }
+local VOLUMES = { Tir = 0.7, Impact = 0.6, Arrache = 0.9, Explosion = 1, Rafale = 0.4, Charge = 0.5, Rayon = 0.6, Dash = 0.6, Turbo = 0.5, Ecrase = 1, Serie = 0.8, Grenade = 1.4, LaserTouche = 0.8, Marque = 0.45, Lame = 0.6, Fauche = 0.7, Plasma = 0.9, Soudure = 0.8, Brise = 1 }
 
 local HAUT = Vector3.new(0, 1, 0)
 local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins d'objets
@@ -1222,6 +1222,53 @@ function EffetsController.parade(position: Vector3, vers: Vector3)
 	EffetsController.son("Impact", p)
 end
 
+-- Couleur du bouclier selon ce qu'il lui reste : bleu, puis orange, puis rouge.
+function EffetsController.couleurBouclier(part: number): Color3
+	return if part > 0.5 then ORANGE:Lerp(LASER, math.clamp((part - 0.5) / 0.25, 0, 1)) else ROUGE:Lerp(ORANGE, math.clamp((part - 0.15) / 0.3, 0, 1))
+end
+
+-- Le bouclier vole en éclats, là où il était tenu.
+function EffetsController.briserEcran(cf: CFrame)
+	local p = support(cf.Position, 2)
+	eclair(p, 26, 0.16, ROUGE)
+	eclat(p, 7, ROUGE, 0.16)
+	anneau(cf.Position, cf.LookVector, 15, 0.4, ORANGE, "Bouclier")
+	anneau(cf.Position, cf.LookVector, 20, 0.3, COEUR)
+	etincelles(p, if LEGER then 12 else 24, ORANGE)
+	crepiter(cf.Position, 4, 0.3, ORANGE)
+	for _ = 1, if LEGER then 9 else 18 do
+		-- Fins éclats d'énergie, projetés autour puis éteints.
+		local angle, rayon = hasard:NextNumber(0, 2 * math.pi), hasard:NextNumber(0.8, 4.2)
+		local dehors = cf:VectorToWorldSpace(Vector3.new(math.cos(angle), math.sin(angle), 0))
+		local e = support(cf.Position + dehors * rayon, 1.1)
+		e.Shape = Enum.PartType.Wedge
+		e.Material = Enum.Material.Neon
+		e.Color = COEUR
+		e.Transparency = 0.15
+		e.Size = Vector3.new(0.06, hasard:NextNumber(0.3, 0.9), hasard:NextNumber(0.25, 0.7))
+		e.CFrame = cf.Rotation * CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(hasard:NextNumber(0, 6), 0, 0) + e.Position
+		e.Anchored = false
+		e.AssemblyLinearVelocity = dehors * hasard:NextNumber(8, 20) + cf.LookVector * hasard:NextNumber(-10, 6) + HAUT * hasard:NextNumber(4, 14)
+		e.AssemblyAngularVelocity = hasard:NextUnitVector() * 14
+		TweenService:Create(e, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1, Color = ROUGE, Size = e.Size * 0.3 }):Play()
+	end
+	secousse(cf.Position, 0.9)
+	EffetsController.son("Brise", p)
+end
+
+-- Robot sonné : de petits arcs courent sur sa carrosserie. À appeler plusieurs fois par seconde.
+function EffetsController.sonne(corps: CFrame)
+	local function bord(): Vector3
+		local v = hasard:NextUnitVector()
+		return corps * Vector3.new(v.X * 2.9, 4.6 + v.Y * 2.6, v.Z * 2.9)
+	end
+	local a = bord()
+	EffetsController.arc(a, a:Lerp(bord(), 0.55), COEUR, 0.14, 0.5)
+	if hasard:NextNumber() < 0.25 then
+		etincelles(support(a, 0.6), 3, LASER)
+	end
+end
+
 -- Écran d'énergie tenu devant un robot en garde.
 export type Ecran = { Part: Part, Guis: { SurfaceGui }, Images: { ImageLabel }, Vu: boolean }
 function EffetsController.ecran(parent: Instance): Ecran
@@ -1249,8 +1296,8 @@ function EffetsController.ecran(parent: Instance): Ecran
 	return { Part = p, Guis = guis, Images = images, Vu = false }
 end
 
--- `force` : 0 éteint, 1 levé.
-function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number)
+-- `force` : 0 éteint, 1 levé. `vie` : ce qui lui reste (0 à 1) ; presque brisé, il vacille.
+function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number, vie: number)
 	local vu = force > 0.02
 	if vu ~= e.Vu then
 		e.Vu = vu
@@ -1263,8 +1310,11 @@ function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number)
 		local taille = 9.5 * (0.35 + 0.65 * force)
 		e.Part.Size = Vector3.new(taille, taille, 0.05)
 		e.Part.CFrame = cf
+		local couleur = EffetsController.couleurBouclier(vie)
+		local vacille = if vie < 0.35 and math.noise(t * 14, 3) > 0.12 then 0.45 else 1
 		for _, i in e.Images do
-			i.ImageTransparency = 1 - force * (0.62 + 0.08 * math.sin(t * 9))
+			i.ImageColor3 = couleur
+			i.ImageTransparency = 1 - force * vacille * (0.62 + 0.08 * math.sin(t * 9))
 		end
 	end
 end

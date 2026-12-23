@@ -1,0 +1,455 @@
+--!strict
+-- Habille la carte où se trouve le joueur : pièces du décor, robots géants, lampes, ciel, poussière, portails. Les autres cartes
+-- sont cachées. Le serveur n'a posé que les boîtes solides (CarteService) ; rien ici ne compte pour les chocs.
+
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Shared = ReplicatedStorage.Shared
+local Assets = require(Shared.Assets)
+local DecorFiche = require(Shared.Cartes.DecorFiche)
+local Liste = require(Shared.Cartes.Liste)
+local Plan = require(Shared.Cartes.Plan)
+local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
+local RobotPieces = require(script.Parent.RobotPieces)
+
+local DecorController = {}
+
+local ATTENTE = 9 -- secondes d'écran noir au plus, le temps que le décor arrive
+local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local BLANC = Color3.new(1, 1, 1)
+local NOIR = Color3.fromRGB(12, 13, 16)
+
+type Anime = { Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number }
+type Panneau = { Carte: string, Texte: TextLabel }
+type Prete = { Dossier: Folder, Animes: { Anime }, Ondes: { { Part: BasePart, Cadre: CFrame, Phase: number } }, Panneaux: { Panneau } }
+
+local joueur = Players.LocalPlayer
+local parent: Folder
+local pretes: { [string]: Prete } = {}
+local actuelle: Prete?
+local numero = 0 -- voyage en cours : un plus récent l'annule
+local rideau: Frame
+local titre: TextLabel
+local sousTitre: TextLabel
+local trait: Frame
+
+function DecorController.carte(): Plan.Carte
+	return Liste.Cartes[(joueur:GetAttribute("Carte") or Liste.Accueil) :: string]
+end
+
+-- Le joueur est-il là où l'on se bat ?
+function DecorController.arene(): boolean
+	return DecorController.carte().Nom ~= Liste.Accueil
+end
+
+-- Modèle du décor, toutes ses pièces arrivées ; nil : introuvable.
+local function charger(): Instance?
+	local modeles = ReplicatedStorage:WaitForChild("ModelesRobots")
+	local source = modeles:WaitForChild("Decor", 60)
+	if source then
+		for _, fiche in DecorFiche.Pieces do
+			local piece = source:WaitForChild(fiche.Nom, 30)
+			if piece and piece:GetAttribute("Texturee") then
+				piece:WaitForChild("Surface", 30)
+			end
+		end
+	end
+	return source
+end
+
+-- Copie d'une pièce, agrandie de `k` dans le repère `cadre`.
+local function copier(piece: Instance, cadre: CFrame, k: Vector3, dans: Instance): (BasePart, CFrame)
+	local copie = piece:Clone() :: BasePart
+	local place = piece:GetAttribute("Place") :: CFrame
+	local tourne = place.Rotation:VectorToObjectSpace(k)
+	copie.Size *= Vector3.new(math.abs(tourne.X), math.abs(tourne.Y), math.abs(tourne.Z))
+	local ici = CFrame.new(place.Position * k) * place.Rotation
+	copie.CFrame = cadre * ici
+	copie.CastShadow = copie.Material ~= Enum.Material.Neon
+	copie.Parent = dans
+	return copie, ici
+end
+
+local function forme(taille: Vector3, cadre: CFrame, couleur: Color3, matiere: Enum.Material, dans: Instance): BasePart
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Size = taille
+	p.CFrame = cadre
+	p.Color = couleur
+	p.Material = matiere
+	p.Parent = dans
+	return p
+end
+
+local function eclairer(c: Plan.Carte, dossier: Folder)
+	for _, l in c.Lampes do
+		local place = l.Place + c.Centre
+		local vers = l.Vers
+		local p = forme(Vector3.one * 0.2, CFrame.new(place), BLANC, Enum.Material.SmoothPlastic, dossier)
+		p.Name = "Lampe"
+		p.Transparency = 1
+		local lampe: Light
+		if vers then
+			local spot = Instance.new("SpotLight")
+			spot.Face = Enum.NormalId.Front
+			spot.Angle = l.Angle or 80
+			spot.Range = math.min(l.Portee, 60)
+			p.CFrame = CFrame.lookAt(place, vers + c.Centre, if (vers - l.Place).Unit:Dot(Vector3.yAxis) < -0.99 then Vector3.xAxis else Vector3.yAxis)
+			lampe = spot
+		else
+			local point = Instance.new("PointLight")
+			point.Range = math.min(l.Portee, 60)
+			lampe = point
+		end
+		lampe.Color = l.Couleur
+		lampe.Brightness = l.Force
+		lampe.Shadows = l.Ombre == true and not LEGER
+		lampe.Parent = p
+	end
+end
+
+-- Poussière qui flotte ou braises qui montent, dans toute la carte.
+local function flotter(c: Plan.Carte, dossier: Folder)
+	local genre = c.Ambiance.Poussiere
+	if not genre then
+		return
+	end
+	local braises = genre == "Braises"
+	local large = c.Bord * 2
+	local p = forme(Vector3.new(large, if braises then 1 else 24, large), CFrame.new(c.Centre + Vector3.new(0, if braises then 1 else 12, 0)), BLANC, Enum.Material.SmoothPlastic, dossier)
+	p.Name = "Air"
+	p.Transparency = 1
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = `rbxassetid://{Assets.Effets.Halo}`
+	e.Rate = (if braises then 16 else 14) * (if LEGER then 0.5 else 1)
+	e.Lifetime = if braises then NumberRange.new(4, 7) else NumberRange.new(7, 11)
+	e.Speed = if braises then NumberRange.new(2.5, 5) else NumberRange.new(0.2, 0.7)
+	e.SpreadAngle = if braises then Vector2.new(18, 18) else Vector2.new(180, 180)
+	e.EmissionDirection = Enum.NormalId.Top
+	e.Color = ColorSequence.new(if braises then Color3.fromRGB(255, 130, 45) else Color3.fromRGB(255, 226, 196))
+	e.LightEmission = 1
+	e.LightInfluence = if braises then 0 else 0.4
+	e.Size = NumberSequence.new(if braises then 0.16 else 0.13)
+	e.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.2, if braises then 0.1 else 0.55),
+		NumberSequenceKeypoint.new(0.7, if braises then 0.3 else 0.6),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	e.Drag = 0.3
+	e.Acceleration = if braises then Vector3.new(0.4, 0.3, 0) else Vector3.zero
+	e.Parent = p
+end
+
+local function ecrire(dans: Instance, texte: string, place: UDim2, taille: UDim2, couleur: Color3): TextLabel
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Position = place
+	t.Size = taille
+	t.Font = Enum.Font.GothamBlack
+	t.TextScaled = true
+	t.TextColor3 = couleur
+	t.Text = texte
+	t.Parent = dans
+	return t
+end
+
+-- Portail : un voile de lumière à traverser, et au-dessus un panneau avec le nom de l'arène et le nombre de joueurs.
+local function ouvrir(porte: Plan.Porte, centre: Vector3, prete: Prete)
+	local cadre = porte.Cadre + centre
+	local but = Liste.Cartes[porte.Vers]
+	local voile = forme(Vector3.new(13.6, 13.4, 0.15), cadre * CFrame.new(0, 6.9, 0), Accent, Enum.Material.Neon, prete.Dossier)
+	voile.Name = "Voile"
+	voile.Transparency = 0.86
+	for i = 1, 3 do
+		local onde = forme(Vector3.new(13.6, 0.1, 0.2), cadre, Accent, Enum.Material.Neon, prete.Dossier)
+		onde.Name = "Onde"
+		table.insert(prete.Ondes, { Part = onde, Cadre = cadre, Phase = i / 3 })
+	end
+	local panneau = forme(Vector3.new(19, 5.4, 0.6), cadre * CFrame.new(0, 25.6, 0.7), NOIR, Enum.Material.Metal, prete.Dossier)
+	panneau.CastShadow = true
+	forme(Vector3.new(19.6, 0.3, 0.8), cadre * CFrame.new(0, 28.4, 0.7), Accent, Enum.Material.Neon, prete.Dossier)
+	forme(Vector3.new(19.6, 0.3, 0.8), cadre * CFrame.new(0, 22.8, 0.7), Accent, Enum.Material.Neon, prete.Dossier)
+	-- L'avant d'un portail (-Z) donne sur le mur : le texte est sur l'autre face, côté salle.
+	local ecran = Instance.new("SurfaceGui")
+	ecran.Face = Enum.NormalId.Back
+	ecran.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	ecran.PixelsPerStud = 30
+	ecran.LightInfluence = 0
+	ecran.Brightness = 1.4
+	ecran.Parent = panneau
+	ecrire(ecran, but.Titre, UDim2.fromScale(0.04, 0.08), UDim2.fromScale(0.92, 0.56), Accent)
+	local compte = ecrire(ecran, "", UDim2.fromScale(0.04, 0.66), UDim2.fromScale(0.92, 0.24), BLANC)
+	compte.Font = Enum.Font.GothamBold
+	table.insert(prete.Panneaux, { Carte = but.Nom, Texte = compte })
+end
+
+local function construire(c: Plan.Carte): Prete
+	local dossier = Instance.new("Folder")
+	dossier.Name = c.Nom
+	local prete: Prete = { Dossier = dossier, Animes = {}, Ondes = {}, Panneaux = {} }
+	local source = charger()
+	if source then
+		local parNom: { [string]: { Instance } } = {}
+		for _, piece in source:GetChildren() do
+			local segment = piece:GetAttribute("Segment") :: string
+			parNom[segment] = parNom[segment] or {}
+			table.insert(parNom[segment], piece)
+		end
+		for i, p in c.Pieces do
+			local cadre = p.Cadre + c.Centre
+			local anime: Anime? = if p.Anime then { Parts = {}, Cadre = cadre, Genre = p.Anime, Phase = i } else nil
+			for _, piece in parNom[p.Nom] or {} do
+				local copie, ici = copier(piece, cadre, p.Taille, dossier)
+				if copie.Material == Enum.Material.Neon then
+					copie.Color = p.Lueur or Accent
+				elseif p.Teinte then
+					local surface = copie:FindFirstChildOfClass("SurfaceAppearance")
+					if surface then
+						surface.Color = p.Teinte
+					end
+				end
+				if anime then
+					table.insert(anime.Parts, { Part = copie, Place = ici })
+				end
+			end
+			if anime then
+				table.insert(prete.Animes, anime)
+			end
+		end
+	else
+		-- Décor introuvable : on montre au moins les boîtes solides.
+		warn("[DecorController] décor introuvable")
+		for _, p in workspace:WaitForChild("Arene"):WaitForChild(c.Nom):GetChildren() do
+			if p:IsA("BasePart") and p.Name == "Contour" then
+				p.Transparency = 0
+			end
+		end
+	end
+	local robot = if #c.Robots > 0 then RobotPieces.source("Arachnide") else nil
+	if robot then
+		for _, r in c.Robots do
+			local k = Vector3.one * r.Echelle
+			for _, x in r.Segments do
+				local cadre = (r.Cadre + c.Centre) * (x.Cadre.Rotation + x.Cadre.Position * r.Echelle)
+				for _, piece in robot:GetChildren() do
+					if piece:GetAttribute("Segment") == x.Segment then
+						copier(piece, cadre, k, dossier)
+					end
+				end
+			end
+		end
+	end
+	eclairer(c, dossier)
+	flotter(c, dossier)
+	for _, porte in c.Portes do
+		ouvrir(porte, c.Centre, prete)
+	end
+	return prete
+end
+
+local function ciel(a: any)
+	Lighting.ClockTime = a.Heure
+	Lighting.GeographicLatitude = a.Latitude
+	Lighting.Brightness = a.Force
+	Lighting.Ambient = a.Ambiant
+	Lighting.OutdoorAmbient = a.Dehors
+	Lighting.ColorShift_Top = a.Soleil
+	Lighting.ExposureCompensation = a.Exposition
+	local air = Lighting:FindFirstChildOfClass("Atmosphere")
+	if air then
+		air.Density, air.Offset = a.Air.Densite, a.Air.Decalage
+		air.Color, air.Decay = a.Air.Couleur, a.Air.Fond
+		air.Glare, air.Haze = a.Air.Eclat, a.Air.Brume
+	end
+	local teinte = Lighting:FindFirstChild("Teinte") :: ColorCorrectionEffect?
+	if teinte then
+		teinte.Contrast, teinte.Saturation, teinte.TintColor = a.Teinte.Contraste, a.Teinte.Saturation, a.Teinte.Couleur
+	end
+	local eclat = Lighting:FindFirstChild("Eclat") :: BloomEffect?
+	if eclat then
+		eclat.Intensity = a.Eclat
+	end
+end
+
+-- Les autres cartes sont loin, mais on les verrait au-dessus des murs.
+local function cacher(nom: string)
+	for _, dossier in workspace:WaitForChild("Arene"):GetChildren() do
+		local voile = if dossier.Name == nom then 0 else 1
+		for _, p in dossier:GetChildren() do
+			if p:IsA("BasePart") then
+				p.LocalTransparencyModifier = voile
+			end
+		end
+	end
+end
+
+local function compter()
+	if not actuelle then
+		return
+	end
+	for _, p in actuelle.Panneaux do
+		local n = 0
+		for _, autre in Players:GetPlayers() do
+			if autre:GetAttribute("Carte") == p.Carte then
+				n += 1
+			end
+		end
+		p.Texte.Text = if n == 0 then Liste.Cartes[p.Carte].Texte elseif n == 1 then "1 JOUEUR DEDANS" else `{n} JOUEURS DEDANS`
+	end
+end
+
+-- Titre qui s'écrit puis s'efface tout seul.
+local function annoncer(c: Plan.Carte, ici: number)
+	titre.Text, sousTitre.Text = c.Titre, c.Texte
+	local function fondre(vers: number, duree: number)
+		local info = TweenInfo.new(duree, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(titre, info, { TextTransparency = vers }):Play()
+		TweenService:Create(sousTitre, info, { TextTransparency = vers }):Play()
+		TweenService:Create(trait, info, { BackgroundTransparency = vers, Size = UDim2.fromOffset(if vers == 0 then 260 else 0, 3) }):Play()
+	end
+	fondre(0, 0.4)
+	task.delay(2.2, function()
+		if numero == ici then
+			fondre(1, 0.7)
+		end
+	end)
+end
+
+local function voyager()
+	numero += 1
+	local ici = numero
+	local c = DecorController.carte()
+	rideau.BackgroundTransparency = 0
+	titre.TextTransparency, sousTitre.TextTransparency, trait.BackgroundTransparency = 1, 1, 1
+	local debut = os.clock()
+	ciel(c.Ambiance)
+	cacher(c.Nom)
+	if actuelle then
+		actuelle.Dossier.Parent = nil
+		actuelle = nil
+	end
+	local fini = false
+	task.spawn(function()
+		local prete = pretes[c.Nom]
+		if not prete then
+			prete = construire(c)
+			pretes[c.Nom] = pretes[c.Nom] or prete
+			prete = pretes[c.Nom]
+		end
+		if numero == ici then
+			prete.Dossier.Parent = parent
+			actuelle = prete
+			compter()
+		end
+		fini = true
+	end)
+	-- On ouvre quand le décor est là et que le personnage est arrivé.
+	while numero == ici and os.clock() - debut < ATTENTE do
+		local personnage = joueur.Character
+		local racine = if personnage then personnage:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if fini and racine and (racine.Position - c.Centre).Magnitude < 200 then
+			break
+		end
+		task.wait()
+	end
+	if numero == ici then
+		TweenService:Create(rideau, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
+		annoncer(c, ici)
+	end
+end
+
+local function interface()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Voyage"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 20
+	rideau = Instance.new("Frame")
+	rideau.Size = UDim2.fromScale(1, 1)
+	rideau.BackgroundColor3 = NOIR
+	rideau.BorderSizePixel = 0
+	rideau.Parent = gui
+	local cadre = Instance.new("Frame")
+	cadre.AnchorPoint = Vector2.new(0.5, 0.5)
+	cadre.Position = UDim2.fromScale(0.5, 0.32)
+	cadre.Size = UDim2.new(0.8, 0, 0, 110)
+	cadre.BackgroundTransparency = 1
+	cadre.Parent = gui
+	titre = ecrire(cadre, "", UDim2.fromScale(0, 0), UDim2.new(1, 0, 0, 58), BLANC)
+	trait = Instance.new("Frame")
+	trait.AnchorPoint = Vector2.new(0.5, 0)
+	trait.Position = UDim2.new(0.5, 0, 0, 66)
+	trait.Size = UDim2.fromOffset(0, 3)
+	trait.BackgroundColor3 = Accent
+	trait.BorderSizePixel = 0
+	trait.Parent = cadre
+	sousTitre = ecrire(cadre, "", UDim2.fromOffset(0, 78), UDim2.new(1, 0, 0, 22), Color3.fromRGB(255, 205, 160))
+	sousTitre.Font = Enum.Font.GothamBold
+	for _, t in { titre, sousTitre } do
+		t.TextTransparency = 1
+		local bord = Instance.new("UIStroke")
+		bord.Color = NOIR
+		bord.Thickness = 2
+		bord.Transparency = 0.6
+		bord.Parent = t
+	end
+	trait.BackgroundTransparency = 1
+	gui.Parent = joueur:WaitForChild("PlayerGui")
+end
+
+-- Hélices, bras qui se balancent, ondes des portails.
+local function animer()
+	local prete = actuelle
+	if not prete then
+		return
+	end
+	local t = os.clock()
+	for _, a in prete.Animes do
+		local tour = if a.Genre == "Tourne"
+			then CFrame.Angles(0, 0, t * 1.6 + a.Phase)
+			else CFrame.Angles(0, math.sin(t * 0.35 + a.Phase) * 0.5, 0)
+		for _, x in a.Parts do
+			x.Part.CFrame = a.Cadre * tour * x.Place
+		end
+	end
+	for _, onde in prete.Ondes do
+		local haut = (t * 0.28 + onde.Phase) % 1
+		onde.Part.CFrame = onde.Cadre * CFrame.new(0, 0.2 + haut * 13.2, 0)
+		onde.Part.Transparency = 0.25 + 0.75 * math.abs(haut * 2 - 1) ^ 3
+	end
+end
+
+function DecorController.demarrer()
+	parent = Instance.new("Folder")
+	parent.Name = "Decor"
+	parent.Parent = workspace
+	interface()
+	task.spawn(function()
+		if not game:IsLoaded() then
+			game.Loaded:Wait()
+		end
+		while not joueur:GetAttribute("Carte") do
+			task.wait()
+		end
+		joueur:GetAttributeChangedSignal("Carte"):Connect(voyager)
+		voyager()
+	end)
+	RunService.RenderStepped:Connect(animer)
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			compter()
+		end
+	end)
+end
+
+return DecorController

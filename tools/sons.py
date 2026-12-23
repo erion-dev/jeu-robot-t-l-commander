@@ -90,3 +90,7 @@ enregistrer("Plasma", glisse(t, 1500, 130, 0.09, 0.3) + 0.6 * glisse(t, 420, 55,
 t = temps(0.9)  # patte remise : verrou, puis soudure
 soude = souffle(t, 1800, 9000, 0.3, 0.05) * (rng.random(len(t) // 260 + 1).repeat(260)[: len(t)] ** 1.2)
 enregistrer("Soudure", 0.8 * metal(t, 240, 0.12) + 0.9 * glisse(t, 180, 60, 0.03, 0.09) + 1.0 * soude)
+t = temps(1.2)  # bouclier brisé : claquement, verre qui tombe en morceaux, énergie qui s'effondre
+verre = sum(np.sin(2 * np.pi * f * (t - d)) * np.exp(-np.maximum(t - d, 0) / 0.07) * (t >= d) * k
+            for f, d, k in zip(rng.uniform(1700, 6200, 26), rng.uniform(0, 0.55, 26) ** 1.4, rng.uniform(0.2, 0.7, 26)))
+enregistrer("Brise", 1.2 * glisse(t, 1300, 60, 0.06, 0.22) + 0.9 * souffle(t, 1500, 11000, 0.07) + 0.55 * verre + 0.5 * glisse(t, 150, 40, 0.1, 0.25))
