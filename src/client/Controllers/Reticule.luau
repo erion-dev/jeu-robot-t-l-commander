@@ -117,6 +117,7 @@ function Reticule.dessiner(parent: GuiObject, v: Preferences.Valeurs, forme: str
 	-- L'image du joueur. Tant que Roblox ne l'a pas donnée (ou s'il la refuse), un point garde la visée.
 	local image: ImageLabel? = nil
 	local cote = trace.Image or 0
+	local ouvreMax = v.ViseurBouge / 100 * OUVRE * (if trace.Image then math.max(cote / 80, 1) else v.ViseurTaille / 100)
 	if trace.Image then
 		local i = Instance.new("ImageLabel")
 		i.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -181,7 +182,7 @@ function Reticule.dessiner(parent: GuiObject, v: Preferences.Valeurs, forme: str
 				couleur, couleurPoint = teinte(), teinte(nomPoint)
 				peindre()
 			end
-			local ecart = math.clamp(ouvre, 0, 1) * v.ViseurBouge / 100 * OUVRE * v.ViseurTaille / 100
+			local ecart = math.clamp(ouvre, 0, 1) * ouvreMax
 			if math.abs(ecart - ecartAvant) < 0.1 and (ecart > 0 or ecartAvant == 0) then
 				return
 			end

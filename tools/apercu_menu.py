@@ -83,6 +83,6 @@ if __name__ == "__main__":
                   f"<div style='position:absolute;left:20px;top:4px;color:#fff;font-size:13px'>{html.escape(vue['Nom'])}</div>{boite(o, L, H + 16, vue['Bas'])}</div>")
     page = tempfile.NamedTemporaryFile("w", suffix=".html", delete=False)
     page.write(f"<meta charset=utf-8><body style='margin:0;font-family:Montserrat,Poppins,\"DejaVu Sans\",sans-serif;font-weight:600'>{corps}</body>"); page.close()
-    subprocess.run(["node", "-e", "const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:+process.argv[3],height:+process.argv[4]}});"
+    subprocess.run(["node", "-e", "const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:+process.argv[3],height:+process.argv[4]},deviceScaleFactor:2});"
                     "await p.goto('file://'+process.argv[1]);await p.screenshot({path:process.argv[2]});await b.close()})()", page.name, sys.argv[2], str(col * L), str(lignes * H)], check=True)
     os.unlink(page.name)

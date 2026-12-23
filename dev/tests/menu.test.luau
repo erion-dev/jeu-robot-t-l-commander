@@ -166,7 +166,7 @@ for _, x in { { "bonjour", "Colle le numéro" }, { "123456", "ne trouve rien" },
 end
 coller("https://create.roblox.com/store/asset/4048495272/Crosshair")
 assert(avis():find("Image mise", 1, true) and v().ViseurImage == 4048495272 and v().ViseurAvecImage and not v().ViseurImageCouleur, avis())
-assert(visible("Donner ma couleur à l'image") and not visible("Écart du centre") and not visible("Contour"))
+assert(visible("Donner ma couleur à l'image") and visible("Taille de l'image") and not visible("Taille") and not visible("Écart du centre") and not visible("Contour"))
 local montrees = {}
 for _, i in ecran.tous(cadre, "ImageLabel") do
 	montrees[i.Image] = true

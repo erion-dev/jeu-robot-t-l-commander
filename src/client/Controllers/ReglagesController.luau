@@ -643,11 +643,12 @@ local function viseur(page: ScrollingFrame)
 	bascule(page, "ViseurAvecImage", "Image à la place de la forme", function()
 		return v().ViseurImage > 0
 	end)
-	bascule(page, "ViseurImageCouleur", "Donner ma couleur à l'image", image)
-
 	local pour = function(x: number)
 		return `{x} %`
 	end
+	curseur(page, "ViseurImageTaille", "Taille de l'image", pour, image)
+	bascule(page, "ViseurImageCouleur", "Donner ma couleur à l'image", image)
+
 	local px = function(x: number)
 		return tostring(x)
 	end
@@ -677,7 +678,9 @@ local function viseur(page: ScrollingFrame)
 	local function forme(): boolean
 		return not image() and v().ViseurForme ~= "Point"
 	end
-	curseur(page, "ViseurTaille", "Taille", pour)
+	curseur(page, "ViseurTaille", "Taille", pour, function()
+		return not image()
+	end)
 	curseur(page, "ViseurLongueur", "Longueur des traits", px, function()
 		return not image() and Viseur.Branches[v().ViseurForme] == true
 	end)

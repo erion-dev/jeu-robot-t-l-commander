@@ -18,6 +18,7 @@ export type Valeurs = {
 	ViseurForme: string,
 	ViseurAvecImage: boolean, -- une image Roblox à la place de la forme
 	ViseurImage: number, -- son identifiant ; 0 : aucune choisie
+	ViseurImageTaille: number, -- à part : beaucoup d'images ont une grande marge vide
 	ViseurImageCouleur: boolean, -- l'image prend la couleur du viseur
 	ViseurCouleur: string,
 	ViseurTeinte: number, -- la couleur « Perso »
@@ -94,6 +95,7 @@ Preferences.Nombres = {
 	ViseurVif = { Defaut = 80, Min = 0, Max = 100, Pas = 5 },
 	ViseurClair = { Defaut = 100, Min = 0, Max = 100, Pas = 5 },
 	ViseurTaille = { Defaut = 100, Min = 50, Max = 300, Pas = 5 },
+	ViseurImageTaille = { Defaut = 100, Min = 25, Max = 1000, Pas = 25 },
 	ViseurLongueur = { Defaut = 9, Min = 2, Max = 30, Pas = 1 },
 	ViseurTrait = { Defaut = 2, Min = 1, Max = 10, Pas = 1 },
 	ViseurEcart = { Defaut = 5, Min = 0, Max = 40, Pas = 1 },

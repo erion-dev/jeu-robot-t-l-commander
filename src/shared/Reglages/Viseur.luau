@@ -18,13 +18,14 @@ Viseur.Pointees = { Rond = true, CroixPoint = true, Point = true } :: { [string]
 
 -- `forme` : autre que celle des réglages (vignettes du menu), jamais une image. `echelle` : part de la taille.
 function Viseur.tracer(v: Preferences.Valeurs, forme: string?, echelle: number?): Trace
-	local k = v.ViseurTaille / 100 * (echelle or 1)
+	local image = v.ViseurAvecImage and forme == nil
+	local k = if image then 1 else v.ViseurTaille / 100 * (echelle or 1)
+	local cote = IMAGE * v.ViseurImageTaille / 100
 	local trait = math.max(v.ViseurTrait * math.max(k, 0.6), 1)
 	local ecart, long = v.ViseurEcart * k, v.ViseurLongueur * k
 	local anneau = (8 + v.ViseurEcart) * k -- rayon des formes rondes et fermées
 	local tour = math.rad(v.ViseurRotation)
 	local cos, sin = math.cos(tour), math.sin(tour)
-	local image = v.ViseurAvecImage and forme == nil
 	local pieces: { Piece } = {}
 	local rayon = 0
 
@@ -63,7 +64,7 @@ function Viseur.tracer(v: Preferences.Valeurs, forme: string?, echelle: number?)
 	local choix = forme or v.ViseurForme
 	local point = 0 -- celui de la forme
 	if image then
-		rayon = IMAGE / 2 * k
+		rayon = cote / 2
 	elseif choix == "Rond" then
 		cercle(anneau * 2)
 		point = math.max(5 * k, trait)
@@ -129,7 +130,7 @@ function Viseur.tracer(v: Preferences.Valeurs, forme: string?, echelle: number?)
 	if point > 0 then
 		poser("Rond", 0, 0, point, point, 0, 0, 0, true)
 	end
-	return { Pieces = pieces, Rayon = rayon + v.ViseurContour, Image = if image then IMAGE * k else nil }
+	return { Pieces = pieces, Rayon = rayon + v.ViseurContour, Image = if image then cote else nil }
 end
 
 -- ---- Code à partager : « MR1.2.1... ». Toujours ajouter à la fin : un vieux code reste lisible.
@@ -137,7 +138,7 @@ local DEBUT = "MR1"
 local ORDRE = {
 	"ViseurForme", "ViseurCouleur", "ViseurPointCouleur", "ViseurTaille", "ViseurLongueur", "ViseurTrait", "ViseurEcart", "ViseurPoint", "ViseurContour",
 	"ViseurOpacite", "ViseurRotation", "ViseurTourne", "ViseurBouge", "ViseurTeinte", "ViseurVif", "ViseurClair", "ViseurAvecImage", "ViseurImage",
-	"ViseurImageCouleur", "ViseurGris", "ViseurTouche", "ViseurToucheTaille",
+	"ViseurImageCouleur", "ViseurGris", "ViseurTouche", "ViseurToucheTaille", "ViseurImageTaille",
 }
 Viseur.Cles = ORDRE
 

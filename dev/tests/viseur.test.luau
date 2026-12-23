@@ -66,6 +66,8 @@ end
 -- Vignettes du menu : toujours la forme demandée, même quand une image est choisie, et elles tiennent dans leur case.
 local image = avec({ ViseurAvecImage = true, ViseurImage = 4048495272 })
 assert(image.ViseurAvecImage and Viseur.tracer(image).Image == 48 and #Viseur.tracer(image).Pieces == 0)
+local grande = avec({ ViseurAvecImage = true, ViseurImage = 4048495272, ViseurImageTaille = 1000, ViseurTaille = 300, ViseurPoint = 4 })
+assert(Viseur.tracer(grande).Image == 480 and Viseur.tracer(grande).Pieces[1].Large == 4)
 for _, forme in Preferences.Formes do
 	local vignette = Viseur.tracer(image, forme, 0.8)
 	assert(vignette.Image == nil and #vignette.Pieces > 0 and vignette.Rayon <= 20, `{forme} : vignette de {vignette.Rayon}`)
