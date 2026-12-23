@@ -120,7 +120,7 @@ do
 		local n = #x.Vivants
 		return Modes.juger(Modes.ParCle[cle], {
 			Temps = x.Temps or 10, Scores = x.Scores or { 0, 0 }, Points = x.Points or table.create(n, 0), Vivants = x.Vivants, Camps = x.Camps or table.create(n, 0),
-			Vies = x.Vies or table.create(n, 200), Humains = x.Humains or table.create(n, true),
+			Vies = x.Vies or table.create(n, 200), Humains = x.Humains or table.create(n, true), Pietons = x.Pietons or {},
 		})
 	end
 	assert(juger("Duel", { Vivants = { true, true }, Camps = { 1, 2 } }) == nil)
@@ -135,6 +135,11 @@ do
 	assert(juger("Chacun", { Vivants = { true, true }, Points = { 6, 2 } }) == 1)
 	assert(juger("Survie", { Vivants = { true, false }, Camps = { 1, 2 } }) == 1)
 	assert(juger("Survie", { Vivants = { false, true }, Camps = { 1, 2 } }) == 2)
+	-- Un joueur à pied peut encore remonter dans une épave : ce n'est pas fini. Sauf en duel, et si la vague est vaincue.
+	assert(juger("Survie", { Vivants = { false, true }, Camps = { 1, 2 }, Pietons = { true, false } }) == nil)
+	assert(juger("Survie", { Vivants = { false, false }, Camps = { 1, 2 }, Pietons = { true, false } }) == 1)
+	assert(juger("Royale", { Vivants = { false, true }, Pietons = { true, false } }) == nil)
+	assert(juger("Duel", { Vivants = { false, true }, Camps = { 1, 2 }, Pietons = { true, false } }) == 2)
 	print("règles : OK")
 end
 
@@ -165,8 +170,56 @@ local conduites: { [any]: any } = {}
 local coups: { [any]: number } = {}
 local chemins: { [any]: any } = {}
 local actifs, solide = true, false
+-- À pied, une fois sur deux il court vers l'épave la plus proche et y remonte ; sinon il s'enfuit un peu, puis attend son chasseur.
+local apied: { [any]: any } = {}
+local morts, montees, attente = 0, 0, 0 -- `attente` : au plus, quand son chasseur est un robot IA
+local delaisse = 0 -- et quand c'est un joueur
+local function marcher(j: any, dt: number)
+	local x = apied[j]
+	if not j:GetAttribute("APied") then
+		if x then
+			if x.Chasseur and x.Chasseur:match("^Robot_%d+$") then
+				delaisse = math.max(delaisse, serveur.temps - x.Depuis)
+			else
+				attente = math.max(attente, serveur.temps - x.Depuis)
+			end
+			local robot = serveur.monde:FindFirstChild("Robots"):FindFirstChild(`Robot_{j.UserId}`)
+			montees += if robot and robot:GetAttribute("Carcasse") then 1 else 0
+			morts += if x.Mort then 1 else 0
+		end
+		apied[j] = nil
+		return
+	end
+	x = x or { Depuis = serveur.temps, Monte = math.random() < 0.5, Fuite = roblox.CFrame.Angles(0, math.random() * 6.28, 0).LookVector, Mort = false, Chasseur = j:GetAttribute("Chasseur") }
+	apied[j] = x
+	x.Mort = x.Mort or j:GetAttribute("Mort") == true
+	if j:GetAttribute("Captif") or x.Mort or not actifs then
+		return
+	end
+	local r = j.Character.PrimaryPart
+	local vers = if serveur.temps - x.Depuis < 6 then x.Fuite else Vector3.zero
+	if x.Monte then
+		local but, record = nil, 70
+		for _, f in serveur.monde:FindFirstChild("Membres"):GetChildren() do
+			local place = f:GetAttribute("Place")
+			if f:GetAttribute("Genre") == "Epave" and f:GetAttribute("Etat") == "Sol" and place and (place.Position - r.Position).Magnitude < record then
+				but, record = place.Position, (place.Position - r.Position).Magnitude
+			end
+		end
+		if but and record < 8 then
+			serveur.envoyer(j, "Carcasse")
+		elseif but then
+			vers = ((but - r.Position) * PLAT).Unit
+		end
+	end
+	local pieds = r.Position - carte.Centre - Vector3.new(0, 3, 0)
+	r.CFrame += lieu.Murs:aller(pieds, pieds + vers * 16 * dt, Murs.Pied) - pieds
+end
 -- Le joueur du test : il va vers l'adversaire le plus proche et le frappe, avec les mêmes demandes qu'un vrai écran.
 serveur.image = function(dt: number)
+	for _, j in joueurs do
+		marcher(j, dt)
+	end
 	for _, modele in serveur.robots() do
 		local id = modele:GetAttribute("Pilote")
 		local j = nil
@@ -319,6 +372,9 @@ for _, mode in Modes.Liste do
 	assert(plus <= Modes.Maximum, `{plus} robots`)
 	print(`{mode.Nom} sur {nomCarte}, {combien} joueur(s) : {duree} s, {destructions} destructions, manche {fiche:GetAttribute("Manche")}, {fiche:GetAttribute("Score1")} à {fiche:GetAttribute("Score2")}, gagnant « {fiche:GetAttribute("GagnantTitre") or fiche:GetAttribute("Gagnant")} », rang du joueur {fiche:GetAttribute(`Rang_{joueurs[1].UserId}`)}`)
 	print(`   {table.concat(grands, " | ")}`)
+	print(`   à pied : {morts} fois tué, {montees} carcasses, {math.round(attente)} s au plus, {math.round(delaisse)} s avec un joueur pour chasseur`)
+	assert(attente < 60, `{mode.Nom} : {attente} s à pied`)
+	morts, montees, attente, delaisse = 0, 0, 0, 0
 	serveur.avancer(Modes.Fin + 1)
 	sain(`après {mode.Nom}`)
 	assert(etat() == nil and next(fiche:GetAttributes()) == nil, `la fiche n'est pas vide : {etat()}`)
@@ -399,8 +455,10 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 					assert(recul < 4 and loin < 17 - 6, `{cas} : {loin} studs, {recul} en arrière`)
 					assert((perdu > 0) == (devant == "adversaire"), `{cas} : l'autre perd {perdu}`)
 				end
-				-- Tricheur : il annonce sans arrêt, ou n'importe quoi. Rien de plus.
-				if cible then
+				-- Tricheur : il annonce sans arrêt, ou n'importe quoi. Rien de plus. (Avec les fusées, un deuxième élan est déjà permis.)
+				if cible and modele:GetAttribute("Equipement"):find("Propulseurs") then
+					cible:Destroy()
+				elseif cible then
 					local reste = cible:GetAttribute("Corps")
 					for _, x in { sens, sens, Vector3.new(0 / 0, 0, 0), Vector3.zero, sens * 1e9, "Rien", {} } do
 						serveur.envoyer(un, "Dash", x)
@@ -415,6 +473,9 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 	end
 	-- La course : plus vite que la marche, le serveur la laisse faire ; en garde ou à terre il ne court pas ; un tricheur est ramené.
 	local courses = {}
+	serveur.charger("src/server/Services/PreferencesService.luau").robot = function()
+		return Modifs.ecrire({}) -- sans modification : son blindage changerait sa vitesse d'un cas à l'autre
+	end
 	for _, cas in { "marche", "course", "course en sautant", "course, 2 pattes en moins", "garde", "à terre", "triche" } do
 		serveur.image = nil
 		RobotService.refaire(un)
@@ -465,7 +526,8 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 		courses[cas] = vite
 		sain(cas)
 	end
-	assert(math.abs(courses["marche"] - 11) < 0.6 and math.abs(courses["course"] - 16.5) < 0.6, `marche {courses["marche"]}, course {courses["course"]}`)
+	local Allures = serveur.charger("src/shared/Robots/Arachnide.luau")
+	assert(math.abs(courses["marche"] - Allures.Vitesse) < 0.6 and math.abs(courses["course"] - Allures.Vitesse * Allures.Course) < 0.6, `marche {courses["marche"]}, course {courses["course"]}`)
 	assert(courses["course en sautant"] > 16 and courses["course, 2 pattes en moins"] < courses["course"] and courses["garde"] < 6 and courses["à terre"] < 4, "il court quand il ne peut pas")
 	serveur.image = memoire
 	RobotService.refaire(un)

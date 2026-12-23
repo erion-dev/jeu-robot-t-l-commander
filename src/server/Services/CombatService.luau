@@ -54,6 +54,8 @@ type Robot = {
 	Grenades: number,
 	Equipement: Modifs.Equipement,
 	Outils: string, -- une lettre par patte
+	Carcasse: boolean, -- une épave dans laquelle un pilote est remonté
+	Origines: { [number]: string }, -- équipement de chaque patte prise à un autre robot : elle garde ses couleurs et son blindage
 	Ralenti: number, -- gelé par un canon cryo jusqu'à cet instant
 	Paralyse: number, -- dernière fois qu'une fourche électrique l'a paralysé
 	Pattes: { number },
@@ -113,6 +115,19 @@ local function lacher(r: Robot)
 	end
 end
 
+-- Le pilote que ce robot a chassé du sien meurt au premier coup : un tir ou une lame qui passe près de lui, un souffle autour de lui.
+local function ligne(r: Robot, de: Vector3, vers: Vector3, large: number?)
+	PiloteService.faucher(r.Modele, function(place)
+		return Pilote.ecart(place, de, vers) < (large or Pilote.Taille)
+	end, vers - de)
+end
+local function souffler(r: Robot, centre: Vector3, rayon: number)
+	PiloteService.faucher(r.Modele, function(place)
+		local ecart = place - centre
+		return (ecart * Vector3.new(1, 0, 1)).Magnitude < rayon and math.abs(ecart.Y) < 8
+	end)
+end
+
 local function vivant(r: Robot): boolean
 	return r.Tete > 0 and r.Racine:IsDescendantOf(workspace)
 end
@@ -134,8 +149,22 @@ local function ecrire(r: Robot)
 	r.Modele:SetAttribute("Equilibre", math.round(r.Jauge))
 end
 
--- La patte `i` quitte le robot et devient un objet.
+-- La patte `i` vient de cet équipement (nil : elle est à lui). Tous les écrans la montrent telle quelle.
+local function greffer(r: Robot, i: number, origine: string?)
+	local sienne = origine == nil or origine == Modifs.ecrire(r.Equipement)
+	r.Origines[i] = if sienne then nil else origine
+	r.Modele:SetAttribute(`Patte{i}`, r.Origines[i])
+end
+
+local function blindage(r: Robot, patte: number?): Modifs.Blindage
+	local origine = if patte then r.Origines[patte] else nil
+	return Modifs.blindage(if origine then Modifs.lire(origine) else r.Equipement)
+end
+
+-- La patte `i` quitte le robot et devient un objet : la même patte, avec son outil, son blindage et ses couleurs.
 local function detacher(r: Robot, i: number, vitesse: number): MembreService.Objet
+	local origine = r.Origines[i] or Modifs.ecrire(r.Equipement)
+	greffer(r, i, nil)
 	r.Pattes[i] = 0
 	local z = r.Modele:FindFirstChild(`ZonePatte{i}`)
 	if z and z:IsA("BasePart") then
@@ -145,12 +174,12 @@ local function detacher(r: Robot, i: number, vitesse: number): MembreService.Obj
 	local dehors = r.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i).Unit) :: Vector3
 	return MembreService.creer("Patte", Arachnide.Pattes[i].Cote, horsMur(r, r.Racine.Position + dehors * 4 + Vector3.new(0, 1, 0)), dehors * vitesse + Vector3.new(0, 20, 0), {
 		Outil = Modifs.outil(r.Outils, i),
-		Equipement = r.Modele:GetAttribute("Equipement"),
+		Equipement = origine,
 	})
 end
 
 -- Le robot détruit reste d'un seul tenant : une à trois pattes en tombent, le reste devient un objet qu'on peut ramasser et lancer.
-local function laisserEpave(r: Robot, auteur: Robot?)
+local function laisserEpave(r: Robot, auteur: Robot?): MembreService.Objet
 	local restantes = {}
 	for i, vie in r.Pattes do
 		if vie > 0 then
@@ -163,13 +192,20 @@ local function laisserEpave(r: Robot, auteur: Robot?)
 	local vers = if auteur and auteur ~= r then (r.Racine.Position - auteur.Racine.Position) * Vector3.new(1, 0, 1) else Vector3.zero
 	local elan = if vers.Magnitude > 1 then vers.Unit * 9 else Vector3.zero
 	local centre = r.Racine.Position + Vector3.new(0, Epave.Centre - Arachnide.Racine.Hauteur, 0)
-	MembreService.creer("Epave", nil, centre, elan + Vector3.new(0, 11, 0), { Pattes = Combat.texte(r.Pattes), Robot = r.Modele.Name, Outils = r.Outils, Equipement = r.Modele:GetAttribute("Equipement"), Poste = r.Modele:GetAttribute("Poste") })
+	local details = { Pattes = Combat.texte(r.Pattes), Robot = r.Modele.Name, Outils = r.Outils, Equipement = r.Modele:GetAttribute("Equipement"), Poste = r.Modele:GetAttribute("Poste") }
+	for i, origine in r.Origines do
+		details[`Patte{i}`] = origine
+	end
+	return MembreService.creer("Epave", nil, centre, elan + Vector3.new(0, 11, 0), details)
 end
 
 local function detruire(r: Robot, auteur: Robot?)
 	r.Tete = 0
 	lacher(r)
-	laisserEpave(r, auteur)
+	local epave = laisserEpave(r, auteur)
+	if r.Carcasse then
+		task.delay(0.35, MembreService.user, epave, 99) -- cette fois elle explose : on n'y remonte pas deux fois
+	end
 	r.Racine.Anchored = true
 	r.Racine.CanCollide = false
 	for _, p in r.Modele:GetChildren() do
@@ -179,7 +215,8 @@ local function detruire(r: Robot, auteur: Robot?)
 	end
 	ecrire(r)
 	r.Modele:SetAttribute("Detruit", true)
-	if auteur and auteur ~= r and auteur.Joueur then
+	-- Une carcasse ne vaut rien : sinon, on compterait deux fois le même robot.
+	if auteur and auteur ~= r and auteur.Joueur and not r.Carcasse then
 		local score = auteur.Joueur:FindFirstChild("leaderstats")
 		local valeur = score and score:FindFirstChild("Destructions") :: IntValue?
 		if valeur then
@@ -188,7 +225,7 @@ local function detruire(r: Robot, auteur: Robot?)
 	end
 	-- Série : elle ne compte que pour un robot encore debout. Elle repart de zéro avec le robot suivant.
 	local gagne = false
-	if auteur and auteur ~= r and vivant(auteur) then
+	if auteur and auteur ~= r and vivant(auteur) and not r.Carcasse then
 		auteur.Eliminations += 1
 		if auteur.Joueur and auteur.Eliminations % Combat.Grenade.Serie == 0 then
 			gagne = true
@@ -197,22 +234,18 @@ local function detruire(r: Robot, auteur: Robot?)
 		end
 		auteur.Modele:SetAttribute("Eliminations", auteur.Eliminations)
 	end
-	evenements.DetruitVu:FireAllClients(if auteur ~= r then auteur and auteur.Modele else nil, r.Modele, if auteur then auteur.Eliminations else 0, gagne)
+	evenements.DetruitVu:FireAllClients(if auteur ~= r then auteur and auteur.Modele else nil, r.Modele, if auteur and not r.Carcasse then auteur.Eliminations else 0, gagne)
 	for _, faire in surDestruction do
 		faire(r.Modele, if auteur and auteur ~= r then auteur.Modele else nil)
 	end
-	local pilote: Player? = r.Joueur
-	task.delay(if pilote then Pilote.Retour else Combat.Retour, function()
-		-- Son pilote est encore dans une pince : le robot neuf attend qu'il en sorte.
-		if pilote then
-			while r.Modele.Parent and PiloteService.tenu(pilote) do
-				task.wait(0.2)
+	-- Le pilote d'un robot détruit est à pied : c'est PiloteService qui dit quand il en a un autre.
+	if not r.Joueur then
+		task.delay(Combat.Retour, function()
+			if r.Modele.Parent then
+				r.Refaire()
 			end
-		end
-		if r.Modele.Parent then
-			r.Refaire()
-		end
-	end)
+		end)
+	end
 end
 
 local function desequilibrer(r: Robot, force: number)
@@ -283,7 +316,7 @@ local function blesser(r: Robot, auteur: Robot, zone: Zone, degats: number, patt
 	r.Agi = os.clock()
 	-- Son blindage ; ce qui arrache une patte d'un coup passe toujours, et la zone use tout le monde pareil.
 	if degats < Combat.ViePatte and auteur ~= r then
-		degats *= Modifs.blindage(r.Equipement).Subit
+		degats *= blindage(r, if zone == "Patte" then patte else nil).Subit
 	end
 	if zone == "Tete" then
 		r.Tete = math.max(0, r.Tete - degats * (if r.Corps <= 0 then Combat.TeteExposee else 1))
@@ -374,6 +407,7 @@ local function avancerProjectiles(dt: number)
 		local p = projectiles[i]
 		local delta = p.Direction * Combat.Vitesse * dt
 		local touche = workspace:Spherecast(p.Position, Combat.Rayon, delta, rayonPour(p.Tireur))
+		ligne(p.Tireur, p.Position, p.Position + p.Direction * (if touche then touche.Distance else delta.Magnitude))
 		if touche then
 			toucher(p, touche)
 		end
@@ -419,6 +453,7 @@ end
 local function brulerVers(r: Robot, depart: Vector3, d: Vector3)
 	local touche = workspace:Spherecast(depart, 0.3, d * Combat.PorteeContinu, rayonPour(r))
 	local point = if touche then touche.Position else depart + d * Combat.PorteeContinu
+	ligne(r, depart, point)
 	local modele = if touche then touche.Instance:FindFirstAncestorOfClass("Model") else nil
 	local cible = if modele then robots[modele] else nil
 	local info: any = nil
@@ -542,6 +577,7 @@ local function avancerLames(dt: number)
 	for i = #lames, 1, -1 do
 		local l = lames[i]
 		local pas = x.Vitesse * dt
+		ligne(l.Auteur, l.Position, l.Position + l.Vers * pas, x.Largeur)
 		for _, cible in autour(l.Auteur, l.Position, x.Largeur + pas + 3) do
 			local ecart = (cible.Racine.Position - l.Position) * Vector3.new(1, 0, 1)
 			local devant = ecart:Dot(l.Vers)
@@ -568,6 +604,7 @@ local function secouer(r: Robot, vers: Vector3, lourd: boolean, deja: Robot?)
 		place = mur.Position - vers
 	end
 	evenements.SeismeVu:FireAllClients(r.Modele, place, lourd)
+	souffler(r, place, if lourd then x.RayonLourd else x.Rayon)
 	for _, cible in autour(r, place, if lourd then x.RayonLourd else x.Rayon) do
 		if cible.Hauteur > 2 then
 			continue -- en l'air, il ne sent rien
@@ -597,6 +634,7 @@ end
 local function tourbillonner(r: Robot): boolean
 	local x = Armes.Tourbillon
 	local touche = false
+	souffler(r, r.Racine.Position, x.Rayon)
 	for _, cible in autour(r, r.Racine.Position, x.Rayon) do
 		touche = true
 		local ecart = (cible.Racine.Position - r.Racine.Position) * Vector3.new(1, 0, 1)
@@ -639,7 +677,14 @@ local function porterCoup(r: Robot, massue: MembreService.Objet?, vers: Vector3,
 	end
 	local outil = Modifs.Outils[nomOutil or "Pince"]
 	local force = (if lourd then Combat.Lourd else 1) * (if arme then arme.Force else 1)
-	local cible, patte, place = ennemiProche(r, if arme then arme.Portee else Combat.PorteeCoup, vers)
+	local portee = if arme then arme.Portee else Combat.PorteeCoup
+	local cible, patte, place = ennemiProche(r, portee, vers)
+	-- Un homme à pied, devant : la pince balaie le sol. Aussi celui qu'il tient.
+	PiloteService.faucher(r.Modele, function(ici)
+		local ecart = ici - r.Racine.Position
+		local plat = ecart * Vector3.new(1, 0, 1)
+		return math.abs(ecart.Y) < 8 and plat.Magnitude < portee and (plat.Magnitude < 4 or plat.Unit:Dot(vers) > 0.6)
+	end, vers)
 	if cible then
 		local distance = (cible.Racine.Position - r.Racine.Position).Magnitude
 		local zone = Combat.zone(site, distance)
@@ -654,12 +699,12 @@ local function porterCoup(r: Robot, massue: MembreService.Objet?, vers: Vector3,
 		-- D'où vient le robot, pas où il regarde : un coup de travers reste un coup de face.
 		local ligne = (cible.Racine.Position - r.Racine.Position) * Vector3.new(1, 0, 1)
 		local degats = (Combat.Coup :: { [string]: number })[zone] * force * (if arme and zone == "Patte" then arme.Patte else 1) * (if zone == "Patte" then outil.Patte else outil.Force)
+		local epines = blindage(cible, if zone == "Patte" then patte else nil).Epines
 		local choc = 12 + Combat.ChocCoup * force + outil.Choc + (if arme then arme.Choc else 0)
 		local arrachee, bloque, poussee = assener(r, cible, zone, patte, if ligne.Magnitude > 0.5 then ligne.Unit else vers, degats, choc, vers * Combat.Poussee * force * outil.Poussee, outil.Perce)
 		if lourd and not bloque and vivant(cible) then
 			finir(cible, outil.Fin)
 		end
-		local epines = Modifs.blindage(cible.Equipement).Epines
 		if epines > 0 then
 			blesser(r, cible, "Corps", epines) -- il se pique
 		end
@@ -782,8 +827,10 @@ local function remettre(r: Robot)
 	if not i or not o or o.Genre ~= "Patte" then
 		return
 	end
-	r.Outils = Modifs.changer(r.Outils, i, o.Fiche:GetAttribute("Outil") :: string?) -- la patte vient avec son outil
+	-- C'est la patte elle-même, pas une copie à ses couleurs : son outil, son blindage et sa peinture viennent avec elle.
+	r.Outils = Modifs.changer(r.Outils, i, o.Fiche:GetAttribute("Outil") :: string?)
 	r.Modele:SetAttribute("Outils", r.Outils)
+	greffer(r, i, o.Fiche:GetAttribute("Equipement") :: string?)
 	MembreService.prendre(o)
 	r.Arme = false
 	r.Coup = math.max(r.Coup, maintenant + Combat.Remise.Pause)
@@ -876,6 +923,7 @@ local function eclater(o: MembreService.Objet, place: Vector3, touche: Model?)
 		return
 	end
 	local souffle = Membre.Epave.Souffle
+	souffler(auteur, place, souffle.Rayon)
 	for _, cible in autour(auteur, place, souffle.Rayon) do
 		if cible.Modele ~= touche then
 			local ecart = (cible.Racine.Position - place) * Vector3.new(1, 0, 1)
@@ -889,6 +937,9 @@ end
 -- La grenade saute : tout ce qui est proche est en miettes. Elle épargne celui qui l'a lancée.
 local function sauter(auteur: Robot, place: Vector3)
 	local touches = {}
+	PiloteService.faucher(auteur.Modele, function(ici)
+		return Combat.explosion((ici - place).Magnitude) > 0
+	end)
 	for _, cible in table.clone(robots) do
 		local ecart = cible.Racine.Position - place
 		local part = Combat.explosion(ecart.Magnitude)
@@ -935,6 +986,7 @@ local function percuter(r: Robot)
 	if os.clock() >= r.Elan or not vivant(r) then
 		return
 	end
+	souffler(r, r.Racine.Position + r.ElanVers * 2.5, 4.5)
 	for _, cible in robots do
 		local ecart = cible.Racine.Position - r.Racine.Position
 		local plat = ecart * Vector3.new(1, 0, 1)
@@ -1038,6 +1090,7 @@ local function retomber(r: Robot)
 		r.Rebond = false
 		if pret and os.clock() - r.Ecrase > 0.8 then
 			r.Ecrase = os.clock()
+			souffler(r, p, Combat.Onde.Rayon)
 			for _, cible in robots do
 				local loin = ((cible.Racine.Position - p) * Vector3.new(1, 0, 1)).Magnitude
 				local auSol = cible.Hauteur < 2
@@ -1106,6 +1159,7 @@ local function equilibrer()
 	end
 end
 
+-- `refaire` : appelé un moment après la destruction d'un robot IA.
 function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (), pousser: ((Vector3, number?) -> ())?, force: number?)
 	local pattes = {}
 	for i in Arachnide.Pattes do
@@ -1115,6 +1169,8 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 	local r: Robot = {
 		Equipement = equipement,
 		Outils = Modifs.outils(equipement),
+		Carcasse = false,
+		Origines = {},
 		Ralenti = 0,
 		Paralyse = 0,
 		Recharge = Combat.RechargeCoup,
@@ -1177,6 +1233,36 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 	end)
 end
 
+-- Ce robot tout juste inscrit est une épave où un pilote remonte : `pattes` (texte de Combat.texte) et leurs outils, d'où vient chacune.
+-- Elle a peu de vie, et commence par se relever.
+function CombatService.carcasse(modele: Model, pattes: string, outils: string, origines: { [number]: string })
+	local r = robots[modele]
+	if not r then
+		return
+	end
+	local x = Combat.Carcasse
+	local maintenant = os.clock()
+	r.Carcasse, r.Tete, r.Corps, r.Outils = true, x.Tete, x.Corps, outils
+	modele:SetAttribute("Carcasse", true)
+	modele:SetAttribute("Outils", outils)
+	for i in r.Pattes do
+		local la = pattes:sub(i, i) ~= "0"
+		r.Pattes[i] = if la then x.Patte else 0
+		greffer(r, i, if la then origines[i] else nil)
+		local z = modele:FindFirstChild(`ZonePatte{i}`)
+		if z and z:IsA("BasePart") then
+			z.CanQuery = la
+		end
+	end
+	r.Etat = Equilibre.etat(Combat.texte(r.Pattes))
+	r.Bouclier.Vie = x.Bouclier
+	r.Protege = maintenant + x.Protection
+	r.Releve = maintenant + DUREE_CHUTE
+	modele:SetAttribute("Chute", true)
+	ecrire(r)
+	montrerBouclier(r)
+end
+
 -- Appelé à chaque robot détruit : lui, et celui qui l'a détruit (nil : personne).
 function CombatService.surDestruction(faire: (Model, Model?) -> ())
 	table.insert(surDestruction, faire)
@@ -1225,6 +1311,7 @@ function CombatService.reparer(modele: Model)
 	r.Tete, r.Corps, r.Jauge = Combat.Tete, Combat.Corps, 100
 	for i in r.Pattes do
 		r.Pattes[i] = Combat.ViePatte
+		greffer(r, i, nil)
 		local z = r.Modele:FindFirstChild(`ZonePatte{i}`)
 		if z and z:IsA("BasePart") then
 			z.CanQuery = true
@@ -1238,10 +1325,14 @@ function CombatService.reparer(modele: Model)
 	montrerBouclier(r)
 end
 
--- Hors de la zone (battle royale) : le corps puis la tête s'usent, sans que personne y gagne rien.
-function CombatService.user(modele: Model, degats: number)
+-- Hors de la zone (battle royale) : le corps puis la tête s'usent, sans que personne y gagne rien. `patte` : cette patte seulement.
+function CombatService.user(modele: Model, degats: number, patte: number?)
 	local r = robots[modele]
 	if r and vivant(r) and os.clock() >= r.Protege then
+		if patte then
+			blesser(r, r, "Patte", degats, patte)
+			return
+		end
 		blesser(r, r, "Corps", degats)
 		blesser(r, r, "Tete", degats)
 	end
@@ -1472,7 +1563,12 @@ function CombatService.demarrer()
 	MembreService.demarrer(function(auteur)
 		local tireur = if auteur then robots[auteur] else nil
 		return if tireur then rayonPour(tireur) else rayonSol
-	end, recevoir, eclater)
+	end, recevoir, eclater, function(o, de, vers)
+		local auteur = if o.Auteur then robots[o.Auteur] else nil
+		if auteur then
+			ligne(auteur, de, vers, Pilote.Taille + (if o.Genre == "Epave" then Membre.Epave.Rayon else 0))
+		end
+	end)
 	RunService.Heartbeat:Connect(avancerProjectiles)
 	RunService.Heartbeat:Connect(avancerLames)
 	RunService.Heartbeat:Connect(function()

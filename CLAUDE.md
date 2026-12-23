@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau` et `garage.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -55,6 +55,8 @@
 - `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
   du joueur et des robots ; portails, événement `RetourHangar`). Un robot n'existe que dans une arène. Les pièces du décor y sont des boîtes
   invisibles (`Contour`) ; `DecorController` pose les vraies formes, lampes, ciel et portails sur chaque écran, seulement pour la carte où l'on est.
+- Écran noir du voyage : court (0,1 s au plus, `voyage.test`). `DecorController` construit le décor d'avance et par petits paquets (`preparer` : dès qu'on lance une partie ou qu'on approche d'un
+  portail), et l'écran se rouvre dès qu'on est arrivé (`Liste.dessus`, qui suit la taille de la carte : jamais de distance écrite en dur). Un décor en panne ne laisse jamais l'écran noir.
 - `Relief` (pur) : où l'on peut marcher et par où passer ; le robot IA s'en sert (un par arène, `Niveau_<carte>`), le test aussi.
 - Décor : `python3 tools/modeles/decor.py` (`--formes image.png` : sans textures, rapide) puis `envoyer_modele.py Decor`. Les géants de la fonderie : `tools/modeles/forge.py`, puis
   `envoyer_modele.py Forge` (chargés seulement dans une carte qui s'en sert). Métal en fusion : `Plan.canal` (rigole), `Plan.chute` (coulée), `c.Gerbes` (étincelles ; `Coup` : au choc du pilon). Matières qui se répètent :
@@ -79,14 +81,21 @@
 ## Pilote
 - Dans une arène, on est dans son robot (attribut `Poste` : siège et manches de `modifs.py`), et on ne le quitte que détruit. `PosteController` assoit le personnage de chaque joueur
   sur chaque écran (`Pilote.asseoir`, pur : mains sur les manches, quel que soit le corps) ; le serveur, lui, le garde ancré au bord. La télécommande ne sert plus qu'à la cinématique.
-- Robot détruit : le pilote en est éjecté et court dans l'arène jusqu'au robot suivant (`PiloteService`, attributs en tête du fichier). N'importe quelle pince peut l'attraper, le
-  balancer dans tous les sens et le lancer ; rien ne le blesse, il peut se débattre. `SortieController` : notre écran donne seulement sa vitesse à notre corps.
-- Tests : `pilote.test` (poses, mains, pince), `partie.test Pilotes <carte>` (éjections, prises, lancers et émotes par les vrais services).
+- Robot détruit : le pilote en est éjecté et marche dans l'arène, sans courir ; son dash y revient toutes les 5 s seulement, sinon il serait irrattrapable (`PiloteService`, attributs en tête du
+  fichier). N'importe quelle pince peut l'attraper, le balancer et le lancer sans le blesser ; il peut se débattre. `SortieController` : notre écran donne seulement sa vitesse à notre corps.
+- Choix de l'utilisateur : son robot neuf ne vient que quand le robot qui l'a fait sortir (attribut `Chasseur`, un nom qui survit à ses robots) l'a tué, d'un seul coup, de n'importe quelle
+  façon dont un robot blesse. Toute nouvelle attaque doit donc appeler `PiloteService.faucher` (dans `CombatService` : `ligne`, `souffler`). Si plus personne ne peut le tuer (chasseur détruit
+  ou parti, robot détruit tout seul), le robot neuf vient en 8 s. Modes à une vie : 30 s à pied au plus, puis il regarde. Un robot IA chasse sa victime, en courant même au niveau facile.
+- Carcasse : à pied, près d'une épave, G (croix bas ; PILOTER au doigt) la remet en marche (`RobotService`, événement `Carcasse`) : mêmes pièces, mêmes couleurs, au moins 4 pattes (reprises
+  autour s'il en manque), peu de vie (`Combat.Carcasse`), attribut `Carcasse`, elle fume. Détruite, elle explose pour de bon et ne rapporte ni point ni série. C'est aussi la seule façon de
+  revenir dans un mode à une vie (`Pietons` dans `Modes.juger`). L'épave d'un pilote encore à pied ne disparaît pas toute seule. Les robots IA n'en prennent pas.
+- Tests : `pilote.test` (poses, mains, pince), `partie.test Pilotes <carte>` (éjections, prises, lancers et émotes par les vrais services), `carcasse.test` (qui tue, comment, quand
+  vient le robot neuf, la carcasse), `chasse.test <carte>` (chaque niveau de robot IA rattrape un fuyard).
 
 ## Modifications, couleurs et garage
 - `Modifs` (pur) : ce qu'on monte (outil de chaque bras, canon, turbos, blindage), ce que ça change, et les couleurs (coque, mécanique, lumières). Chaque pièce a un plus et un moins ;
   tout est gratuit. Le choix est un texte (`ecrire`, `lire` : toujours valide) dans l'attribut `Equipement` du robot ; l'outil de chaque patte est dans `Outils`, car une patte arrachée
-  garde le sien. Un outil ne saisit rien : sans pince, on n'arrache pas. Nouvelle pièce : à la fin des listes, avec sa forme dans `modifs.py`, son icône et son texte.
+  garde le sien. Une patte reprise à un autre robot reste exactement la sienne : outil, blindage, couleurs (attribut `Patte<i>` : l'équipement d'où elle vient ; `pieces.test`). Un outil ne saisit rien : sans pince, on n'arrache pas. Nouvelle pièce : à la fin des listes, avec sa forme dans `modifs.py`, son icône et son texte.
 - Formes : `python3 tools/modeles/modifs.py` puis `envoyer_modele.py Modifs`. `RobotPieces` les monte. Les couleurs multiplient une peinture sans teinte (textures `_Nue`).
 - Garage : dans le hangar, à gauche (`Carte.Garage` : plateau et plaque au sol). `GarageController` montre sur chaque écran le robot de son joueur (modèle local `RobotGarage`, attributs
   `Film` et `Socle`), l'ouvre quand on marche sur la plaque ou par le bouton du haut, et garde le choix dans la préférence `Robot`. Il sert au prochain robot. Les robots IA en tirent
@@ -169,7 +178,7 @@
   part en arrière et l'arrache d'un coup (`Combat.Dechirure`).
 - Touches citées ici : celles de départ, le joueur peut les changer.
 - Le canon du joueur suit la souris sans retard (`Visee.avancer`, `direct`) et garde toujours le lacet de la caméra.
-- Pas de réparation. On se remet une patte arrachée, à soi ou à un autre (G, croix bas) : `CombatService.remettre`, celle qu'on tient ou une au sol
+- Pas de réparation. On se remet une patte arrachée, à soi ou à un autre, telle quelle (G, croix bas) : `CombatService.remettre`, celle qu'on tient ou une au sol
   tout près (`Combat.Remise`), à la place vide la plus utile (`Equilibre.placeVide`).
 - Robot détruit : il reste entier. Une à trois pattes tombent, le reste devient un objet `Epave` (pose dans `Epave`, pur) qu'on ramasse, avec
   lequel on frappe et qu'on lance. Il se porte à deux pinces, par les turbos (`AnimationController.porterADeux`, poses `Epave` de `Gestes`).
@@ -178,7 +187,7 @@
 - Laser sur un robot : `AnimationController.encaisser` (éclat, secousse, point brûlant), `EffetsController.impactRobot`, croix du viseur
   (`ViseeController.marquer`) et recul (`Poussee`).
 - Robot IA : en combat libre, absent au départ, un par arène (menu, événement `Invoquer`) ; dans une partie, plusieurs. Niveaux dans `Difficultes`.
-- Course (maintenir Maj, R1 ; au doigt, un bouton qu'on allume) : `Arachnide.Course` fois plus vite, dans `Conduite` ; pas en garde, à terre ou une patte dans une pince. À pied aussi.
+- Course (maintenir Maj, R1 ; au doigt, un bouton qu'on allume) : `Arachnide.Course` fois plus vite, dans `Conduite` ; pas en garde, à terre ou une patte dans une pince. À pied, dans le hangar seulement.
   Les robots IA courent quand ils sont loin, sauf le niveau le plus facile.
 - Dash (touche A d'un clavier français, B à la manette), deux façons, choix de l'utilisateur : le robot s'élance vraiment (`Turbo.dash` : 34 studs/s pendant 0,28 s, puis il freine), le joueur à pied du hangar fait un éclair
   (`Eclair`, pur : on est à l'arrivée d'un coup). Ne pas mettre l'éclair sur les robots : essayé, refusé. Les corps des robots n'ont aucune collision Roblox (`CanCollide` faux) : sol, murs,

@@ -190,6 +190,7 @@ export type Bilan = {
 	Camps: { number }, -- de chaque place
 	Vies: { number }, -- tête et corps qui restent à chaque place
 	Humains: { boolean },
+	Pietons: { boolean }, -- détruit, mais son pilote est à pied : il peut encore remonter dans une épave
 }
 
 local function meilleur(valeurs: { number }, permis: ((number) -> boolean)?): number
@@ -222,16 +223,19 @@ function Modes.juger(mode: Mode, x: Bilan): number?
 			end
 		end
 	end
+	local pieton = table.find(x.Pietons, true) ~= nil
 	local tard = mode.Duree ~= nil and x.Temps >= mode.Duree
 	if mode.Cle == "Survie" then
-		return if vivants[1] == 0 then 2 elseif vivants[2] == 0 then 1 else nil
+		return if vivants[2] == 0 then 1 elseif vivants[1] == 0 and not pieton then 2 else nil
 	elseif mode.Cle == "Duel" then
 		if vivants[1] == 0 or vivants[2] == 0 then
 			return if vivants[1] > 0 then 1 elseif vivants[2] > 0 then 2 else 0
 		end
 		return if tard then meilleur(x.Vies) else nil
 	elseif mode.Cle == "Royale" then
-		if restants <= 1 then
+		if pieton then
+			return nil
+		elseif restants <= 1 then
 			return dernier
 		end
 		-- Plus aucun joueur : inutile d'attendre que les robots en finissent.

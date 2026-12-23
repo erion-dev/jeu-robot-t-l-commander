@@ -19,6 +19,7 @@ local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
 local IAService = require(script.Parent.IAService)
 local MembreService = require(script.Parent.MembreService)
+local PiloteService = require(script.Parent.PiloteService)
 local RobotService = require(script.Parent.RobotService)
 
 local PartieService = {}
@@ -234,7 +235,7 @@ local function vague(p: Partie)
 	local joueurs = #p.Places
 	for _, x in p.Places do
 		local modele = robot(x)
-		if x.Vivant and modele then
+		if x.Vivant and modele and not modele:GetAttribute("Carcasse") then
 			CombatService.reparer(modele)
 		else
 			x.Vivant = true
@@ -388,10 +389,11 @@ local function finir(p: Partie, gagnant: number)
 end
 
 local function bilan(p: Partie): Modes.Bilan
-	local x: Modes.Bilan = { Temps = os.clock() - p.Debut, Scores = p.Scores, Points = {}, Vivants = {}, Camps = {}, Vies = {}, Humains = {} }
+	local x: Modes.Bilan = { Temps = os.clock() - p.Debut, Scores = p.Scores, Points = {}, Vivants = {}, Camps = {}, Vies = {}, Humains = {}, Pietons = {} }
 	for i, place in p.Places do
 		local modele = robot(place)
 		x.Points[i], x.Vivants[i], x.Camps[i], x.Humains[i] = place.Points, place.Vivant, place.Camp, place.Joueur ~= nil
+		x.Pietons[i] = place.Joueur ~= nil and PiloteService.vivant(place.Joueur)
 		x.Vies[i] = if modele then CombatService.vie(modele) else 0
 	end
 	return x
@@ -574,7 +576,7 @@ local function quitter(joueur: Player, carte: Plan.Carte?)
 end
 
 -- Quel robot pour ce joueur, là où il est ? nil : il regarde.
-local function arbitrer(joueur: Player): RobotService.Ordre?
+local function arbitrer(joueur: Player, carcasse: boolean): RobotService.Ordre?
 	local carte = CarteService.carteDe(joueur)
 	quitter(joueur, carte)
 	local p = parties[carte.Nom]
@@ -589,7 +591,12 @@ local function arbitrer(joueur: Player): RobotService.Ordre?
 	if not x then
 		return nil
 	elseif not p.Mode.Retour and not x.Vivant then
-		return nil
+		-- Une seule vie : il ne revient que s'il remonte dans une épave, tant que ça se joue.
+		if not carcasse or p.Etat ~= "Jeu" then
+			return nil
+		end
+		x.Vivant = true
+		ecrire(p)
 	end
 	x.Vivant = true
 	local depart = x.Depart
@@ -614,7 +621,7 @@ local function detruit(modele: Model, auteur: Model?)
 		p.Morts += 1
 		victime.Mort = p.Morts
 	end
-	if tueur and p.Etat == "Jeu" then
+	if tueur and p.Etat == "Jeu" and not modele:GetAttribute("Carcasse") then
 		tueur.Points += 1
 		if p.Mode.Cle == "Equipes" then
 			p.Scores[tueur.Camp] += 1

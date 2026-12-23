@@ -392,6 +392,19 @@ local function conseiller(modele: Model, x: Moment)
 	}, { Grenade = grenades > 0, Remettre = x.Remettre }, conseils)
 end
 
+-- Sorti de son robot, dans l'arène.
+local function conseilsAPied(): { AideController.Conseil }
+	local conseils: { AideController.Conseil } = {}
+	local _, monte = SortieController.epave()
+	if monte then
+		table.insert(conseils, { Touche = "Remettre", Texte = "piloter cette carcasse", Vif = true })
+	end
+	if not joueur:GetAttribute("Mort") then
+		table.insert(conseils, { Touche = "Dash", Texte = "foncer" })
+	end
+	return conseils
+end
+
 local function rafraichir(dt: number)
 	mitrailler()
 	EffetsController.avancer(dt, AnimationController.bouche)
@@ -411,7 +424,7 @@ local function rafraichir(dt: number)
 	end
 	if not modele then
 		AnimationController.designer(nil, nil)
-		MembreController.designer(nil)
+		MembreController.designer((SortieController.epave()))
 		table.clear(tensions)
 		AnimationController.tendre(false)
 		priseDebut = nil
@@ -423,10 +436,7 @@ local function rafraichir(dt: number)
 		-- À pied dans le hangar : les touches à connaître.
 		AideController.montrer(false, {}, {}, if SortieController.tenu() and not tactile then {
 			{ Touche = "Sauter", Texte = "vite, plusieurs fois : te dégager", Vif = true },
-		} elseif SortieController.aPied() and not tactile and not PreferencesController.bloque() then {
-			{ Touche = "Dash", Texte = "foncer" },
-			{ Touche = "Sprint", Texte = "courir" },
-		} elseif DecorController.arene() or tactile or PreferencesController.bloque() then {} else {
+		} elseif SortieController.aPied() and not tactile and not PreferencesController.bloque() then conseilsAPied() elseif DecorController.arene() or tactile or PreferencesController.bloque() then {} else {
 			{ Touche = "Invoquer", Texte = "jouer", Vif = true },
 			{ Touche = "Dash", Texte = "foncer" },
 			{ Touche = "Sprint", Texte = "courir" },
@@ -910,7 +920,16 @@ function CombatController.demarrer()
 	appui("Laser", tirer)
 	appui("Mode", changerMode)
 	appui("Grenade", grenader)
-	appui("Remettre", remettre)
+	PreferencesController.lier("Remettre", function(etat)
+		if etat == Enum.UserInputState.Begin then
+			if ViseeController.tir() then
+				remettre()
+			else
+				SortieController.monter() -- à pied : dans une épave
+			end
+		end
+		return nil
+	end)
 	maintien("Saisir", tensions)
 	maintien("Bloquer", gardes)
 

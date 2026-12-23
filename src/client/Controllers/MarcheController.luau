@@ -1,5 +1,5 @@
 --!strict
--- Le joueur à pied, dans le hangar, ou dans une arène quand son robot est détruit : sa course, son dash (Eclair : il s'arrête net devant un mur), le trait de lumière que tout
+-- Le joueur à pied, dans le hangar, ou dans une arène quand son robot est détruit : sa course (dans le hangar seulement), son dash (Eclair : il s'arrête net devant un mur), le trait de lumière que tout
 -- le monde voit derrière quelqu'un qui dashe, et la sensibilité de la vue de Roblox à la manette et au doigt.
 
 local Players = game:GetService("Players")
@@ -22,12 +22,13 @@ local MarcheController = {}
 local SERRE: Murs.Corps = { Rayon = 0.7, Bas = 2.4, Haut = 4.6, Bord = 0.9 } -- en marchant : Roblox l'arrête avant, ceci n'est qu'une sécurité
 local PLAT = Vector3.new(1, 0, 1)
 local REPOS = 1.1 -- secondes entre deux dashs
+local FUITE = 5 -- et dans une arène, tombé de son robot : sinon personne ne pourrait le rattraper
 local RAPIDE = 60 -- studs/s : seul un dash va aussi vite ; un joueur marche à 16 et court à 26
 local COURSE = 1.6 -- fois plus vite en courant
 local ARRET = 0.35 -- au doigt : secondes sans bouger avant de ne plus courir
 
 local joueur = Players.LocalPlayer
-local dernier = -REPOS
+local dernier = -FUITE
 local bouton: Habillage.Bouton
 local boutonCourse: Habillage.Bouton
 local tenue = false -- touche de course enfoncée
@@ -72,10 +73,19 @@ function MarcheController.courir(oui: boolean)
 	tenue = oui
 end
 
+-- Tombé de son robot, il ne peut que marcher : celui qui l'a fait sortir doit pouvoir le rattraper.
+local function sprinte(): boolean
+	return aPied and not DecorController.arene()
+end
+
+local function repos(): number
+	return if sprinte() then REPOS else FUITE
+end
+
 -- Vrai tant qu'il court pour de bon.
 function MarcheController.court(): boolean
 	local _, h = racineDe(joueur)
-	return aPied and (tenue or doigt) and h ~= nil and h.MoveDirection.Magnitude > 0.1 and not PreferencesController.bloque()
+	return sprinte() and (tenue or doigt) and h ~= nil and h.MoveDirection.Magnitude > 0.1 and not PreferencesController.bloque()
 end
 
 local function allure()
@@ -109,7 +119,7 @@ end
 function MarcheController.dash()
 	local racine, h = racineDe(joueur)
 	local maintenant = os.clock()
-	if not (aPied and racine and h) or h.Health <= 0 or h.Sit or racine.Anchored or maintenant - dernier < REPOS or PreferencesController.bloque() then
+	if not (aPied and racine and h) or h.Health <= 0 or h.Sit or racine.Anchored or joueur:GetAttribute("Mort") or maintenant - dernier < repos() or PreferencesController.bloque() then
 		return
 	end
 	local vers = h.MoveDirection
@@ -235,9 +245,9 @@ function MarcheController.demarrer()
 		trainer(dt)
 		allure()
 		local vu = aPied and UserInputService.TouchEnabled and PreferencesController.appareil() == "Tactile"
-		bouton.Objet.Visible, boutonCourse.Objet.Visible = vu, vu
+		bouton.Objet.Visible, boutonCourse.Objet.Visible = vu, vu and sprinte()
 		Habillage.allumer(boutonCourse, if doigt then Habillage.Couleurs.Accent else Habillage.Couleurs.Mouvement, true)
-		Habillage.allumer(bouton, Habillage.Couleurs.Mouvement, os.clock() - dernier >= REPOS)
+		Habillage.allumer(bouton, Habillage.Couleurs.Mouvement, os.clock() - dernier >= repos())
 	end)
 end
 

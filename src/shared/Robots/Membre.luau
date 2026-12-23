@@ -13,7 +13,7 @@ local Membre = {
 	Maximum = 10, -- pattes dans l'arène en même temps
 	-- Robot détruit : plus gros, moins nombreux, tenu à deux pinces par ses turbos (`Poignee` : de son centre à chacun).
 	-- Lancé, il explose au premier choc : `Souffle` frappe tout ce qui est autour, sauf celui qui l'a lancé.
-	Epave = { Poignee = 3.05, Souffle = { Rayon = 11, Corps = 14, Choc = 30, Poussee = 15 }, Rayon = 2, Large = 3, Duree = 40, Maximum = 3, Poussee = 1.7 },
+	Epave = { Poignee = 3.05, Souffle = { Rayon = 11, Corps = 14, Choc = 30, Poussee = 15 }, Rayon = 2, Large = 3, Duree = 75, Maximum = 4, Poussee = 1.7 },
 	Rayon = 0.8, -- taille d'un objet en vol, pour ce qu'il touche
 	HautMax = 6, -- plus haut, elle est tombée sur un toit ou un balcon : personne ne peut la prendre
 	-- Lancer d'une patte ; une arme fait plus ou moins mal selon sa force (voir Armes).

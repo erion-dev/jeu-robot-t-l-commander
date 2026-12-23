@@ -23,8 +23,9 @@ local joueur = ecran.creer("Folder", { Name = "Moi", UserId = 42, Character = fa
 local dossier = ecran.creer("Folder")
 dossier.Name = "PlayerGui"
 dossier.Parent = joueur
+local proie = ecran.creer("Folder", { Name = "Proie", UserId = 43, Character = false })
 ecran.services.Players = { LocalPlayer = joueur, GetPlayers = function()
-	return { joueur }
+	return { joueur, proie }
 end }
 local images: { [string]: any } = {}
 ecran.services.RunService = service(ecran.creer("Folder"), { BindToRenderStep = function(_, nom, _, faire)
@@ -54,11 +55,9 @@ ecran.services.Entrees = ecran.creer("Folder")
 local robots = ecran.creer("Folder")
 robots.Name = "Robots"
 local camera = { ViewportSize = roblox.Vector2.new(1280, 720), CFrame = roblox.CFrame.new() }
-ecran.services.Workspace = { Terrain = ecran.creer("Folder"), CurrentCamera = camera, GetServerTimeNow = os.clock, FindFirstChild = function(_, nom)
-	return if nom == "Robots" then robots else nil
-end, WaitForChild = function()
-	return robots
-end, Raycast = rien }
+ecran.services.Workspace = ecran.creer("Folder", { Terrain = ecran.creer("Folder"), CurrentCamera = camera, GetServerTimeNow = os.clock, Raycast = rien })
+robots.Parent = ecran.services.Workspace
+ecran.creer("Folder", { Name = "Arene" }).Parent = ecran.services.Workspace
 
 local function robot(nom: string, x: number, attributs: { [string]: any }): any
 	local m = ecran.creer("Model")
@@ -80,6 +79,7 @@ local lui = robot("2", 20, { Titre = "Étincelle", Tete = 20, PattesPourcent = "
 -- ---- Ce qui n'est pas de l'interface est imité
 local C = "src/client/Controllers/"
 local pilote: any = nil
+local epave: any, loin, fiche = nil, math.huge, nil :: any -- l'épave la plus proche, et la fiche de la partie
 local tenu: any, arene = nil, true
 ecran.modules[C .. "DecorController.luau"] = { arene = function()
 	return arene
@@ -104,6 +104,8 @@ end, arme = function()
 	return { Nom = "Marteau", Special = "séisme", Recharge = 1, Portee = 10 }
 end, genre = function()
 	return "Marteau"
+end, epave = function()
+	return epave, loin
 end }, { __index = function()
 	return rien
 end })
@@ -124,7 +126,7 @@ end }, { __index = function()
 end })
 
 local envois: { any } = {}
-for _, nom in { "Invoquer", "Partie", "Emote", "Debattre", "PiloteVu" } do
+for _, nom in { "Invoquer", "Partie", "Emote", "Debattre", "PiloteVu", "Carcasse" } do
 	ecran.communs[nom] = ecran.creer("Folder", { Name = nom, FireServer = function(_, ...)
 		table.insert(envois, { nom, ... })
 	end, OnClientEvent = { Connect = rien } })
@@ -133,6 +135,8 @@ local Preferences = ecran.charger(C .. "PreferencesController.luau")
 Preferences.demarrer()
 ecran.modules[C .. "PartieController.luau"] = setmetatable({ couleur = function(m: any)
 	return if m == lui then Color3.fromRGB(235, 70, 60) else nil
+end, fiche = function()
+	return fiche
 end }, { __index = function()
 	return rien
 end })
@@ -330,6 +334,95 @@ moi:SetAttribute("Detruit", true)
 images.Emotes(1 / 60)
 assert(not ouvrir.Visible, "plus de robot, et pas encore à pied")
 moi:SetAttribute("Detruit", nil)
+
+-- ---- Tombé du robot, à pied dans l'arène : qui nous cherche, l'épave où monter, le temps qu'il reste
+do
+	local function corps(x: number): any
+		local m = ecran.creer("Model")
+		local r = ecran.creer("Part")
+		r.Name, r.Position = "HumanoidRootPart", Vector3.new(x, 3, 0)
+		r.Parent = m
+		local h = ecran.creer("Humanoid", { Health = 100, PlatformStand = false })
+		h.Name, h.Parent = "Humanoid", m
+		return m
+	end
+	rawset(joueur, "Character", corps(0))
+	rawset(proie, "Character", corps(30))
+	lui.Name = "Robot_7"
+	pilote = nil
+	moi:SetAttribute("Detruit", true)
+	joueur:SetAttribute("APied", true)
+	joueur:SetAttribute("Chasseur", "Robot_7")
+	local sortie = dossier:WaitForChild("Sortie")
+	local retour, monter = sortie:WaitForChild("Retour"), sortie:WaitForChild("Monter")
+	local conseils = dossier:WaitForChild("Aide"):WaitForChild("Conseils")
+	local function dit(): string
+		return if retour.Visible then pourcents(retour) else ""
+	end
+	local function conseil(): string
+		return if conseils.Visible then pourcents(conseils) else ""
+	end
+	for _, cas in { { PC, false }, { { 667, 339 }, true }, { TELEPHONE, true } } do
+		tactile = cas[2]
+		camera.ViewportSize = roblox.Vector2.new(cas[1][1], cas[1][2] + 36)
+		Preferences.changer()
+		ecran.tirer(ecran.services.Entrees, "LastInputTypeChanged", if tactile then Enum.UserInputType.Touch else Enum.UserInputType.Keyboard)
+		epave, loin = nil, math.huge
+		image()
+		assert(dit():find("Étincelle te cherche") and dit():find("Robot neuf s'il te tue"), dit())
+		assert(not monter.Visible and not conseil():find("courir") and (conseil():find("foncer") ~= nil) ~= tactile, conseil())
+		envois = {}
+		epave, loin = lui, 30
+		image()
+		assert(not monter.Visible and not conseil():find("carcasse"), "elle est trop loin")
+		loin = 5
+		image()
+		assert(monter.Visible == tactile and (conseil():find("piloter cette carcasse") ~= nil) ~= tactile, "près d'une épave")
+		if tactile then
+			ecran.tirer(monter, "Activated")
+			assert(#envois == 1 and envois[1][1] == "Carcasse")
+		end
+		verifier(cas[1])
+		photo(`Tombé du robot, {if tactile then `au doigt, {cas[1][1]}` else "sur PC"}`, cas[1])
+	end
+	tactile = false
+	camera.ViewportSize = roblox.Vector2.new(1280, 720)
+	Preferences.changer()
+	ecran.tirer(ecran.services.Entrees, "LastInputTypeChanged", Enum.UserInputType.Keyboard)
+	joueur:SetAttribute("Revient", os.clock() + 7.5)
+	image()
+	assert(dit():find("Robot neuf dans 8") and not dit():find("tue"), dit())
+	joueur:SetAttribute("Revient", nil)
+	-- Une seule vie : seulement tant que ça se joue.
+	joueur:SetAttribute("Delai", os.clock() + 20.5)
+	image()
+	assert(dit() == "", dit())
+	fiche = ecran.creer("Folder")
+	fiche:SetAttribute("Etat", "Jeu")
+	image()
+	assert(dit():find("Trouve une carcasse : 21"), dit())
+	photo("Une seule vie", PC)
+	joueur:SetAttribute("Delai", nil)
+	joueur:SetAttribute("Mort", true)
+	image()
+	assert(dit() == "" and not monter.Visible and not conseils.Visible, "tué, il n'y a plus rien à faire")
+	-- Le pilote que notre robot doit tuer est entouré ; pas celui d'un autre.
+	local trait = ecran.tous(ecran.services.Workspace, "Highlight")[1]
+	assert(not trait.Enabled)
+	proie:SetAttribute("Chasseur", "Robot_7")
+	image()
+	assert(not trait.Enabled)
+	proie:SetAttribute("Chasseur", "Robot_42")
+	image()
+	assert(trait.Enabled and trait.Adornee == proie.Character)
+	proie:SetAttribute("Mort", true)
+	image()
+	assert(not trait.Enabled)
+	for _, a in { "APied", "Chasseur", "Mort" } do
+		joueur:SetAttribute(a, nil)
+	end
+	rawset(joueur, "Character", nil)
+end
 
 -- ---- Nom de la carte à l'arrivée : il part en entier, contour compris
 local voyage = ecran.creer("ScreenGui")

@@ -13,7 +13,12 @@ local Pilote = {
 	Pieds = Vector3.new(0.42, -0.97, -1.98), -- semelle droite sur le repose-pieds, vue du siège
 	Course = Vector2.new(0.34, 0.42), -- radians, manche poussé à fond de côté et vers l'avant
 
-	Retour = 8, -- secondes à pied avant un robot neuf
+	-- À pied, il n'a un robot neuf qu'une fois tué par le robot qui l'a fait sortir. Si personne ne peut le tuer (la zone l'a détruit, ou
+	-- son chasseur n'a plus de robot), il l'a au bout de `Retour` secondes. Une seule vie : `Limite` secondes pour monter dans une carcasse.
+	Retour = 8,
+	Limite = 30,
+	Mort = 2.4, -- secondes à terre, une fois tué
+	Taille = 2.8, -- studs : un tir ou une lame qui passe aussi près de lui le touche
 	Sortie = { Haut = 4.5, Vitesse = Vector3.new(0, 62, 15) }, -- éjecté par-dessus le dossier, vu du robot
 	Prise = {
 		Duree = 10, -- secondes tenu au plus
@@ -45,6 +50,13 @@ function Pilote.saisissable(ecart: Vector3, lacet: number): number?
 		return nil
 	end
 	return math.abs(devant - 6.5) + cote
+end
+
+-- Distance de cette place au trajet `de` -> `vers`.
+function Pilote.ecart(place: Vector3, de: Vector3, vers: Vector3): number
+	local trajet = vers - de
+	local part = if trajet.Magnitude > 1e-3 then math.clamp((place - de):Dot(trajet) / trajet:Dot(trajet), 0, 1) else 0
+	return (place - de - trajet * part).Magnitude
 end
 
 -- Où la pince tient quelqu'un, depuis le centre du robot : elle suit tout le regard, du sol jusqu'au-dessus de la tête. `arme` : le bras

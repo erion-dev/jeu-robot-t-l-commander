@@ -18,7 +18,8 @@ export type Rotor = { Centre: CFrame, Dedans: CFrame, Axe: Vector3, Angle: numbe
 -- `Manche` : -1 celui de gauche, 1 celui de droite.
 export type Manche = { Cote: number, Centre: CFrame, Dedans: CFrame }
 export type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number?, Rotor: Rotor?, Manche: Manche? }
-export type Habit = { Equipement: Modifs.Equipement, Outils: string, Poste: boolean }
+-- `Pattes` : équipement des pattes prises à un autre robot ; elles gardent leur blindage et leurs couleurs.
+export type Habit = { Equipement: Modifs.Equipement, Outils: string, Poste: boolean, Pattes: { [number]: Modifs.Equipement } }
 export type Assemblage = {
 	Pieces: { Piece },
 	Voyants: { BasePart }, -- résistances du canon, de l'arrière vers la bouche
@@ -39,7 +40,14 @@ end
 -- Ce que porte ce robot, son épave ou sa patte arrachée, d'après ses attributs.
 function RobotPieces.habit(x: Instance): Habit
 	local equipement = Modifs.lire(x:GetAttribute("Equipement"))
-	return { Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true }
+	local pattes: { [number]: Modifs.Equipement } = {}
+	for i = 1, 8 do
+		local origine = x:GetAttribute(`Patte{i}`)
+		if origine then
+			pattes[i] = Modifs.lire(origine)
+		end
+	end
+	return { Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true, Pattes = pattes }
 end
 
 -- Modèle envoyé par le serveur, une fois toutes ses pièces arrivées ; nil : il n'existe pas.
@@ -175,8 +183,10 @@ local function montages(habit: Habit): { { string } }
 	return liste
 end
 
--- Pièces d'une patte de ce côté (D ou G), avec son outil (nil : une pince) et ce qui est monté dessus.
-function RobotPieces.membre(parent: Instance, source: Instance, cote: string, i: number?, outil: string?, habit: Habit, liste: { Piece })
+-- Pièces d'une patte de ce côté (D ou G), avec son outil (nil : une pince) et ce qui est monté dessus. `robot` : tout ce que porte le robot.
+function RobotPieces.membre(parent: Instance, source: Instance, cote: string, i: number?, outil: string?, robot: Habit, liste: { Piece })
+	local habit = table.clone(robot)
+	habit.Equipement = if i then robot.Pattes[i] or robot.Equipement else robot.Equipement
 	for _, piece in source:GetChildren() do
 		local segment = piece:GetAttribute("Segment") :: string
 		local cachee = (outil and piece.Name:match("_Pince_")) or (habit.Equipement.Blindage == "Leger" and piece.Name:match("_Cuisse_Coque$"))

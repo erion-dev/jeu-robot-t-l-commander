@@ -238,7 +238,21 @@ function MembreController.patteAutour(moi: Vector3): boolean
 	return false
 end
 
--- Entoure la patte qu'on peut ramasser ; nil : aucune.
+-- L'épave au sol la plus proche de ce point, et sa distance.
+function MembreController.epave(moi: Vector3): (Instance?, number)
+	local choix: Instance?, record = nil, math.huge
+	for fiche, vue in vues do
+		if vue.Genre == "Epave" and vue.Place and fiche:GetAttribute("Etat") == "Sol" then
+			local loin = (vue.Place.Position - moi).Magnitude
+			if loin < record then
+				choix, record = fiche, loin
+			end
+		end
+	end
+	return choix, record
+end
+
+-- Entoure la patte qu'on peut ramasser, ou l'épave où monter ; nil : aucune.
 function MembreController.designer(fiche: Instance?)
 	local vue = if fiche then vues[fiche] else nil
 	local dossier = if vue then vue.Dossier else nil

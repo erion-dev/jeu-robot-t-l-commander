@@ -1,9 +1,13 @@
 --!strict
--- Le pilote sorti de son robot détruit : il est à pied dans l'arène jusqu'au robot suivant, et n'importe quel robot peut l'attraper avec
--- sa pince, le bouger dans tous les sens et le lancer. Rien de tout cela ne le blesse. Les écrans montrent d'après ces attributs :
---   du joueur : APied (il marche dans l'arène), Captif (nom du robot qui le tient), Revient (heure du serveur de son robot neuf) ;
+-- Le pilote sorti de son robot détruit : il est à pied dans l'arène. N'importe quel robot peut l'attraper avec sa pince, le bouger dans tous
+-- les sens et le lancer, sans le blesser. Seul celui qui l'a fait sortir (son chasseur) peut le tuer, d'un seul coup ; alors seulement il a
+-- un robot neuf. Il peut aussi remonter dans une épave (RobotService). Quand plus personne ne peut le tuer, son robot neuf vient tout seul.
+-- Les écrans montrent d'après ces attributs :
+--   du joueur : APied (il marche dans l'arène), Captif (nom du robot qui le tient), Chasseur (nom de celui qui peut le tuer), Mort (tué, il
+--   est à terre), Revient (heure du serveur de son robot neuf, s'il vient tout seul), Delai (dans un mode à une vie : après cette heure, il ne
+--   peut plus remonter dans une épave) ;
 --   du robot : Captif (UserId de celui qu'il tient), CaptifArme (bras en arrière, prêt à lancer).
--- L'événement `PiloteVu` dit ce qui se passe : Sort, Prend, Lance (action, joueur, robot, place, vitesse) ; l'écran du joueur se donne
+-- L'événement `PiloteVu` dit ce qui se passe : Sort, Prend, Lance, Meurt (action, joueur, robot, place, vitesse) ; l'écran du joueur se donne
 -- lui-même sa vitesse. `Debattre` : un appui de celui qui est tenu.
 
 local Players = game:GetService("Players")
@@ -18,10 +22,22 @@ local PiloteService = {}
 local DEBOUT: Murs.Corps = { Rayon = 0.9, Bas = 2.4, Haut = 4.6, Bord = 1 }
 local PAS = 0.1
 
-type Sorti = { Porteur: Model?, Depuis: number, Efforts: number, Appui: number, Libre: number }
+type Sorti = {
+	Porteur: Model?,
+	Depuis: number,
+	Efforts: number,
+	Appui: number,
+	Libre: number, -- rien ne peut lui arriver avant
+	Chasseur: string?, -- nom du robot qui l'a fait sortir ; il garde ce nom d'un robot à l'autre
+	Retour: boolean, -- dans ce mode, il aura un robot neuf
+	Fin: number, -- il l'a tout seul à cet instant, ou il a trop traîné
+	Compte: boolean, -- le robot neuf vient tout seul
+	Mort: boolean,
+}
 local sortis: { [Player]: Sorti } = {}
 local murs: { [string]: Murs.Murs } = {}
 local evenement: RemoteEvent
+local fini: (Player) -> () = function() end
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
 
@@ -49,20 +65,51 @@ local function liberer(joueur: Player, place: CFrame, vitesse: Vector3)
 	end
 end
 
--- Son robot vient d'être détruit : il est éjecté au-dessus. `retour` : secondes avant le suivant ; nil : pas de retour prévu.
-function PiloteService.sortir(joueur: Player, robot: CFrame, retour: number?)
+-- Appelé quand il n'a plus rien à faire à pied : tué, ou son robot neuf est là.
+function PiloteService.surFin(faire: (Player) -> ())
+	fini = faire
+end
+
+-- Plus personne pour le tuer : son robot neuf vient tout seul.
+local function compter(joueur: Player, s: Sorti)
+	s.Compte, s.Fin = true, os.clock() + Pilote.Retour
+	joueur:SetAttribute("Revient", workspace:GetServerTimeNow() + Pilote.Retour)
+end
+
+-- Son robot vient d'être détruit par `chasseur` (nil : personne) : il est éjecté au-dessus. `retour` : ce mode lui rend un robot. Rend faux
+-- s'il n'a pas de personnage à faire sortir.
+function PiloteService.sortir(joueur: Player, robot: CFrame, retour: boolean, chasseur: Model?): boolean
 	local racine = racineDe(joueur)
 	if not racine or sortis[joueur] then
-		return
+		return false
 	end
+	local maintenant = os.clock()
 	local _, cap = robot:ToOrientation()
 	local place = CFrame.new(robot.Position + Vector3.new(0, Pilote.Sortie.Haut, 0)) * CFrame.Angles(0, cap, 0)
 	local vitesse = CFrame.Angles(0, cap, 0) * Pilote.Sortie.Vitesse
-	sortis[joueur] = { Porteur = nil, Depuis = 0, Efforts = 0, Appui = 0, Libre = os.clock() + Pilote.Prise.Repit }
+	local s: Sorti = {
+		Porteur = nil,
+		Depuis = 0,
+		Efforts = 0,
+		Appui = 0,
+		Libre = maintenant + Pilote.Prise.Repit,
+		Chasseur = if chasseur then chasseur.Name else nil,
+		Retour = retour,
+		Fin = if retour then math.huge else maintenant + Pilote.Limite,
+		Compte = false,
+		Mort = false,
+	}
+	sortis[joueur] = s
 	liberer(joueur, place, vitesse)
-	joueur:SetAttribute("Revient", if retour then workspace:GetServerTimeNow() + retour else nil)
+	joueur:SetAttribute("Chasseur", if chasseur then chasseur.Name else nil)
+	joueur:SetAttribute("Mort", nil)
+	joueur:SetAttribute("Delai", if retour then nil else workspace:GetServerTimeNow() + Pilote.Limite)
 	joueur:SetAttribute("APied", true)
+	if retour and not chasseur then
+		compter(joueur, s)
+	end
 	evenement:FireAllClients("Sort", joueur, nil, place.Position, vitesse)
+	return true
 end
 
 -- Il ne marche plus dans l'arène, quelle qu'en soit la raison. Rend vrai s'il y marchait.
@@ -78,6 +125,9 @@ function PiloteService.oublier(joueur: Player): boolean
 	end
 	joueur:SetAttribute("Captif", nil)
 	joueur:SetAttribute("Revient", nil)
+	joueur:SetAttribute("Chasseur", nil)
+	joueur:SetAttribute("Mort", nil)
+	joueur:SetAttribute("Delai", nil)
 	joueur:SetAttribute("APied", nil)
 	return true
 end
@@ -95,7 +145,7 @@ function PiloteService.attraper(modele: Model, centre: Vector3, lacet: number): 
 	local choix: Player?, record = nil, math.huge
 	for joueur, s in sortis do
 		local racine = racineDe(joueur)
-		if racine and not s.Porteur and maintenant >= s.Libre and CarteService.carteDe(joueur).Nom == modele:GetAttribute("Carte") then
+		if racine and not s.Porteur and not s.Mort and maintenant >= s.Libre and CarteService.carteDe(joueur).Nom == modele:GetAttribute("Carte") then
 			local note = Pilote.saisissable(racine.Position - centre, lacet)
 			if note and note < record then
 				choix, record = joueur, note
@@ -166,7 +216,7 @@ function PiloteService.proche(carte: string, moi: Vector3, portee: number): Vect
 	local choix: Vector3?, record = nil, portee
 	for joueur, s in sortis do
 		local racine = racineDe(joueur)
-		if racine and not s.Porteur and os.clock() >= s.Libre and CarteService.carteDe(joueur).Nom == carte then
+		if racine and not s.Porteur and not s.Mort and os.clock() >= s.Libre and CarteService.carteDe(joueur).Nom == carte then
 			local loin = (racine.Position - moi).Magnitude
 			if loin < record then
 				choix, record = racine.Position, loin
@@ -174,6 +224,66 @@ function PiloteService.proche(carte: string, moi: Vector3, portee: number): Vect
 		end
 	end
 	return choix
+end
+
+-- À pied, vivant et libre de ses mouvements : où il est. nil sinon.
+function PiloteService.debout(joueur: Player): Vector3?
+	local s = sortis[joueur]
+	local racine = racineDe(joueur)
+	return if s and racine and not s.Porteur and not s.Mort then racine.Position else nil
+end
+
+-- À pied, il peut encore remonter dans une carcasse.
+function PiloteService.vivant(joueur: Player): boolean
+	local s = sortis[joueur]
+	return s ~= nil and not s.Mort
+end
+
+-- Le pilote le plus proche que ce robot doit encore tuer.
+function PiloteService.proie(modele: Model): BasePart?
+	local robot = modele.PrimaryPart
+	local choix: BasePart?, record = nil, math.huge
+	for joueur, s in sortis do
+		local racine = racineDe(joueur)
+		if robot and racine and s.Chasseur == modele.Name and not s.Porteur and not s.Mort and CarteService.carteDe(joueur).Nom == modele:GetAttribute("Carte") then
+			local loin = (racine.Position - robot.Position).Magnitude
+			if loin < record then
+				choix, record = racine, loin
+			end
+		end
+	end
+	return choix
+end
+
+-- Tué : il tombe, reste un moment à terre, puis c'est fini (voir surFin).
+local function tuer(joueur: Player, modele: Model, vitesse: Vector3)
+	local s = sortis[joueur]
+	local racine = racineDe(joueur)
+	if not (s and racine) or s.Mort then
+		return
+	end
+	s.Mort, s.Fin = true, os.clock() + Pilote.Mort
+	joueur:SetAttribute("Mort", true)
+	joueur:SetAttribute("Revient", nil)
+	if s.Porteur then
+		PiloteService.lacher(s.Porteur, vitesse)
+	else
+		racine.AssemblyLinearVelocity = vitesse
+	end
+	evenement:FireAllClients("Meurt", joueur, modele, racine.Position, vitesse)
+end
+
+-- Ce robot vient de frapper, de tirer ou de sauter quelque part : `touche` dit si quelqu'un qui se tient là est pris dedans. Seuls ceux
+-- qu'il a fait sortir de leur robot en meurent. `vers` : d'où vient le coup (nil : du robot).
+function PiloteService.faucher(modele: Model, touche: (Vector3) -> boolean, vers: Vector3?)
+	for joueur, s in sortis do
+		local racine = if s.Chasseur == modele.Name and not s.Mort and os.clock() >= s.Libre then racineDe(joueur) else nil
+		if racine and CarteService.carteDe(joueur).Nom == modele:GetAttribute("Carte") and touche(racine.Position) then
+			local robot = modele.PrimaryPart
+			local sens = (vers or (if robot then racine.Position - robot.Position else Vector3.zero)) * Vector3.new(1, 0, 1)
+			tuer(joueur, modele, (if sens.Magnitude > 0.1 then sens.Unit * 32 else Vector3.zero) + Vector3.new(0, 24, 0))
+		end
+	end
 end
 
 local function debattre(joueur: Player)
@@ -208,6 +318,12 @@ function PiloteService.demarrer()
 	Players.PlayerRemoving:Connect(function(joueur)
 		PiloteService.oublier(joueur)
 	end)
+	-- Le robot de ce nom peut-il encore tuer quelqu'un sur cette carte ?
+	local function chasse(nom: string, carte: string): boolean
+		local dossier = workspace:FindFirstChild("Robots")
+		local robot = if dossier then dossier:FindFirstChild(nom) else nil
+		return robot ~= nil and not robot:GetAttribute("Detruit") and robot:GetAttribute("Carte") == carte
+	end
 	task.spawn(function()
 		while true do
 			task.wait(PAS)
@@ -215,18 +331,25 @@ function PiloteService.demarrer()
 				local modele = s.Porteur
 				if modele and (not modele:IsDescendantOf(workspace) or os.clock() - s.Depuis > Pilote.Prise.Duree) then
 					PiloteService.lacher(modele)
-				elseif not joueur.Character then
-					PiloteService.oublier(joueur)
+				end
+				if s.Retour and not s.Compte and not s.Mort and not (s.Chasseur and chasse(s.Chasseur, CarteService.carteDe(joueur).Nom)) then
+					compter(joueur, s)
+				end
+				-- Encore dans une pince, il attend d'en sortir.
+				if os.clock() >= s.Fin and not s.Porteur and racineDe(joueur) then
+					task.spawn(fini, joueur)
 				end
 			end
 		end
 	end)
 end
 
--- Personnage neuf (il a réinitialisé le sien) : CarteService le remet dans le public.
+-- Personnage neuf (il a réinitialisé le sien) : CarteService le remet dans le public, et son robot neuf arrive. Personne ne reste coincé.
 function PiloteService.suivre(joueur: Player)
 	joueur.CharacterAdded:Connect(function()
-		PiloteService.oublier(joueur)
+		if PiloteService.oublier(joueur) then
+			fini(joueur)
+		end
 	end)
 end
 

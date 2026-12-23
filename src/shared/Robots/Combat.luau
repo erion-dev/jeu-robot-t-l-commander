@@ -82,7 +82,10 @@ local Combat = {
 	EquilibreArracher = 15, -- effort demandé à celui qui arrache
 	-- Se remettre une patte arrachée, la sienne ou celle d'un autre : tenue, ou au sol à moins de `Portee`.
 	Remise = { Vie = 30, Portee = 10, Pause = 0.45 }, -- `Pause` : secondes sans pouvoir frapper
-	Retour = 5, -- secondes avant de réapparaître
+	-- Épave dans laquelle un pilote à pied remonte (à moins de `Portee`) : juste assez de vie pour rejouer un peu. Il lui faut `Pattes`
+	-- pattes et tenir debout : s'il en manque, elle reprend celles qui traînent autour. Détruite, elle explose pour de bon et ne rapporte rien.
+	Carcasse = { Tete = 45, Corps = 45, Patte = 24, Bouclier = 50, Pattes = 4, Portee = 9, Autour = 16, Protection = 3 },
+	Retour = 5, -- secondes avant qu'un robot IA détruit soit remplacé
 	Protection = 3,
 	HauteurBouche = 4.4, -- au-dessus du centre de la racine
 	LongueurBouche = 3.5,

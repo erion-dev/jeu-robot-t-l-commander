@@ -132,7 +132,11 @@ for _, nom in Liste.Ordre do
 		end
 		assert(modes == 1 and #c.Portes == #Liste.Ordre, "il faut un portail par arène, et un seul pour les modes")
 	end
+	for _, p in c.Departs do
+		assert(Liste.dessus(c, p.Position + c.Centre), `{nom} : un départ se croit sur une autre carte`)
+	end
 	for i, p in c.Pilotes do
+		assert(Liste.dessus(c, p.Position + c.Centre), `{nom} : place de pilote {i} sur une autre carte`)
 		local h = relief:sol(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y)
 		assert(h and math.abs(h - p.Y) < 0.6, `{nom} : place de pilote {i} dans le vide ({h} au lieu de {p.Y})`)
 		assert(relief:libre(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y, 1, 1, 6), `{nom} : place de pilote {i} encombrée`)

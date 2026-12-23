@@ -30,4 +30,9 @@ function Liste.ici(point: Vector3): Plan.Carte
 	return choix
 end
 
+-- Ce point du monde est-il sur cette carte ? Ne pas comparer à une distance fixe : les cartes grandissent.
+function Liste.dessus(c: Plan.Carte, point: Vector3): boolean
+	return Liste.ici(point) == c
+end
+
 return Liste

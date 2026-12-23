@@ -26,13 +26,17 @@ local EntreeController = {}
 
 local P = Habillage.Polices
 local SITE = math.rad(-12) -- la vue de jeu où elle finit : un peu vers le bas
-local MONTAGE = 5 -- secondes au plus, écran noir, le temps que le robot arrive
+local MONTAGE = 4 -- secondes au plus, écran noir, le temps que le robot arrive
 local PASSE = 0.25 -- secondes de fondu quand on passe
 local SILENCE = 1 -- secondes pour que les bruits de la scène s'éteignent
 local OUVRE = 0.35 -- secondes pour sortir du noir
 local NOUVELLE = 0.3 -- secondes : dans une arène déjà construite, le voyage finit parfois avant que le serveur n'annonce la scène
 
+local SONS = { "FilmReveil", "FilmMoteur", "FilmTitre" }
+local BRUITS = 0.5 -- secondes d'écran noir de plus, au plus, pour les attendre
+
 local joueur = Players.LocalPlayer
+local prets = false -- ces sons sont chargés
 
 type Titre = { Groupe: CanvasGroup, Grandeur: UIScale, Trait: ImageLabel }
 
@@ -217,15 +221,10 @@ end
 -- Notre robot, une fois monté à l'écran ; nil : il n'arrive pas, ou le joueur ne veut pas de scène.
 local function attendre(): (Model?, BasePart?)
 	local carte = DecorController.carte()
-	local prets = false
-	task.spawn(function()
-		SonController.charger({ "FilmReveil", "FilmMoteur", "FilmTitre" })
-		prets = true
-	end)
 	local debut = os.clock()
 	while os.clock() - debut < MONTAGE and DecorController.carte() == carte do
 		local modele, racine = monRobot()
-		if modele and racine and AnimationController.monte(modele) and (prets or os.clock() - debut > 2) then
+		if modele and racine and AnimationController.monte(modele) and (prets or os.clock() - debut > BRUITS) then
 			return modele, racine
 		end
 		task.wait()
@@ -297,6 +296,11 @@ end
 
 function EntreeController.demarrer()
 	DecorController.surEntree(jouer)
+	-- Dès maintenant, pour ne pas les attendre écran noir en arrivant.
+	task.spawn(function()
+		SonController.charger(SONS)
+		prets = true
+	end)
 end
 
 return EntreeController

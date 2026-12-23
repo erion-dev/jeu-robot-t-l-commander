@@ -7,6 +7,7 @@
 --   Grenade : Lanceur, Etat Colle, Saute (heure du serveur où elle explose) ; collée à un robot, `Place` est dans le repère de la
 --   racine que donne sa valeur `Cible`.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
@@ -41,6 +42,8 @@ type Obstacles = (Model?) -> RaycastParams
 type Touche = (Objet, Model, RaycastResult, Vector3) -> boolean
 -- Une épave lancée vient d'exploser ici, sur ce robot ou sur le décor.
 type Eclate = (Objet, Vector3, Model?) -> ()
+-- Un objet lancé passe d'ici à là.
+type Passe = (Objet, Vector3, Vector3) -> ()
 
 local objets: { Objet } = {}
 local dossier: Folder
@@ -125,16 +128,36 @@ local function nombre(carte: Plan.Carte, genre: string?): number
 	return n
 end
 
+-- Le pilote de cette épave est encore à pied : il peut avoir besoin d'y remonter, elle ne disparaît pas.
+local function attendue(o: Objet): boolean
+	if o.Genre == "Epave" then
+		for _, joueur in Players:GetPlayers() do
+			if joueur:GetAttribute("APied") and o.Fiche:GetAttribute("Robot") == `Robot_{joueur.UserId}` then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Nouvel objet, qui retombe : une patte arrachée (`cote`), une arme ou un robot détruit. `details` : autres attributs de sa fiche.
 function MembreService.creer(genre: string, cote: string?, depart: Vector3, vitesse: Vector3, details: { [string]: any }?): Objet
 	local maximum = if genre == "Patte" then Membre.Maximum elseif genre == "Epave" then Membre.Epave.Maximum else math.huge
 	local carte = Liste.ici(depart)
 	if nombre(carte, genre) >= maximum then
+		-- La plus ancienne s'en va, de préférence une que personne n'attend.
+		local choix: Objet? = nil
 		for _, o in objets do
 			if o.Genre == genre and o.Etat ~= "Main" and Liste.ici(o.Position) == carte then
-				retirer(o, false)
-				break
+				local libre = not attendue(o)
+				choix = if libre then o else choix or o
+				if libre then
+					break
+				end
 			end
+		end
+		if choix then
+			retirer(choix, false)
 		end
 	end
 	local fiche = Instance.new("Configuration")
@@ -216,12 +239,12 @@ function MembreService.prendre(o: Objet)
 	retirer(o, false)
 end
 
--- Patte au sol la plus proche, de n'importe quel côté.
-function MembreService.autour(moi: Vector3, portee: number): Objet?
+-- Patte (ou épave) au sol la plus proche, de n'importe quel côté.
+function MembreService.autour(moi: Vector3, portee: number, genre: string?): Objet?
 	local choix, record = nil, portee
 	for _, o in objets do
 		local loin = (o.Position - moi).Magnitude
-		if o.Genre == "Patte" and o.Etat == "Sol" and loin < record then
+		if o.Genre == (genre or "Patte") and o.Etat == "Sol" and loin < record then
 			choix, record = o, loin
 		end
 	end
@@ -276,13 +299,16 @@ function MembreService.larguer(carte: Plan.Carte, maximum: number)
 	MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
 end
 
-local function avancer(o: Objet, obstacles: Obstacles, touche: Touche, eclate: Eclate)
+local function avancer(o: Objet, obstacles: Obstacles, touche: Touche, eclate: Eclate, passe: Passe)
 	local position, vitesse = Membre.vol(o.Depart, o.Vitesse, workspace:GetServerTimeNow() - o.Debut)
 	local delta = position - o.Position
 	if delta.Magnitude < 1e-3 then
 		return
 	end
 	local resultat = workspace:Spherecast(o.Position, if o.Genre == "Epave" then Membre.Epave.Rayon else Membre.Rayon, delta, obstacles(o.Auteur))
+	if o.Auteur and not o.Explose then
+		passe(o, o.Position, o.Position + delta.Unit * (if resultat then resultat.Distance else delta.Magnitude))
+	end
 	if not resultat then
 		o.Position = position
 		if position.Y < -30 then
@@ -318,7 +344,7 @@ local function avancer(o: Objet, obstacles: Obstacles, touche: Touche, eclate: E
 	end
 end
 
-function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Eclate)
+function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Eclate, passe: Passe)
 	dossier = Instance.new("Folder")
 	dossier.Name = "Membres"
 	dossier.Parent = workspace
@@ -343,14 +369,14 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Ec
 	RunService.Heartbeat:Connect(function()
 		for _, o in table.clone(objets) do
 			if o.Etat == "Vol" then
-				avancer(o, obstacles, touche, eclate)
+				avancer(o, obstacles, touche, eclate, passe)
 			elseif o.Etat == "Colle" then
 				suivre(o)
 			elseif o.Etat == "Sol" then
 				local carte = Liste.ici(o.Position)
 				local perdu = o.Position.Y > Membre.HautMax or not Plan.dedans(carte, o.Position - carte.Centre, 0)
 				local duree = if perdu then 3 elseif o.Genre == "Patte" then Membre.Duree elseif o.Genre == "Epave" then Membre.Epave.Duree else math.huge
-				if os.clock() - o.Sol > duree then
+				if os.clock() - o.Sol > duree and (perdu or not attendue(o)) then
 					retirer(o, false)
 				end
 			end

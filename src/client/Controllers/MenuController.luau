@@ -28,6 +28,7 @@ local LARGE, HAUT = 700, 386
 local GAUCHE, COLONNE = 20, 318 -- la colonne des modes
 local DROITE, LARGEUR = 354, 326 -- celle des robots, des arènes et du gros bouton
 local PORTAIL = 0.1 -- secondes entre deux regards sur le portail des modes
+local APPROCHE = 34 -- studs : si près du portail d'une arène, on prépare déjà son décor
 local ouvert = false
 local mode = Modes.ParCle.Duel
 local niveau = 2
@@ -166,8 +167,10 @@ local function agir()
 	if quoi == "Attendre" then
 		return
 	elseif quoi == "Lancer" then
+		DecorController.preparer(arene)
 		PartieController.demander("Lancer", mode.Cle, niveau, if DecorController.arene() then nil else arene)
 	elseif quoi == "Entrer" then
+		DecorController.preparer(arene)
 		PartieController.demander("Lancer", "Libre", niveau, arene)
 	elseif quoi == "Invoquer" then
 		if evenement then
@@ -357,6 +360,9 @@ local function guetter()
 		local passe = false
 		for _, porte in hangar.Portes do
 			passe = passe or (not porte.Vers and Plan.traverse(porte, hangar.Centre, avant, ici))
+			if porte.Vers and (porte.Cadre.Position + hangar.Centre - ici).Magnitude < APPROCHE then
+				DecorController.preparer(porte.Vers) -- il va sans doute y entrer
+			end
 		end
 		avant = ici
 		if passe and not dedans and not PreferencesController.bloque() then

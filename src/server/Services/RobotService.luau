@@ -4,6 +4,8 @@
 -- Chaque fois qu'un joueur entre dans une arène, son écran joue l'entrée du robot (EntreeController) : l'attribut `Entree` du joueur le dit,
 -- et le robot reste immobile et protégé jusqu'à ce que l'écran réponde, ou au plus `ENTREE` secondes. Un robot refait sur place (détruit,
 -- nouvelle manche) n'a pas de scène.
+-- Détruit, son pilote est à pied (PiloteService). Il a un robot neuf quand celui qui l'a fait sortir l'a tué, ou remonte dans une épave
+-- (événement `Carcasse`) : elle marche encore, avec très peu de vie.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,9 +15,12 @@ local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
+local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
+local Equilibre = require(ReplicatedStorage.Shared.Robots.Equilibre)
 local Pilote = require(ReplicatedStorage.Shared.Robots.Pilote)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
+local MembreService = require(script.Parent.MembreService)
 local PiloteService = require(script.Parent.PiloteService)
 local PreferencesService = require(script.Parent.PreferencesService)
 
@@ -44,7 +49,8 @@ local suivis: { [Player]: Suivi } = {}
 -- Partie en cours : son camp et sa place de départ.
 export type Ordre = { Equipe: number?, Depart: CFrame? }
 -- Posés par PartieService : quel robot donner à ce joueur (nil : aucun, il regarde), et si l'on revient quand on est détruit.
-local arbitre: ((Player) -> Ordre?)? = nil
+-- `carcasse` : il voudrait remonter dans une épave.
+local arbitre: ((Player, boolean) -> Ordre?)? = nil
 local revient: ((Player) -> boolean)? = nil
 local dossier: Folder
 
@@ -56,7 +62,7 @@ function RobotService.depart(carte: Plan.Carte, equipe: number?): CFrame
 		local proche = math.huge
 		for _, modele in dossier:GetChildren() do
 			local r = (modele :: Model).PrimaryPart
-			if r and not Modes.allies(equipe, modele:GetAttribute("Equipe") :: number?) then
+			if r and not modele:GetAttribute("Detruit") and not Modes.allies(equipe, modele:GetAttribute("Equipe") :: number?) then
 				proche = math.min(proche, (r.Position - depart.Position).Magnitude)
 			end
 		end
@@ -149,25 +155,66 @@ end
 
 local retirer: (Player) -> ()
 
-local function creer(joueur: Player)
+-- Ce robot est cette épave : les mêmes pattes, plus celles qui traînent autour s'il lui en manque trop pour marcher.
+local function relever(modele: Model, epave: MembreService.Objet)
+	local f = epave.Fiche
+	local x = Combat.Carcasse
+	local outils = (f:GetAttribute("Outils") or Modifs.Pinces) :: string
+	local pattes = (f:GetAttribute("Pattes") or "99999999") :: string
+	local origines: { [number]: string } = {}
+	for i = 1, #pattes do
+		origines[i] = f:GetAttribute(`Patte{i}`) :: string
+	end
+	MembreService.prendre(epave)
+	while true do
+		local etat = Equilibre.etat(pattes)
+		local i = if etat.Restantes < x.Pattes or not etat.Debout then Equilibre.placeVide(etat.Absentes) else nil
+		if not i then
+			break
+		end
+		local o = MembreService.autour(epave.Position, x.Autour)
+		if o then
+			MembreService.prendre(o)
+		end
+		-- Aucune autour : une patte toute simple, aux couleurs de l'épave.
+		pattes = pattes:sub(1, i - 1) .. "9" .. pattes:sub(i + 1)
+		outils = Modifs.changer(outils, i, if o then o.Fiche:GetAttribute("Outil") :: string? else nil)
+		origines[i] = if o then o.Fiche:GetAttribute("Equipement") :: string else nil :: any
+	end
+	CombatService.carcasse(modele, pattes, outils, origines)
+end
+
+-- `epave` : il prend celle-là, à sa place, au lieu d'un robot neuf.
+local function creer(joueur: Player, epave: MembreService.Objet?)
 	local carte = CarteService.carteDe(joueur)
 	if suivis[joueur] or #carte.Departs == 0 or not joueur:IsDescendantOf(Players) then
 		return
 	end
 	local ordre: Ordre? = {}
 	if arbitre then
-		ordre = arbitre(joueur)
+		ordre = arbitre(joueur, epave ~= nil)
 	end
 	if not ordre then
 		return
 	end
 	PiloteService.rentrer(joueur)
-	local depart = ordre.Depart or RobotService.depart(carte, ordre.Equipe)
-	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart, ordre.Equipe, PreferencesService.robot(joueur))
-	CombatService.inscrire(modele, joueur, function()
-		retirer(joueur)
-		creer(joueur)
-	end)
+	local depart
+	if epave then
+		local p = epave.Position - carte.Centre
+		local ici = murs[carte.Nom]
+		local pieds = ici:degager(Vector3.new(p.X, ici:sol(p.X, p.Z, p.Y + 1) or 0, p.Z), Murs.Robot)
+		local couchee = epave.Fiche:GetAttribute("Place") :: CFrame?
+		local avant = if couchee then couchee.LookVector else Vector3.zAxis
+		depart = RobotService.surPieds(carte, CFrame.new(pieds) * CFrame.Angles(0, math.atan2(-avant.X, -avant.Z), 0))
+	else
+		depart = ordre.Depart or RobotService.depart(carte, ordre.Equipe)
+	end
+	local equipement = if epave then epave.Fiche:GetAttribute("Equipement") :: string? else PreferencesService.robot(joueur)
+	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart, ordre.Equipe, equipement)
+	CombatService.inscrire(modele, joueur, function() end)
+	if epave then
+		relever(modele, epave)
+	end
 	RobotService.placer(modele)
 	racine:SetNetworkOwner(joueur)
 	suivis[joueur] = { Turbos = Modifs.turbos(Modifs.lire(modele:GetAttribute("Equipement"))), Carte = carte, Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Doute = nil, Sol = os.clock(), BonneSol = depart }
@@ -279,7 +326,7 @@ local function elancer(suivi: Suivi, vers: Vector3)
 	end
 end
 
-function RobotService.arbitrer(faire: (Player) -> Ordre?, retour: (Player) -> boolean)
+function RobotService.arbitrer(faire: (Player, boolean) -> Ordre?, retour: (Player) -> boolean)
 	arbitre, revient = faire, retour
 end
 
@@ -302,6 +349,16 @@ end
 -- Place au sol de cette carte (vue de son centre), à la hauteur d'un robot.
 function RobotService.surPieds(carte: Plan.Carte, place: CFrame): CFrame
 	return place + carte.Centre + Vector3.new(0, Arachnide.Racine.Hauteur, 0)
+end
+
+-- Le pilote à pied remonte dans l'épave la plus proche.
+local function monter(joueur: Player)
+	local moi = PiloteService.debout(joueur)
+	local epave = if moi then MembreService.autour(moi, Combat.Carcasse.Portee, "Epave") else nil
+	if epave then
+		retirer(joueur) -- ce qui restait de son robot
+		creer(joueur, epave)
+	end
 end
 
 function RobotService.robotDe(joueur: Player): Model?
@@ -330,6 +387,10 @@ function RobotService.demarrer()
 	entree.Name = "Entree"
 	entree.OnServerEvent:Connect(finirEntree)
 	entree.Parent = ReplicatedStorage
+	local carcasse = Instance.new("RemoteEvent")
+	carcasse.Name = "Carcasse"
+	carcasse.OnServerEvent:Connect(monter)
+	carcasse.Parent = ReplicatedStorage
 
 	-- Un robot neuf dans chaque arène, aucun dans le hangar.
 	CarteService.surChangement(function(joueur)
@@ -340,14 +401,25 @@ function RobotService.demarrer()
 	end)
 	Players.PlayerRemoving:Connect(retirer)
 	-- Robot détruit : son pilote en sort.
-	CombatService.surDestruction(function(modele)
+	CombatService.surDestruction(function(modele, auteur)
 		local retour = revient
 		for joueur, suivi in suivis do
 			if suivi.Racine.Parent == modele then
-				PiloteService.sortir(joueur, suivi.Racine.CFrame, if not retour or retour(joueur) then Pilote.Retour else nil)
+				if not PiloteService.sortir(joueur, suivi.Racine.CFrame, not retour or retour(joueur), auteur) then
+					-- Pas de personnage en ce moment : le robot neuf vient tout seul.
+					task.delay(Pilote.Retour, function()
+						if suivis[joueur] == suivi then
+							RobotService.refaire(joueur)
+						end
+					end)
+				end
 				break
 			end
 		end
+	end)
+	PiloteService.surFin(function(joueur)
+		RobotService.refaire(joueur)
+		PiloteService.rentrer(joueur) -- pas de robot pour lui : il regarde, dans le public
 	end)
 	task.spawn(function()
 		while true do

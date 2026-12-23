@@ -236,10 +236,11 @@ local function placer(dt: number)
 			end
 		end
 		local lance = lances[j]
-		if lance and not captif and temps - lance < VOL and (temps - lance < 0.4 or c.Racine.AssemblyLinearVelocity.Magnitude > 14) then
+		local mort = j:GetAttribute("Mort") == true
+		if mort or (lance and not captif and temps - lance < VOL and (temps - lance < 0.4 or c.Racine.AssemblyLinearVelocity.Magnitude > 14)) then
 			changer(c, "Lance")
 			local tronc = c.Racine.CFrame * c.Base.Dans * c.Base.Ici:Inverse()
-			c.Poses = Posture.articuler(c.Gabarit, tronc, Pilote.pendre(c.Gabarit.R6, tronc:VectorToObjectSpace(c.Racine.AssemblyLinearVelocity), temps + c.Rang, 1))
+			c.Poses = Posture.articuler(c.Gabarit, tronc, Pilote.pendre(c.Gabarit.R6, tronc:VectorToObjectSpace(c.Racine.AssemblyLinearVelocity), temps + c.Rang, if mort then 0 else 1)) -- mort, tout pend
 			continue
 		end
 		lances[j] = nil

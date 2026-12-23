@@ -236,9 +236,23 @@ local function monter(modele: Model)
 	local habit = RobotPieces.habit(modele)
 	local assemblage = RobotPieces.assembler(coque, source, nom, habit)
 	local pieces = assemblage.Pieces
+	-- Une carcasse remise en marche fume et crache des étincelles.
+	local fume = false
+	local function fumer()
+		if modele:GetAttribute("Carcasse") and not fume then
+			fume = true
+			for _, piece in pieces do
+				if piece.Part.Name == "Corps_Coque" then
+					EffetsController.agoniser(piece.Part)
+				end
+			end
+		end
+	end
+	fumer()
+	modele:GetAttributeChangedSignal("Carcasse"):Connect(fumer)
 	-- Une patte est remise : elle glisse de la pince (ou du sol) jusqu'à sa hanche.
 	local function remettre(v: Visuel, i: number)
-		v.Habit = RobotPieces.habit(modele) -- cette patte vient avec son outil
+		v.Habit = RobotPieces.habit(modele) -- cette patte vient avec son outil, son blindage et ses couleurs
 		RobotPieces.patte(coque, source, nom, i, v.Habit, v.Pieces)
 		local marche: any = v.Marche
 		local place = marche:place(i, marche.position, marche.lacet)

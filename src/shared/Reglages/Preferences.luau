@@ -58,7 +58,7 @@ Preferences.Actions = {
 	{ Cle = "Sprint", Texte = "Courir (maintenir)", Clavier = "LeftShift", Manette = "ButtonR1" },
 	{ Cle = "Mode", Texte = "Changer de laser", Clavier = "C", Manette = "DPadRight" },
 	{ Cle = "Grenade", Texte = "Grenade", Clavier = "T", Manette = "DPadUp" },
-	{ Cle = "Remettre", Texte = "Se remettre une patte", Clavier = "G", Manette = "DPadDown" },
+	{ Cle = "Remettre", Texte = "Remettre une patte, piloter une carcasse", Clavier = "G", Manette = "DPadDown" },
 	{ Cle = "Emote", Texte = "Émotes", Clavier = "V", Manette = "ButtonY" },
 	{ Cle = "Invoquer", Texte = "Menu des modes de jeu", Clavier = "B", Manette = "DPadLeft" },
 	{ Cle = "Hangar", Texte = "Retour au hangar", Clavier = "L", Manette = "" },

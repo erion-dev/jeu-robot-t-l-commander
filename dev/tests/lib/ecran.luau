@@ -168,6 +168,8 @@ function objet.__index(o: any, cle: string): any
 	end)
 	if ok then
 		return valeur
+	elseif cle == "Position" and i.Vrai:IsA("BasePart") then
+		return o.CFrame.Position
 	end
 	return methodes.FindFirstChild(o, cle) or error(`{i.Vrai.ClassName} n'a rien qui s'appelle {cle}`)
 end
@@ -253,6 +255,8 @@ local function noeud(chemin: string): any
 						table.insert(ecran.envois, { evenement, ... })
 					end }
 				end
+			elseif chemin == "src" and ecran.communs[nom] then
+				return ecran.communs[nom]
 			end
 			return noeud(if nom == "Shared" and chemin == "src" then "src/shared" else `{chemin}/{nom}`)
 		end,
@@ -277,7 +281,7 @@ local env: { [string]: any } = {
 	workspace = setmetatable({}, { __index = function(_, nom)
 		return assert(ecran.services.Workspace, "workspace à imiter")[nom]
 	end }),
-	game = { GetService = function(_, nom: string): any
+	game = { IsLoaded = function() return true end, GetService = function(_, nom: string): any
 		return if nom == "ReplicatedStorage" then noeud("src") else assert(ecran.services[nom], `service {nom} à imiter`)
 	end },
 }

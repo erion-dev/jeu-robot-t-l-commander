@@ -26,7 +26,7 @@ local SonController = require(script.Parent.SonController)
 
 local DecorController = {}
 
-local ATTENTE = 9 -- secondes d'écran noir au plus, le temps que le décor arrive
+local ATTENTE = 5 -- secondes d'écran noir au plus, le temps que le décor arrive
 local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
@@ -50,6 +50,9 @@ type Prete = {
 local joueur = Players.LocalPlayer
 local parent: Folder
 local pretes: { [string]: Prete } = {}
+local chantiers: { [string]: boolean } = {} -- décors en train d'être montés
+local tranquille: { [string]: boolean } = {} -- ceux qu'on monte d'avance, un peu à chaque image, pour ne pas saccader
+local PAQUET = 12 -- pièces de décor par image, dans ce cas
 local actuelle: Prete?
 local numero = 0 -- voyage en cours : un plus récent l'annule
 local rideau: Frame
@@ -391,6 +394,13 @@ local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
 	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Coups = {}, Bruits = {} }
+	local faites = 0
+	local function souffler()
+		faites += 1
+		if tranquille[c.Nom] and faites % PAQUET == 0 then
+			task.wait()
+		end
+	end
 	local source = charger("Decor", DecorFiche.Pieces)
 	if source then
 		-- Les grandes pièces de la fonderie et des abysses ont leur modèle : on ne l'attend que pour y aller.
@@ -416,6 +426,7 @@ local function construire(c: Plan.Carte): Prete
 			end
 		end
 		for i, p in c.Pieces do
+			souffler()
 			local cadre = p.Cadre + c.Centre
 			local anime: Anime? = if p.Anime then {
 				Haut = p.Taille.Y / 1.1, -- course du marteau-pilon
@@ -458,6 +469,7 @@ local function construire(c: Plan.Carte): Prete
 		for _, r in c.Robots do
 			local k = Vector3.one * r.Echelle
 			for _, x in r.Segments do
+				souffler()
 				local cadre = (r.Cadre + c.Centre) * (x.Cadre.Rotation + x.Cadre.Position * r.Echelle)
 				for _, piece in robot:GetChildren() do
 					if piece:GetAttribute("Segment") == x.Segment then
@@ -549,6 +561,34 @@ local function sonner(prete: Prete, oui: boolean)
 	end
 end
 
+-- Le décor de cette carte, monté une seule fois même si on le demande deux fois en même temps.
+local function monter(c: Plan.Carte): Prete
+	while chantiers[c.Nom] do
+		task.wait()
+	end
+	local prete = pretes[c.Nom]
+	if not prete then
+		chantiers[c.Nom] = true
+		local ok, resultat = pcall(construire, c)
+		chantiers[c.Nom] = nil
+		if not ok then
+			error(resultat, 0)
+		end
+		prete = resultat
+		pretes[c.Nom] = prete
+	end
+	return prete
+end
+
+-- On va sans doute partir pour cette carte : son décor se monte d'avance, l'écran noir dure d'autant moins.
+function DecorController.preparer(nom: string)
+	local c = Liste.Cartes[nom]
+	if c and not pretes[nom] and not chantiers[nom] then
+		tranquille[nom] = true
+		task.spawn(monter, c)
+	end
+end
+
 local function voyager()
 	numero += 1
 	local ici = numero
@@ -564,14 +604,13 @@ local function voyager()
 		actuelle = nil
 	end
 	local fini = false
+	tranquille[c.Nom] = nil -- s'il se montait sans se presser, il finit tout de suite
 	task.spawn(function()
-		local prete = pretes[c.Nom]
-		if not prete then
-			prete = construire(c)
-			pretes[c.Nom] = pretes[c.Nom] or prete
-			prete = pretes[c.Nom]
-		end
-		if numero == ici then
+		local ok, resultat = pcall(monter, c)
+		if not ok then
+			warn(`[DecorController] {resultat}`) -- sans décor, on joue quand même : jamais de noir pour ça
+		elseif numero == ici then
+			local prete: Prete = resultat
 			prete.Dossier.Parent = parent
 			actuelle = prete
 			sonner(prete, true)
@@ -583,7 +622,7 @@ local function voyager()
 	while numero == ici and os.clock() - debut < ATTENTE do
 		local personnage = joueur.Character
 		local racine = if personnage then personnage:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		if fini and racine and (racine.Position - c.Centre).Magnitude < 200 then
+		if fini and racine and Liste.dessus(c, racine.Position) then
 			break
 		end
 		task.wait()

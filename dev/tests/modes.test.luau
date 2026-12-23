@@ -69,7 +69,7 @@ ecran.modules["src/client/Controllers/DecorController.luau"] = { arene = functio
 	return ici ~= Liste.Accueil
 end, carte = function()
 	return Liste.Cartes[ici]
-end }
+end, preparer = function() end }
 
 local parties = ecran.creer("Folder")
 local arenes = {}

@@ -41,6 +41,9 @@ local CHOIX = 1.2 -- secondes entre deux choix d'adversaire
 local PARTAGE = 14 -- un adversaire déjà pris par un autre robot IA paraît plus loin d'autant
 local FETE = 4 -- secondes où un robot IA fête sa victoire, le temps que le pilote éjecté s'éloigne
 local FETES = { "Victoire", "Muscles", "Danse", "Toupie" }
+local PROIE = 14 -- studs : un adversaire plus près que ça passe avant le pilote qu'il a fait sortir de son robot
+local TRAQUE = 120 -- pour le tuer, il quitte la zone où on l'envoie s'il est à moins de cette distance
+local TIR = 5 -- secondes au plus entre deux salves quand il le poursuit
 local CHASSE = 45 -- studs : jusqu'où il va chercher un pilote à pied, quand il n'a personne à combattre
 local DEVANT, COTE = 8, 3.3 -- place qu'il lui faut devant lui, et de chaque côté
 
@@ -204,7 +207,7 @@ local function libre(p: Pilote, vers: Vector3): boolean
 	return true
 end
 
-local function cible(p: Pilote): BasePart?
+local function adversaire(p: Pilote): BasePart?
 	local avant = p.Cible
 	if avant and os.clock() < p.Choix and avant:IsDescendantOf(workspace) and CombatService.vivant(avant) then
 		return avant.PrimaryPart
@@ -230,6 +233,17 @@ local function cible(p: Pilote): BasePart?
 	end
 	p.Cible, p.Choix = choix, os.clock() + CHOIX * (0.8 + 0.4 * alea())
 	return if choix then choix.PrimaryPart else nil
+end
+
+-- Qui il attaque : un adversaire tout près, sinon le pilote qu'il a fait sortir de son robot (vrai), qui n'en aura un neuf qu'une fois
+-- tué, sinon l'adversaire le plus proche. Il lui laisse d'abord le temps de sa petite fête pour s'éloigner.
+local function cible(p: Pilote): (BasePart?, boolean)
+	local robot = adversaire(p)
+	local proie = if os.clock() >= p.Fete then PiloteService.proie(p.Modele) else nil
+	if proie and not (robot and (robot.Position - p.Racine.Position).Magnitude < PROIE) then
+		return proie, true
+	end
+	return robot, false
 end
 
 -- Chemin vers ce point, calculé une fois pour tous ceux qui y vont. nil : pas encore.
@@ -308,7 +322,7 @@ end
 local function penser(p: Pilote, dt: number)
 	local maintenant = os.clock()
 	local n = p.Niveau
-	local but = cible(p)
+	local but, traque = cible(p)
 	local moi = p.Racine.Position
 	local centre = p.Carte.Centre
 	local voulu: Vector3 = Cerveau.decider(p.Cerveau, moi - centre, but and but.Position - centre, maintenant, alea, p.Carte.Bord)
@@ -316,11 +330,15 @@ local function penser(p: Pilote, dt: number)
 	local direct = true
 	-- La partie l'envoie quelque part (rejoindre la zone) : il y va, et se bat en chemin avec ceux qui sont à portée.
 	local envoi: Vector3? = nil
-	if guide then
+	if guide and not (traque and but and (but.Position - moi).Magnitude < TRAQUE) then
 		envoi = guide(p.Modele, moi)
 	end
 	local vers3 = envoi or (if but then but.Position else nil)
-	if envoi then
+	if traque and but and not envoi then
+		-- Après un pilote à pied : droit sur lui, sans reculer ni tourner autour, à pleine vitesse même pour le plus lent.
+		local ecart = (but.Position - moi) * Vector3.new(1, 0, 1)
+		voulu = if ecart.Magnitude > 4 then ecart.Unit else Vector3.zero
+	elseif envoi then
 		local ecart = (envoi - moi) * Vector3.new(1, 0, 1)
 		voulu = if ecart.Magnitude > 2 then ecart.Unit else Vector3.zero
 	end
@@ -348,7 +366,7 @@ local function penser(p: Pilote, dt: number)
 	if fete then
 		voulu = Vector3.zero
 	end
-	voulu = (voulu :: Vector3) * n.Allure
+	voulu = (voulu :: Vector3) * (if traque then 1 else n.Allure)
 	local vole = false
 	if but then
 		local ecart = (but.Position - moi) * Vector3.new(1, 0, 1)
@@ -377,7 +395,7 @@ local function penser(p: Pilote, dt: number)
 	end
 	-- Loin de là où il va, il court comme un joueur ; pas le plus facile. Une fois parti, il court jusqu'à être tout près.
 	local reste = if vers3 then ((vers3 - moi) * Vector3.new(1, 0, 1)).Magnitude else 0
-	local court = n.Allure >= 1 and reste > (if p.Conduite.Court then 16 else 26)
+	local court = if traque then reste > 7 else n.Allure >= 1 and reste > (if p.Conduite.Court then 16 else 26)
 	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, lieux[p.Carte.Nom], vole, court)
 	if p.Modele:GetAttribute("Etourdi") or p.Modele:GetAttribute("Gele") then
 		return -- sonné (son bouclier vient de se briser), ou la partie n'a pas commencé
@@ -480,7 +498,7 @@ local function penser(p: Pilote, dt: number)
 	end
 	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
-			p.Tir = maintenant + math.max(n.Tir * (0.8 + 0.4 * alea()), Modifs.canon(Modifs.lire(p.Modele:GetAttribute("Equipement"))).Recharge + 2.5)
+			p.Tir = maintenant + math.max((if traque then math.min(n.Tir, TIR) else n.Tir) * (0.8 + 0.4 * alea()), Modifs.canon(Modifs.lire(p.Modele:GetAttribute("Equipement"))).Recharge + 2.5)
 			p.Vise = Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * n.Erreur * 0.6
 			CombatService.chauffer(p.Modele, if alea() < 0.6 then "Rafale" else "Continu")
 		else
