@@ -14,6 +14,7 @@ local DecorFiche = require(Shared.Cartes.DecorFiche)
 local Liste = require(Shared.Cartes.Liste)
 local Plan = require(Shared.Cartes.Plan)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
+local PreferencesController = require(script.Parent.PreferencesController)
 local RobotPieces = require(script.Parent.RobotPieces)
 
 local DecorController = {}
@@ -25,7 +26,8 @@ local NOIR = Color3.fromRGB(12, 13, 16)
 
 type Anime = { Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number }
 type Panneau = { Carte: string, Texte: TextLabel }
-type Prete = { Dossier: Folder, Animes: { Anime }, Ondes: { { Part: BasePart, Cadre: CFrame, Phase: number } }, Panneaux: { Panneau } }
+type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number }
+type Prete = { Dossier: Folder, Tubes: { Tube }, Animes: { Anime }, Ondes: { { Part: BasePart, Cadre: CFrame, Phase: number } }, Panneaux: { Panneau } }
 
 local joueur = Players.LocalPlayer
 local parent: Folder
@@ -101,8 +103,8 @@ local function forme(taille: Vector3, cadre: CFrame, couleur: Color3, matiere: E
 	return p
 end
 
-local function eclairer(c: Plan.Carte, dossier: Folder)
-	for _, l in c.Lampes do
+local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube })
+	for i, l in c.Lampes do
 		local place = l.Place + c.Centre
 		local vers = l.Vers
 		local p = forme(Vector3.one * 0.2, CFrame.new(place), BLANC, Enum.Material.SmoothPlastic, dossier)
@@ -125,6 +127,24 @@ local function eclairer(c: Plan.Carte, dossier: Folder)
 		lampe.Brightness = l.Force
 		lampe.Shadows = l.Ombre == true and not LEGER
 		lampe.Parent = p
+		local tube = if l.Tube then forme(l.Tube, CFrame.new(place), l.Couleur, Enum.Material.Neon, dossier) else nil
+		if l.Clignote then
+			table.insert(tubes, { Lumiere = lampe, Force = l.Force, Part = tube, Couleur = l.Couleur, Phase = i * 7.3 })
+		end
+	end
+end
+
+-- Bruit de fond de la carte.
+local function bruiter(c: Plan.Carte, dossier: Folder)
+	local nom = c.Ambiance.Son
+	if nom then
+		local son = Instance.new("Sound")
+		son.Name = "Fond"
+		son.SoundId = `rbxassetid://{(Assets.Sons :: any)[nom]}`
+		son.Looped = true
+		son.Volume = 0.3
+		son.SoundGroup = PreferencesController.sons()
+		son.Parent = dossier
 	end
 end
 
@@ -207,7 +227,7 @@ end
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
-	local prete: Prete = { Dossier = dossier, Animes = {}, Ondes = {}, Panneaux = {} }
+	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {} }
 	local source = charger()
 	if source then
 		local parNom: { [string]: { Instance } } = {}
@@ -261,7 +281,8 @@ local function construire(c: Plan.Carte): Prete
 			end
 		end
 	end
-	eclairer(c, dossier)
+	eclairer(c, dossier, prete.Tubes)
+	bruiter(c, dossier)
 	flotter(c, dossier)
 	for _, porte in c.Portes do
 		ouvrir(porte, c.Centre, prete)
@@ -342,6 +363,17 @@ local function annoncer(c: Plan.Carte, ici: number)
 	end)
 end
 
+local function sonner(prete: Prete, oui: boolean)
+	local son = prete.Dossier:FindFirstChild("Fond") :: Sound?
+	if son then
+		if oui then
+			son:Play()
+		else
+			son:Stop()
+		end
+	end
+end
+
 local function voyager()
 	numero += 1
 	local ici = numero
@@ -352,6 +384,7 @@ local function voyager()
 	ciel(c.Ambiance)
 	cacher(c.Nom)
 	if actuelle then
+		sonner(actuelle, false)
 		actuelle.Dossier.Parent = nil
 		actuelle = nil
 	end
@@ -366,6 +399,7 @@ local function voyager()
 		if numero == ici then
 			prete.Dossier.Parent = parent
 			actuelle = prete
+			sonner(prete, true)
 			compter()
 		end
 		fini = true
@@ -447,6 +481,16 @@ local function animer()
 			else CFrame.Angles(0, math.sin(t * 0.35 + a.Phase) * 0.5, 0)
 		for _, x in a.Parts do
 			x.Part.CFrame = a.Cadre * tour * x.Place
+		end
+	end
+	-- Tubes en fin de vie : allumés, avec par moments une rafale de coupures. Jamais un vrai clignotement régulier.
+	for _, x in prete.Tubes do
+		local u = (t + x.Phase) % 6.1
+		local allume = if u < 0.7 then 0.45 + math.abs(math.noise(t * 5, x.Phase)) else 1
+		allume = math.clamp(allume, 0.45, 1)
+		x.Lumiere.Brightness = x.Force * allume
+		if x.Part then
+			x.Part.Color = x.Couleur:Lerp(NOIR, 0.75 * (1 - allume))
 		end
 	end
 	for _, onde in prete.Ondes do

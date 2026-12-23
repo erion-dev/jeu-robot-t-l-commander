@@ -18,7 +18,7 @@ local ViseeController = {}
 
 local PORTEE = 500
 -- Vue de derrière
-local HAUTEUR = 8 -- point suivi, au-dessus du corps
+local SERRE = 0.6 -- grosseur de la caméra, pour les murs
 local REPLACER = 0.8 -- secondes sans tourner la vue avant qu'elle revienne dans le dos du robot
 local REPLACER_MAX = math.rad(125) -- pas quand il recule vers nous
 local DISTANCE_MIN = 12
@@ -28,7 +28,7 @@ local joueur = Players.LocalPlayer
 local racine: BasePart?
 local lacet, site = 0, 0
 local canon: CFrame?
-local suivi: Vector3? -- point suivi, lissé
+local suivi: Vector3? -- sol sous le robot, lissé
 local libre = false -- un menu est ouvert : la souris n'est plus prise
 local lacetVue, regardeA = 0, 0
 local regardAvant: Vector3? -- direction de la vue à l'image d'avant
@@ -191,14 +191,14 @@ end
 
 -- Vue de derrière : garde l'orientation choisie avec la souris, le doigt ou le manche, et suit le robot.
 local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: number)
-	local zoom = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, 16, 34)
-	local but = corps.Position + Vector3.new(0, HAUTEUR, 0)
+	local zoom = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, Regard.Pres, Regard.Loin)
+	local but = corps.Position
 	local avant = suivi or but
 	if (avant - but).Magnitude > 15 then
 		avant = but
 	end
-	local point = avant:Lerp(but, 1 - math.exp(-14 * dt))
-	suivi = point
+	local sol = avant:Lerp(but, 1 - math.exp(-14 * dt))
+	suivi = sol
 
 	local rotation = camera.CFrame.Rotation
 	local regard = rotation.LookVector
@@ -229,8 +229,14 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 	lacetVue = math.atan2(-regard.X, -regard.Z)
 	regardAvant = regard
 
-	-- Un mur derrière le robot rapproche la caméra.
-	local touche = workspace:Spherecast(point, 0.6, regard * -zoom, murs)
+	-- Le point regardé est au-dessus du robot ; un plafond ou un mur l'en rapproche, un mur derrière lui rapproche la caméra.
+	local milieu = sol + Vector3.new(0, Regard.Corps + 1, 0)
+	local point = Regard.point(sol, regard, zoom)
+	local monte = workspace:Spherecast(milieu, SERRE, point - milieu, murs)
+	if monte then
+		point = milieu + (point - milieu).Unit * monte.Distance
+	end
+	local touche = workspace:Spherecast(point, SERRE, regard * -zoom, murs)
 	local distance = if touche then math.max(touche.Distance, 5) else zoom
 	camera.CFrame = rotation + point - regard * distance
 	camera.Focus = CFrame.new(point)

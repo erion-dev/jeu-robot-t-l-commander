@@ -7,7 +7,7 @@
 local roblox = require("@lune/roblox")
 local serde = require("@lune/serde")
 local load = require("./lib/load")
-local Vector3 = roblox.Vector3
+local Vector3, CFrame = roblox.Vector3, roblox.CFrame
 local Preferences = load("src/shared/Reglages/Preferences.luau")
 local Regard = load("src/shared/Reglages/Regard.luau")
 
@@ -98,5 +98,39 @@ for _ = 1, 500 do
 end
 local _, haut = Regard.ajuster(vers(0, 1.3), vers(0, 1.38), 3, false)
 assert(haut <= math.rad(80) + 1e-6, "la vue passe par-dessus la tête")
+
+-- Le viseur n'est jamais dans le robot : à toutes les hauteurs de regard et à toutes les distances, la tête, le canon et le corps
+-- restent sous le centre de l'écran, vus de la caméra, avec de la place pour le plus grand viseur ordinaire.
+local Plan = load("src/shared/Cartes/Plan.luau")
+local Fiche = load("src/shared/Robots/ArachnideFiche.luau")
+local Arachnide = load("src/shared/Robots/Arachnide.luau")
+local pire = math.huge
+for degres = -80, 80, 5 do
+	local s = math.rad(degres)
+	local c = Plan.carte("Essai", "", "", Vector3.zero, { Rayon = 10 }, 10, 10)
+	Plan.robot(c, CFrame.new(), 1, { Site = s })
+	local regard = CFrame.fromOrientation(s, 0, 0)
+	for _, recul in { 16, 24, 34 } do
+		local point = Regard.point(Vector3.zero, regard.LookVector, recul)
+		local camera = point - regard.LookVector * recul
+		for _, x in c.Robots[1].Segments do
+			for _, piece in Fiche.Pieces do
+				if piece.Segment == x.Segment and not x.Segment:find("Pince") then
+					for i = 0, 7 do
+						local coin = piece.Centre + piece.Taille * Vector3.new(i % 2 - 0.5, i // 2 % 2 - 0.5, i // 4 - 0.5) * 0.92
+						local p = x.Cadre * (if x.Segment == "Tete" then Arachnide.ReduireTete(coin) else coin) - camera
+						local devant = p:Dot(regard.LookVector)
+						if devant > 0.5 then
+							pire = math.min(pire, -p:Dot(regard.UpVector) / devant)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+-- À 70 degrés de champ de vision, l'écran monte à 0,7 : 0,04 fait 31 points sur un écran de 1080.
+assert(pire > 0.04, `le robot monte jusqu'au viseur ({pire})`)
+print(`viseur : le robot reste au moins {math.floor(pire / 0.7 * 540)} points sous le centre (écran de 1080)`)
 
 print("reglages : OK")

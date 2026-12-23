@@ -4,6 +4,7 @@
 local Reglages = require(script.Parent.Arachnide)
 local Combat = require(script.Parent.Combat)
 local Equilibre = require(script.Parent.Equilibre)
+local Obstacle = require(script.Parent.Obstacle)
 local Turbo = require(script.Parent.Turbo)
 
 export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat }
@@ -15,6 +16,8 @@ local TOMBE = 0.2 -- allure maximum pendant une chute : il rampe
 local ESPACE = 9.5 -- distance gardée entre deux robots : leurs pattes ne se mélangent pas
 local ESPACE_ELAN = 7.5 -- pendant un élan : il vient percuter
 local ECARTE = 5 -- studs par seconde, au plus, pour s'écarter
+local BOITE = Reglages.Racine.Taille - Vector3.new(0.6, 0.6, 0.6) -- ce qu'on glisse devant lui pour voir s'il passe
+local PLACE_ELAN = 2 -- studs libres qu'il faut pour s'élancer
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
 	{ Vector3.zero, Vector3.new(2.6, 0, 2.6), Vector3.new(-2.6, 0, 2.6), Vector3.new(2.6, 0, -2.6), Vector3.new(-2.6, 0, -2.6) }
@@ -79,11 +82,16 @@ function Conduite.sauter(c: Conduite, r: BasePart): boolean
 	return r.Parent ~= nil and libre(r.Parent) and Turbo.sauter(c.Turbo)
 end
 
-function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3): boolean
-	return r.Parent ~= nil and vers.Magnitude > 0.1 and libre(r.Parent, true) and Turbo.dash(c.Turbo, vers.Unit)
+-- Élan : tout droit, à vitesse constante, et il s'arrête net contre un mur. Collé à un mur, il ne part pas.
+function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3, rayon: RaycastParams): boolean
+	if r.Parent == nil or vers.Magnitude < 0.1 or not libre(r.Parent, true) then
+		return false
+	end
+	local place = Obstacle.libre(r.CFrame, BOITE, vers.Unit, PLACE_ELAN, rayon)
+	return place >= PLACE_ELAN and Turbo.dash(c.Turbo, vers.Unit)
 end
 
--- `voulu` : direction dans le monde, longueur 0 à 1. `turbo` : saut maintenu, pour voler.
+-- `voulu` : direction dans le monde, longueur 0 à 1. `turbo` : saut maintenu, pour voler. `rayon` : voir Obstacle.filtre.
 function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, rayon: RaycastParams, turbo: boolean?)
 	local modele = r.Parent
 	local moteur = r:FindFirstChild("Moteur") :: LinearVelocity?
@@ -132,6 +140,16 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 
 	if not montee and not modele:GetAttribute("Prise") then
 		c.Vitesse = ecarter(modele, r, c.Vitesse, if c.Turbo.Dash > 0 then ESPACE_ELAN else ESPACE)
+	end
+
+	-- Jamais dans un mur, quelle que soit la vitesse.
+	local gene
+	c.Vitesse, gene = Obstacle.glisser(r.CFrame, BOITE, c.Vitesse, dt, rayon)
+	if gene and c.Turbo.Dash > 0 then
+		c.Turbo.Dash = 0
+		if c.Vitesse.Magnitude > Reglages.Vitesse then
+			c.Vitesse = c.Vitesse.Unit * Reglages.Vitesse
+		end
 	end
 
 	-- Le robot marche tout de suite dans la bonne direction et se tourne en chemin.

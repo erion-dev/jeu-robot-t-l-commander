@@ -19,6 +19,8 @@
   Tronc et Pattes) sont peintes par `tools/modeles/peinture.py`. Retoucher la peinture seule :
   `arachnide.py --repeindre`, puis `envoyer_modele.py Arachnide` (le dépliage change avec la forme).
   L'envoi écrit aussi `assets/Surfaces.model.json` (`--textures` : textures seules).
+- Caméra : `Regard.point` place le centre de l'écran au-dessus du robot vu de la caméra (vers le haut de l'image, pas vers le ciel) : le viseur n'est jamais dans le
+  robot, à aucun angle ni zoom (mesuré dans `reglages.test.luau`).
 - Visée : `Visee.luau` (pur) oriente la tourelle et le canon sans dépendre de la tête ; `ViseeController` gère
   la caméra (vue de derrière seulement) et le viseur ; `ViseeService` transmet la visée aux autres joueurs.
 - Tête réduite en jeu (`EchelleTete`, sans refaire le modèle).
@@ -31,9 +33,13 @@
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
 ## Cartes
-- Un hangar (`Hangar`, où l'on arrive à pied) et trois arènes : `Arene`, `Casse`, `Fonderie`. Une carte = un module de `src/shared/Cartes/`
+- Un hangar (`Hangar`, où l'on arrive à pied) et quatre arènes : `Arene`, `Casse`, `Fonderie`, `Entrepot` (sous-sol de béton sans fin, création originale). Une carte = un module de `src/shared/Cartes/`
   écrit avec `Plan` (pur) : blocs, pièces du décor, robots géants, lampes, départs, places de pilotes, largages d'armes, ambiance. L'ajouter
   aussi dans `Liste` et, pour y aller, donner un portail au hangar.
+- `Carte.Enclos` : là où un robot peut être (cercle ou rectangle). `Plan.dedans` et `Plan.ramener` s'en servent partout : écran, `RobotService`, `CarteService`,
+  objets. Les barrières invisibles sont dans `workspace.Barrieres.<carte>` : elles arrêtent les corps, pas les tirs. Le test vérifie que l'enceinte n'a aucun trou.
+- Tout déplacement forcé (élan, dash à pied) regarde devant avec `Obstacle` (`libre`, `glisser`) et s'arrête au mur ; jamais de force infinie.
+- `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : fond.
 - Hauteurs (testées) : un robot passe par-dessus jusqu'à 2,6 studs (`Plan.Marche`) ; un abri fait 4,6 ou plus (`Plan.Couvert`) ; rien entre les deux.
 - `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
   du joueur et des robots ; portails, événement `RetourHangar`). Un robot n'existe que dans une arène. Les pièces du décor y sont des boîtes
@@ -49,6 +55,8 @@
 - Une action du jeu se branche avec `PreferencesController.lier("Action", ...)`, jamais directement sur une touche, et le nom de sa touche à l'écran vient
   de `indice` ou `nomDe`. Nouvelle action : l'ajouter dans `Preferences.Actions`. Menu ou film ouvert : `bloquer(nom, oui)`.
 - Tous les sons passent par le groupe `PreferencesController.sons()` (volume). Viseur : `Reticule`. Sensibilité du stick et du doigt : `Regard`.
+- Dans une arène, on ne quitte pas son robot (seulement « Retour au hangar ») ; notre personnage est ancré au bord, dans le public. `TribuneController` lui met la
+  `Telecommande` dans les mains (bras pliés par `Posture.tenir`, manches qui suivent le robot), pour tous les joueurs de l'arène.
 - À pied : `MarcheController` (dash, traînée de tous les joueurs qui dashent). `CarteService` suit le trajet entre deux regards : un dash ne saute pas un portail.
 
 ## Cinématique d'ouverture

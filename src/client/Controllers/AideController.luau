@@ -20,7 +20,7 @@ local BLANC = Color3.new(1, 1, 1)
 -- Au clavier et à la manette, les touches sont celles des paramètres. Au doigt : le nom des boutons à l'écran.
 local TACTILE: { [string]: string } = {
 	Bouger = "Manche", Frapper = "COUP", Saisir = "ARRACHER", Lancer = "LANCER", Laser = "TIR", Mode = "RAFALE", Bloquer = "BLOQUER",
-	Sauter = "SAUT", Dash = "DASH", Grenade = "GRENADE", Remettre = "REMETTRE", Invoquer = "En haut", Quitter = "En haut",
+	Sauter = "SAUT", Dash = "DASH", Grenade = "GRENADE", Remettre = "REMETTRE", Invoquer = "En haut",
 	Hangar = "En haut", Reglages = "En haut", Cacher = "?",
 }
 -- Ordre de la liste. Le texte de certaines lignes change en jeu (voir `montrer`).
@@ -36,7 +36,6 @@ local LISTE = {
 	{ "Grenade", "Grenade" },
 	{ "Remettre", "Se remettre une patte" },
 	{ "Invoquer", "Invoquer un robot" },
-	{ "Quitter", "Lâcher la télécommande" },
 	{ "Hangar", "Retour au hangar" },
 	{ "Reglages", "Paramètres" },
 	{ "Cacher", "Cacher les touches" },

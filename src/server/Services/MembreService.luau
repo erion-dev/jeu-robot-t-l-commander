@@ -300,10 +300,12 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Ec
 					task.wait(1)
 				end
 				task.wait(Armes.Premiere)
+				local plafond = carte.Plafond
+				local haut = if plafond then plafond - 5 else 45
 				while CarteService.presents(carte.Nom) > 0 do
 					if nombre(carte) < Armes.Maximum then
 						tour = (tour + math.random(#Armes.AuSol - 1) - 1) % #Armes.AuSol + 1
-						local place = carte.Centre + carte.Largages[math.random(#carte.Largages)] + Vector3.new(0, 45, 0)
+						local place = carte.Centre + carte.Largages[math.random(#carte.Largages)] + Vector3.new(0, haut, 0)
 						MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
 					end
 					task.wait(Armes.Delai)
@@ -319,7 +321,7 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Ec
 				suivre(o)
 			elseif o.Etat == "Sol" then
 				local carte = Liste.ici(o.Position)
-				local perdu = o.Position.Y > Membre.HautMax or ((o.Position - carte.Centre) * Vector3.new(1, 0, 1)).Magnitude > carte.Limite - 8
+				local perdu = o.Position.Y > Membre.HautMax or not Plan.dedans(carte, o.Position - carte.Centre, 0)
 				local duree = if perdu then 3 elseif o.Genre == "Patte" then Membre.Duree elseif o.Genre == "Epave" then Membre.Epave.Duree else math.huge
 				if os.clock() - o.Sol > duree then
 					retirer(o, false)

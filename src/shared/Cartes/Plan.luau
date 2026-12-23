@@ -20,19 +20,33 @@ export type Bloc = {
 	Solide: boolean,
 	Contour: boolean?, -- contour d'une pièce du décor : caché dès que la pièce est dessinée
 	Barriere: boolean?, -- invisible ; arrête les robots et les joueurs, pas les tirs
+	Reflet: number?, -- brillance, 0 à 1 (flaque)
 }
 export type Piece = { Nom: string, Cadre: CFrame, Taille: Vector3, Teinte: Color3?, Lueur: Color3?, Anime: string? }
 export type Segments = { [string]: CFrame }
 -- Robot ou morceau de robot posé en décor. `Segments` : place de chaque segment, à l'échelle 1 ; « CuisseD », « CuisseG »... pour les pattes.
 export type Robot = { Cadre: CFrame, Echelle: number, Segments: { { Segment: string, Cadre: CFrame } }, Genre: string }
-export type Lampe = { Place: Vector3, Vers: Vector3?, Couleur: Color3, Portee: number, Force: number, Ombre: boolean?, Angle: number? }
+-- `Tube` : taille du tube allumé à montrer à cette place ; `Clignote` : il va bientôt lâcher.
+export type Lampe = {
+	Place: Vector3,
+	Vers: Vector3?,
+	Couleur: Color3,
+	Portee: number,
+	Force: number,
+	Ombre: boolean?,
+	Angle: number?,
+	Tube: Vector3?,
+	Clignote: boolean?,
+}
+export type Enclos = { Rayon: number } | { Min: Vector2, Max: Vector2 } -- rond, ou rectangle (X, Z)
 export type Porte = { Vers: string, Cadre: CFrame }
 export type Carte = {
 	Nom: string,
 	Titre: string,
 	Texte: string,
 	Centre: Vector3,
-	Limite: number, -- distance au centre qu'un robot ne dépasse jamais
+	Limite: number, -- distance au centre qu'un objet lancé ne dépasse pas
+	Enclos: Enclos, -- faces intérieures des murs : personne n'en sort
 	Bord: number, -- le robot IA et les armes restent en deçà
 	Blocs: { Bloc },
 	Pieces: { Piece },
@@ -43,6 +57,7 @@ export type Carte = {
 	Pilotes: { CFrame }, -- où se tiennent les joueurs
 	Largages: { Vector3 }, -- où tombent les armes
 	Ambiance: any,
+	Plafond: number?, -- hauteur du plafond ; nil : à ciel ouvert
 }
 
 local Plan = {
@@ -87,13 +102,14 @@ local CONTOURS: { [string]: { { any } } } = {
 	Tuyaux = {},
 }
 
-function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, limite: number, bord: number): Carte
+function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, enclos: Enclos, limite: number, bord: number): Carte
 	return {
 		Nom = nom,
 		Titre = titre,
 		Texte = texte,
 		Centre = centre,
 		Limite = limite,
+		Enclos = enclos,
 		Bord = bord,
 		Blocs = {},
 		Pieces = {},
@@ -105,6 +121,22 @@ function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, 
 		Largages = {},
 		Ambiance = {},
 	}
+end
+
+-- Point le plus proche de `p` (vu du centre) qui reste à `marge` studs des murs ; `p` lui-même s'il y est déjà.
+function Plan.ramener(c: Carte, p: Vector3, marge: number): Vector3
+	local e: any = c.Enclos
+	if e.Rayon then
+		local loin = math.sqrt(p.X * p.X + p.Z * p.Z)
+		local k = if loin > e.Rayon - marge then (e.Rayon - marge) / loin else 1
+		return V(p.X * k, p.Y, p.Z * k)
+	end
+	return V(math.clamp(p.X, e.Min.X + marge, e.Max.X - marge), p.Y, math.clamp(p.Z, e.Min.Y + marge, e.Max.Y - marge))
+end
+
+-- Ce point est-il entre les murs, à `marge` studs près ? Une position impossible (NaN) n'y est pas.
+function Plan.dedans(c: Carte, p: Vector3, marge: number): boolean
+	return (Plan.ramener(c, p, marge) - p).Magnitude < 1e-3
 end
 
 -- Bloc centré sur `cadre`.
@@ -139,14 +171,22 @@ function Plan.piece(c: Carte, nom: string, cadre: CFrame, taille: (number | Vect
 	return p
 end
 
-function Plan.lampe(c: Carte, place: Vector3, couleur: Color3, portee: number, force: number, options: { Vers: Vector3?, Ombre: boolean?, Angle: number? }?)
-	local o: { Vers: Vector3?, Ombre: boolean?, Angle: number? } = options or {}
-	table.insert(c.Lampes, { Place = place, Couleur = couleur, Portee = portee, Force = force, Vers = o.Vers, Ombre = o.Ombre, Angle = o.Angle })
+type OptionsLampe = { Vers: Vector3?, Ombre: boolean?, Angle: number?, Tube: Vector3?, Clignote: boolean? }
+function Plan.lampe(c: Carte, place: Vector3, couleur: Color3, portee: number, force: number, options: OptionsLampe?)
+	local o: OptionsLampe = options or {}
+	table.insert(c.Lampes, {
+		Place = place, Couleur = couleur, Portee = portee, Force = force, Vers = o.Vers, Ombre = o.Ombre, Angle = o.Angle, Tube = o.Tube, Clignote = o.Clignote,
+	})
 end
 
 -- Angle en degrés autour du centre : 0 vers +Z. Renvoie une place à cette distance, tournée vers le centre.
 function Plan.autour(degres: number, rayon: number, y: number?): CFrame
 	return CFrame.Angles(0, math.rad(degres), 0) * C(0, y or 0, rayon)
+end
+
+-- Place tournée vers le centre de la carte.
+function Plan.versCentre(p: Vector3): CFrame
+	return C(p) * CFrame.Angles(0, math.atan2(p.X, p.Z), 0)
 end
 
 -- Tourne sur place.

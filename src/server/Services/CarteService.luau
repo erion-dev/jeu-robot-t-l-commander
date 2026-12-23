@@ -2,7 +2,8 @@
 -- Construit toutes les cartes (Shared/Cartes), chacune loin des autres, et y emmène les joueurs : portails du hangar, retour
 -- demandé par le joueur. L'attribut `Carte` du joueur dit où il est ; il n'a un robot que dans une arène.
 -- Le serveur ne pose que ce qui compte pour les chocs : les pièces du décor y sont des boîtes invisibles, que chaque écran
--- habille (DecorController).
+-- habille (DecorController). Les barrières invisibles sont dans `workspace.Barrieres` : elles arrêtent les corps, pas les tirs.
+-- Dans une arène, le personnage reste à sa place dans le public, ancré : c'est son robot qui bouge.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,14 +14,17 @@ local CarteService = {}
 
 local CONTROLE = 0.1 -- secondes entre deux regards sur les portails
 local REPOS = 0.8 -- entre deux voyages d'un joueur
+local FOND = -12 -- plus bas, il est tombé sous le hangar
 
 type Changement = (Player, Plan.Carte) -> ()
 local changements: { Changement } = {}
 local voyages: { [Player]: number } = {}
 
-local function construire(c: Plan.Carte, parent: Instance)
+local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
+	local invisibles = Instance.new("Folder")
+	invisibles.Name = c.Nom
 	for _, b in c.Blocs do
 		local p = Instance.new(if b.Forme == "Coin" then "WedgePart" else "Part") :: BasePart
 		p.Name = if b.Barriere then "Barriere" elseif b.Contour then "Contour" else "Bloc"
@@ -46,13 +50,13 @@ local function construire(c: Plan.Carte, parent: Instance)
 		if b.Barriere or b.Contour then
 			p.Transparency = 1
 			p.CastShadow = false
-			p.CanQuery = not b.Barriere
 		elseif not b.Solide then
 			p.CanCollide = false
 			p.CanQuery = false
 			p.CastShadow = b.Matiere ~= "Neon" and b.Taille.Y > 0.5
 		end
-		p.Parent = dossier
+		p.Reflectance = b.Reflet or 0
+		p.Parent = if b.Barriere then invisibles else dossier
 	end
 	if c.Nom == Liste.Accueil then
 		for _, place in c.Pilotes do
@@ -71,6 +75,7 @@ local function construire(c: Plan.Carte, parent: Instance)
 		end
 	end
 	dossier.Parent = parent
+	invisibles.Parent = barrieres
 end
 
 function CarteService.carteDe(joueur: Player): Plan.Carte
@@ -113,8 +118,12 @@ local function poser(joueur: Player, c: Plan.Carte)
 			choix, record = place, proche
 		end
 	end
+	racine.Anchored = c.Nom ~= Liste.Accueil
 	racine.AssemblyLinearVelocity = Vector3.zero
-	personnage:PivotTo(choix + c.Centre + Vector3.new(0, 3.2, 0))
+	-- Debout, les pieds au sol, quelle que soit sa taille.
+	local h = personnage:FindFirstChildOfClass("Humanoid")
+	local haut = if h and h.RigType == Enum.HumanoidRigType.R15 then h.HipHeight + racine.Size.Y / 2 else 3
+	personnage:PivotTo(choix + c.Centre + Vector3.new(0, haut + 0.05, 0))
 end
 
 function CarteService.aller(joueur: Player, nom: string)
@@ -146,9 +155,12 @@ end
 function CarteService.construire()
 	local dossier = Instance.new("Folder")
 	dossier.Name = "Arene" -- tout ce qui arrête les tirs et les robots est dedans
+	local barrieres = Instance.new("Folder")
+	barrieres.Name = "Barrieres"
 	for _, nom in Liste.Ordre do
-		construire(Liste.Cartes[nom], dossier)
+		construire(Liste.Cartes[nom], dossier, barrieres)
 	end
+	barrieres.Parent = workspace
 	dossier.Parent = workspace
 end
 
@@ -171,12 +183,22 @@ function CarteService.demarrer()
 	local hangar = Liste.Cartes[Liste.Accueil]
 	task.spawn(function()
 		local avant: { [Player]: Vector3 } = {}
+		local bons: { [Player]: CFrame } = {} -- dernière place de chacun entre les murs
 		while true do
 			task.wait(CONTROLE)
 			local ici: { [Player]: Vector3 } = {}
 			for _, joueur in Players:GetPlayers() do
 				local racine = joueur.Character and joueur.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if racine and CarteService.carteDe(joueur) == hangar then
+					-- Personne ne sort du hangar, même en trichant : retour à la dernière bonne place.
+					if Plan.dedans(hangar, racine.Position - hangar.Centre, 0) and racine.Position.Y > FOND then
+						bons[joueur] = racine.CFrame
+					else
+						local personnage = joueur.Character :: Model
+						racine.AssemblyLinearVelocity = Vector3.zero
+						personnage:PivotTo(bons[joueur] or hangar.Pilotes[1] + hangar.Centre + Vector3.new(0, 4, 0))
+						continue
+					end
 					ici[joueur] = racine.Position
 					-- Un dash va plus vite que nos regards : on suit le trajet depuis le dernier.
 					local dernier = avant[joueur]
@@ -196,6 +218,11 @@ function CarteService.demarrer()
 				end
 			end
 			avant = ici
+			for joueur in bons do
+				if not ici[joueur] then
+					bons[joueur] = nil
+				end
+			end
 		end
 	end)
 end

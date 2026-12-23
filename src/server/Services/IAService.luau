@@ -14,6 +14,7 @@ local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
 local Membre = require(Robots.Membre)
+local Obstacle = require(Robots.Obstacle)
 local Turbo = require(Robots.Turbo)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
@@ -28,7 +29,7 @@ local DELAI = 1 -- secondes entre deux demandes d'un joueur
 local PORTEE = 80
 local ENVOI = 0.1
 local SEUL = 20 -- secondes dans une arène vide avant de disparaître
-local CHEMIN = 0.4 -- secondes entre deux calculs de chemin
+local CHEMIN = 0.8 -- secondes entre deux calculs de chemin
 local DEVANT, COTE = 8, 3.3 -- place qu'il lui faut devant lui, et de chaque côté
 
 type Pilote = {
@@ -62,8 +63,7 @@ type Pilote = {
 local pilotes: { [string]: Pilote } = {} -- par nom de carte
 local reliefs: { [string]: any } = {} -- où l'on peut marcher, calculé au démarrage
 local evenement: RemoteEvent
-local rayon = RaycastParams.new()
-rayon.FilterType = Enum.RaycastFilterType.Include
+local rayon: RaycastParams
 local hasard = Random.new()
 local numero = 0
 
@@ -200,7 +200,7 @@ local function penser(p: Pilote, dt: number)
 		elseif maintenant >= p.Dash and loin > 12 and loin < 40 and voulu.Magnitude > 0.5 then
 			-- Assez près et rien entre eux, il fonce droit sur sa cible pour la percuter.
 			local vers = if loin < 20 and direct then ecart.Unit else voulu.Unit
-			if Conduite.dash(p.Conduite, p.Racine, vers) then
+			if Conduite.dash(p.Conduite, p.Racine, vers, rayon) then
 				CombatService.elancer(p.Modele, vers)
 				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
 			end
@@ -259,7 +259,7 @@ local function penser(p: Pilote, dt: number)
 		p.Tend = maintenant + 1
 		-- Il arrache parfois d'un coup, en s'élançant en arrière.
 		local recul = (moi - but.Position) * Vector3.new(1, 0, 1)
-		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and Conduite.dash(p.Conduite, p.Racine, recul.Unit) then
+		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and Conduite.dash(p.Conduite, p.Racine, recul.Unit, rayon) then
 			p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
 			CombatService.elancer(p.Modele, recul.Unit)
 		end
@@ -300,7 +300,7 @@ local function penser(p: Pilote, dt: number)
 end
 
 function IAService.demarrer()
-	rayon.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
+	rayon = Obstacle.filtre()
 	evenement = Instance.new("RemoteEvent")
 	evenement.Name = "Invoquer"
 	for nom in Liste.Cartes do

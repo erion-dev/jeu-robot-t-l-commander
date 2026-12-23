@@ -227,6 +227,17 @@ local function tele(t: number, p: Pilote, k: number, veille: number): Tele
 	}
 end
 
+-- La télécommande dans les mains d'un personnage du public. `pieds` : au sol, tourné vers où il regarde ; `g`, `d` : manches poussés.
+function Ouverture.tenue(pieds: CFrame, k: number, temps: number, g: Vector2, d: Vector2): Tele
+	local tangue = math.sin(temps * 1.3) * 0.02
+	local cadre = pieds * C(0, (2.75 + tangue) * k, -1.42 * k) * A(math.rad(22), 0, tangue)
+	return {
+		Cadre = cadre, Antenne = 1, Bouton = 0, MancheG = g, MancheD = d, Ecran = 1,
+		MainG = cadre * ((MANETTE_G + V(0.03 * g.X, 0, -0.1 * g.Y)) * k),
+		MainD = cadre * ((MANETTE_D + V(0.03 * d.X, 0, -0.1 * d.Y)) * k),
+	}
+end
+
 -- Plans : début, puis ce qu'on voit. Le premier plan commencé en dernier gagne.
 local PLANS = { 0, 4, 6.95, 9.55, 10.38, 11.25, 12.2, 14.6, 15.95, SAUT - 0.02, 20.85 }
 

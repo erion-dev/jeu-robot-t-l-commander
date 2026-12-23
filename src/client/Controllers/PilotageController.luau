@@ -1,13 +1,16 @@
 --!strict
 -- Dans le hangar, on marche avec son personnage. Dans une arène, télécommande : les commandes habituelles de Roblox
--- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra. Les autres touches sont celles des paramètres : passer du robot à son personnage,
--- retour au hangar, sauter (encore en l'air : double saut ; maintenir : voler), élan (à pied aussi).
+-- (clavier, manche tactile, manette) dirigent le robot par rapport à la caméra ; le personnage reste dans le public et on ne lâche
+-- jamais la télécommande : pour partir, retour au hangar. Les autres touches sont celles des paramètres : retour au hangar, sauter
+-- (encore en l'air : double saut ; maintenir : voler), élan (à pied aussi).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
+local Obstacle = require(ReplicatedStorage.Shared.Robots.Obstacle)
+local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
@@ -22,14 +25,13 @@ local PilotageController = {}
 local joueur = Players.LocalPlayer
 local commandes: any
 local racine: BasePart?
-local pilote = true
+local pilote = false -- dans une arène ; dans le hangar, on marche
 local conduite: Conduite.Conduite?
-local bouton: TextButton
 local boutonHangar: TextButton
 local sauts: { [any]: boolean } = {} -- ce qui maintient le saut
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
-local rayon = RaycastParams.new()
-rayon.FilterType = Enum.RaycastFilterType.Include
+local rayon: RaycastParams
+local MARGE_MUR = 2.2 -- le centre d'un robot reste au moins à cette distance des murs de la carte
 
 local function humanoide(): Humanoid?
 	return joueur.Character and joueur.Character:FindFirstChildOfClass("Humanoid")
@@ -39,12 +41,13 @@ end
 local function appliquer()
 	local camera = workspace.CurrentCamera
 	local h = humanoide()
+	pilote = DecorController.arene()
 	local enPilotage = pilote and racine ~= nil
 	if h then
-		if enPilotage and not marcheAvant then
+		if pilote and not marcheAvant then
 			marcheAvant = { Vitesse = h.WalkSpeed, Saut = h.JumpHeight, Puissance = h.JumpPower }
 			h.WalkSpeed, h.JumpHeight, h.JumpPower, h.AutoRotate = 0, 0, 0, false
-		elseif not enPilotage and marcheAvant then
+		elseif not pilote and marcheAvant then
 			h.WalkSpeed, h.JumpHeight, h.JumpPower = marcheAvant.Vitesse, marcheAvant.Saut, marcheAvant.Puissance
 			h.AutoRotate = true
 			marcheAvant = nil
@@ -63,11 +66,9 @@ local function appliquer()
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 30
 	end
-	MarcheController.marcher(not enPilotage)
-	bouton.Text = (if pilote then "Quitter le robot" else "Piloter le robot") .. PreferencesController.indice("Quitter")
+	MarcheController.marcher(not pilote)
 	boutonHangar.Text = "Retour au hangar" .. PreferencesController.indice("Hangar")
-	bouton.Visible = DecorController.arene()
-	boutonHangar.Visible = bouton.Visible
+	boutonHangar.Visible = pilote
 end
 
 -- Coup reçu par notre robot. `haut` : rebond, après avoir écrasé quelqu'un.
@@ -86,15 +87,6 @@ function PilotageController.arreter(poussee: Vector3)
 		conduite.Turbo.Dash = 0
 		conduite.Vitesse = poussee
 	end
-end
-
-local function basculer()
-	if not DecorController.arene() then
-		return
-	end
-	pilote = not pilote
-	table.clear(sauts)
-	appliquer()
 end
 
 local function direction(): Vector3
@@ -133,7 +125,7 @@ function PilotageController.dash()
 	-- Une patte ennemie dans la pince : l'élan part toujours en arrière et l'arrache.
 	local recul = AnimationController.recul(r)
 	vers = recul or vers
-	if Conduite.dash(c, r, vers) then
+	if Conduite.dash(c, r, vers, rayon) then
 		EffetsController.son("Dash", r)
 		local evenement = ReplicatedStorage:FindFirstChild("Dash") :: RemoteEvent?
 		if evenement then
@@ -151,7 +143,15 @@ function PilotageController.turbo(): (number, number)
 end
 
 local function conduire(dt: number)
-	if racine and conduite then
+	if racine and conduite and rayon then
+		-- Dernière sécurité : quoi qu'il arrive, il reste entre les murs de la carte.
+		local carte = DecorController.carte()
+		local ici = racine.Position - carte.Centre
+		if ici.Magnitude < 400 and not Plan.dedans(carte, ici, MARGE_MUR) then
+			racine.CFrame += Plan.ramener(carte, ici, MARGE_MUR) - ici
+			conduite.Turbo.Dash = 0
+			conduite.Vitesse = Vector3.zero
+		end
 		Conduite.avancer(conduite, racine, direction(), dt, rayon, pilote and next(sauts) ~= nil)
 	end
 end
@@ -185,19 +185,12 @@ local function interface()
 		end)
 		return b
 	end
-	bouton = creer("Bascule", -100, basculer)
-	boutonHangar = creer("Hangar", 100, MenuController.rentrer)
+	boutonHangar = creer("Hangar", 0, MenuController.rentrer)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 
 function PilotageController.demarrer()
 	interface()
-	PreferencesController.lier("Quitter", function(etat)
-		if etat == Enum.UserInputState.Begin then
-			basculer()
-		end
-		return nil
-	end)
 	PreferencesController.lier("Hangar", function(etat)
 		if etat == Enum.UserInputState.Begin then
 			MenuController.rentrer()
@@ -206,7 +199,6 @@ function PilotageController.demarrer()
 	end)
 	-- Dans chaque arène, on arrive aux commandes d'un robot neuf.
 	joueur:GetAttributeChangedSignal("Carte"):Connect(function()
-		pilote = true
 		table.clear(sauts)
 		appliquer()
 	end)
@@ -217,14 +209,14 @@ function PilotageController.demarrer()
 		PilotageController.sauter("touche", etat == Enum.UserInputState.Begin)
 		-- À pied aussi, même si le joueur a choisi une autre touche que celle de Roblox.
 		local h = humanoide()
-		if etat == Enum.UserInputState.Begin and h and not (pilote and racine) then
+		if etat == Enum.UserInputState.Begin and h and not pilote then
 			h.Jump = true
 		end
 		return Enum.ContextActionResult.Pass
 	end, priorite)
 	PreferencesController.lier("Dash", function(etat)
 		if etat == Enum.UserInputState.Begin then
-			if pilote and racine then
+			if pilote then
 				PilotageController.dash()
 			else
 				MarcheController.dash()
@@ -244,7 +236,7 @@ function PilotageController.demarrer()
 		appliquer()
 	end)
 	task.spawn(function()
-		rayon.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
+		rayon = Obstacle.filtre()
 		local robots = workspace:WaitForChild("Robots")
 		local function suivre(modele: Instance)
 			if modele.Name == `Robot_{joueur.UserId}` then

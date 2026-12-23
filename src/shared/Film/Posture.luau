@@ -151,6 +151,26 @@ function Posture.poser(g: Gabarit, cadre: CFrame, p: Pose): { [string]: CFrame }
 	return poses
 end
 
+-- Bras seuls, pour un personnage animé par Roblox : `buste` est la vraie place de son torse, `mainG` et `mainD` celles des paumes.
+-- `regard` : tête, vue du torse. Rend la place de la tête et de chaque morceau de bras.
+function Posture.tenir(g: Gabarit, buste: CFrame, mainG: Vector3, mainD: Vector3, regard: CFrame): { [string]: CFrame }
+	local torse = if g.R6 then "Torso" else "UpperTorso"
+	local poses: { [string]: CFrame } = { [torse] = buste }
+	for _, x in { { "Left", mainG, -1 }, { "Right", mainD, 1 } } :: { { any } } do
+		local cote: string, but: Vector3, sens: number = x[1], x[2], x[3]
+		if g.R6 then
+			local l = g.Liens[`{cote} Arm`]
+			local epaule = buste * l.Dans
+			poses[`{cote} Arm`] = tourner(epaule, l.Ici, Vector3.new(0, -0.9, 0) - l.Ici, but - epaule, buste.RightVector, 1)
+		else
+			membre(poses, g, { `{cote}UpperArm`, `{cote}LowerArm`, `{cote}Hand` }, but, Vector3.zero, buste:VectorToWorldSpace(Vector3.new(sens * 0.55, -1, 0.25)), 1)
+		end
+	end
+	local tete = g.Liens.Head
+	poses.Head = buste * CFrame.new(tete.Dans) * regard * CFrame.new(-tete.Ici)
+	return poses
+end
+
 -- Hauteur d'un personnage : tout ce qui se tient à hauteur d'yeux est agrandi d'autant.
 function Posture.echelle(g: Gabarit): number
 	return math.clamp(g.Taille / Posture.Repere, 0.7, 1.5)

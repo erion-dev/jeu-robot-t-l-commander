@@ -10,7 +10,7 @@ local process = require("@lune/process")
 local roblox = require("@lune/roblox")
 local serde = require("@lune/serde")
 local load = require("./lib/load")
-local Vector3, CFrame = roblox.Vector3, roblox.CFrame
+local Vector2, Vector3, CFrame = roblox.Vector2, roblox.Vector3, roblox.CFrame
 local Ouverture = load("src/shared/Film/Ouverture.luau")
 local Posture = load("src/shared/Film/Posture.luau")
 local Demarche = load("src/shared/Robots/Demarche.luau")
@@ -167,6 +167,28 @@ for nom, e in { Petit = V(0.75, 0.7, 0.75), Grand = V(0.85, 1.35, 0.85), Large =
 		end
 		local loin = math.max((corps.LeftHand.Position - i.Tele.MainG).Magnitude, (corps.RightHand.Position - i.Tele.MainD).Magnitude)
 		assert(loin < 0.45, `{nom}, {x} s : une main à {loin} de la télécommande`)
+	end
+end
+-- Le public : les deux mains restent sur la télécommande, quels que soient le corps, les manches et la respiration du buste.
+for nom, e in { Ordinaire = V(1, 1, 1), Petit = V(0.75, 0.7, 0.75), Grand = V(0.85, 1.35, 0.85), Large = V(1.3, 1.1, 1.2) } do
+	local autres = {}
+	for piece, l in liens do
+		autres[piece] = { Parent = l.Parent, Dans = l.Dans * e, Ici = l.Ici * e }
+	end
+	local g = Posture.gabarit(autres, 0.15 * e.Y)
+	local k = Posture.echelle(g)
+	local pieds = CFrame.new(40, 12, -70) * CFrame.Angles(0, 2, 0)
+	local debout = Posture.poser(g, pieds, { Baisse = 0, Penche = 0, Tour = 0, Site = 0, Lacet = 0, Ecart = 0 }).UpperTorso
+	for i = 0, 200 do
+		local a = i * 0.37
+		local x = Ouverture.tenue(pieds, k, i * 0.1, Vector2.new(math.sin(a), math.cos(a)), Vector2.new(math.cos(a * 3), math.sin(a * 2)))
+		local corps = Posture.tenir(g, debout * CFrame.new(0, math.sin(a) * 0.05, 0) * CFrame.Angles(math.sin(a) * 0.04, 0, 0), x.MainG, x.MainD, CFrame.Angles(0, math.sin(a), 0))
+		for _, piece in { "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand", "Head" } do
+			local l = autres[piece]
+			assert((corps[piece] * l.Ici - corps[l.Parent] * l.Dans).Magnitude < 0.03, `public {nom} : {piece} détaché`)
+		end
+		local loin = math.max((corps.LeftHand.Position - x.MainG).Magnitude, (corps.RightHand.Position - x.MainD).Magnitude)
+		assert(loin < 0.45, `public {nom} : une main à {loin} de la télécommande`)
 	end
 end
 -- Le robot passe : sous la statue et jusqu'à son pilote, sans rien traverser.

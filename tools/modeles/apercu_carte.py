@@ -99,8 +99,17 @@ def forme(genre, t):
     return formes[cle]
 for b in carte["Blocs"]:
     if b.get("Barriere") or (bool(b.get("Contour")) and not a.contours): continue
-    m = neon(b["Teinte"], rang=rangee(b["Cadre"][2])) if b["Matiere"] == "Neon" else texture(os.path.join(M, b["Matiere"]), b["Teinte"], STUDS[b["Matiere"]])
-    pose(forme(b["Forme"], b["Taille"]), cf(b["Cadre"]), m)
+    if b["Matiere"] == "Neon": m = neon(b["Teinte"], rang=rangee(b["Cadre"][2]))
+    elif b["Matiere"] == "SmoothPlastic":
+        cle = ("lisse", tuple(b["Teinte"]), b.get("Reflet"))
+        if cle not in mats: mats[cle] = mat("lisse", lin(b["Teinte"]), .12 if b.get("Reflet") else .5)
+        m = mats[cle]
+    else: m = texture(os.path.join(M, b["Matiere"]), b["Teinte"], STUDS[b["Matiere"]])
+    o = pose(forme(b["Forme"], b["Taille"]), cf(b["Cadre"]), m)
+    # Dans Roblox, la lumière ambiante traverse les plafonds.
+    if carte.get("Plafond") and b["Cadre"][1] > carte["Plafond"]: o.visible_diffuse = o.visible_shadow = o.visible_glossy = False
+for l in carte["Lampes"]:
+    if l.get("Tube"): pose(forme("Bloc", l["Tube"]), cf(l["Place"] + [1, 0, 0, 0, 1, 0, 0, 0, 1]), neon(l["Couleur"], 3)).visible_shadow = False
 ORANGE = (1, .478, .094)
 if not a.contours:
     for q in carte["Pieces"]:

@@ -37,6 +37,8 @@ if process.args[1] then
 		local t = typeof(v)
 		if t == "Vector3" then
 			return { v.X, v.Y, v.Z }
+		elseif t == "Vector2" then
+			return { v.X, v.Y }
 		elseif t == "CFrame" then
 			return { v:GetComponents() }
 		elseif t == "Color3" then
@@ -88,15 +90,15 @@ for _, nom in Liste.Ordre do
 	end
 	for i, d in c.Departs do
 		local p = d.Position
-		assert(p.Magnitude < c.Limite, `{nom} : départ {i} hors limite`)
+		assert(Plan.dedans(c, p, 6), `{nom} : départ {i} trop près d'un mur`)
 		assert(relief:libre(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y, 6.4, Relief.Bas, TETE), `{nom} : départ {i} encombré`)
 		local vers = (p * Vector3.new(-1, 0, -1)).Unit
 		assert(d.LookVector:Dot(vers) > 0.9, `{nom} : départ {i} ne regarde pas le centre`)
 		atteint(p, `départ {i}`)
 	end
 	for i, p in c.Largages do
-		assert((p * Vector3.new(1, 0, 1)).Magnitude < 62, `{nom} : largage {i} trop loin`)
-		assert(relief:libre(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y, 1, 0.8, 60), `{nom} : largage {i} sous un obstacle`)
+		assert(Plan.dedans(c, p, 6), `{nom} : largage {i} trop près d'un mur`)
+		assert(relief:libre(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y, 1, 0.8, (c.Plafond or 61) - p.Y - 1), `{nom} : largage {i} sous un obstacle`)
 		atteint(p, `largage {i}`)
 	end
 	for i, p in c.Portes do
@@ -119,7 +121,7 @@ for _, nom in Liste.Ordre do
 					local moi, y, t = d.Position, d.Position.Y, 0
 					while (but.Position - moi).Magnitude > 12 do
 						t += 0.1
-						assert(t < 30, `{nom} : le robot IA reste coincé vers {moi}, entre les départs {i} et {j}`)
+						assert(t < 45, `{nom} : le robot IA reste coincé vers {moi}, entre les départs {i} et {j}`)
 						local vers = Cerveau.rejoindre(relief, champ, moi, but.Position)
 						assert(vers and vers.Magnitude < 1.001, `{nom} : pas de direction en {moi}`)
 						local apres = moi + vers * 1.2
@@ -134,6 +136,45 @@ for _, nom in Liste.Ordre do
 			end
 		end
 		print(`{nom} : le robot IA rejoint n'importe qui en {math.ceil(pire)} s au plus`)
+	end
+	-- Fermée : tout le tour et à toutes les hauteurs où l'on peut voler, un mur ou une barrière arrête un robot avant qu'il sorte.
+	do
+		local function plein(p: any): boolean
+			for _, b in c.Blocs do
+				if b.Solide and (b.Cadre.Position - p).Magnitude < b.Taille.Magnitude / 2 + 0.1 then
+					local l, t = b.Cadre:PointToObjectSpace(p), b.Taille / 2
+					if math.abs(l.Y) <= t.Y and (if b.Forme == "Cylindre" then l.X * l.X + l.Z * l.Z <= t.X * t.X else math.abs(l.X) <= t.X and math.abs(l.Z) <= t.Z) then
+						return true
+					end
+				end
+			end
+			return false
+		end
+		for degres = 0, 359, 3 do
+			local vers = Vector3.new(math.sin(math.rad(degres)), 0, math.cos(math.rad(degres)))
+			local bord = Plan.ramener(c, vers * 500, 0)
+			if c.Enclos.Min then
+				local k = math.huge
+				for _, x in { { vers.X, c.Enclos.Min.X, c.Enclos.Max.X }, { vers.Z, c.Enclos.Min.Y, c.Enclos.Max.Y } } do
+					if math.abs(x[1]) > 1e-6 then
+						k = math.min(k, (if x[1] > 0 then x[3] else x[2]) / x[1])
+					end
+				end
+				bord = vers * k
+			end
+			for _, y in { 1.5, 4.2, 9, 14, 22, (c.Plafond or 48) - 3 } do
+				local ferme = false
+				for pas = -2, 5, 0.5 do
+					ferme = ferme or plein(bord + vers * pas + Vector3.new(0, y, 0))
+				end
+				assert(ferme, `{nom} : un trou dans l'enceinte à {degres} degrés, hauteur {y}`)
+			end
+		end
+	end
+	-- Partout où un robot peut marcher, il est entre les murs : la sécurité ne le repousse jamais par erreur.
+	for cle, h in relief.marche do
+		local i = math.round(cle / 1000)
+		assert(hangar or Plan.dedans(c, Vector3.new(i * PAS, h, (cle - i * 1000) * PAS), 2.2), `{nom} : on marche hors de l'enceinte`)
 	end
 	-- Rien entre « on passe » et « c'est un abri ».
 	local flous = {}

@@ -19,6 +19,7 @@ local MARGE_STUDS = 3
 local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
 local MARGE_DASH = 11 -- en plus, juste après un élan
 local VOL_MAX = Turbo.Vol + 3.5 -- secondes en l'air : au-delà, il triche
+local MARGE_MUR = 1.5 -- studs : le centre d'un robot ne s'approche jamais autant d'un mur
 local BAS, HAUT = -10, 48 -- on peut voler depuis un toit ; la barrière des murs monte à 52
 
 type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Sol: number, BonneSol: CFrame }
@@ -181,8 +182,9 @@ local function verifier(joueur: Player, suivi: Suivi)
 	local p = suivi.Racine.Position - suivi.Carte.Centre
 	local trajet = (suivi.Racine.Position - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
-	if not (p.Y >= BAS and p.Y <= HAUT and Vector3.new(p.X, 0, p.Z).Magnitude <= suivi.Carte.Limite) then
-		ramener(suivi, suivi.Depart)
+	if not (p.Y >= BAS and p.Y <= HAUT and Plan.dedans(suivi.Carte, p, MARGE_MUR)) then
+		-- Hors des murs : retour à la dernière bonne place.
+		ramener(suivi, suivi.Bonne)
 	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + marge) then
 		ramener(suivi, suivi.Bonne)
 	elseif maintenant - suivi.Sol > VOL_MAX then

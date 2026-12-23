@@ -150,3 +150,15 @@ for n in range(16):  # basse en croches, qui monte d'un ton à la fin
     poser(corde, n * 0.25, 0.5 if n % 4 else 0.7)
     poser(fer, n * 0.25, 0.1 if n % 2 else 0.18)
 enregistrer("FilmTension", piste * 0.75, boucle=True)
+t = temps(6.0)  # néons : bourdonnement du secteur, un tube qui grésille, l'air d'un grand sous-sol ; boucle sans couture
+ronfle = sum(np.sin(2 * np.pi * 50 * h * t + h) * k for h, k in ((1, .5), (2, 1), (4, .5), (6, .28), (8, .16), (12, .08), (16, .05)))
+ronfle *= 1 + .12 * np.sin(2 * np.pi * t / 6 * 2)
+hasard = np.random.default_rng(11)
+spectre = np.fft.rfft(hasard.standard_normal(len(t))); f = np.fft.rfftfreq(len(t), 1 / F)  # bruit périodique : la fin rejoint le début
+air = np.fft.irfft(spectre * np.exp(-((np.log2(np.maximum(f, 1) / 140)) ** 2) / 2.2), len(t)); air /= np.abs(air).max()
+grain = np.fft.irfft(np.fft.rfft(hasard.standard_normal(len(t))) * ((f > 3000) & (f < 9000)), len(t)); grain /= np.abs(grain).max()
+porte = np.zeros(len(t))
+for d, l in ((1.1, .16), (1.34, .05), (3.7, .22), (4.02, .07), (5.2, .04)):
+    porte[int(d * F):int((d + l) * F)] = 1
+porte = np.convolve(porte, np.hanning(200) / np.hanning(200).sum(), "same")
+enregistrer("Neons", ronfle * .16 + air * .5 + grain * porte * (.5 + .5 * np.sign(np.sin(2 * np.pi * 100 * t))) * .5, boucle=True)
