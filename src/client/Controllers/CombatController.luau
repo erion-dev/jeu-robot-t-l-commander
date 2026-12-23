@@ -14,9 +14,11 @@ local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
 local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
+local Modes = require(ReplicatedStorage.Shared.Modes)
 local AideController = require(script.Parent.AideController)
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
+local PartieController = require(script.Parent.PartieController)
 local PilotageController = require(script.Parent.PilotageController)
 local PreferencesController = require(script.Parent.PreferencesController)
 local MembreController = require(script.Parent.MembreController)
@@ -97,7 +99,7 @@ end
 local function tirer()
 	local modele = ViseeController.tir()
 	local maintenant = os.clock()
-	if not modele or maintenant < prochainTir or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or next(gardes) or PreferencesController.bloque() then
+	if not modele or maintenant < prochainTir or modele:GetAttribute("Gele") or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or next(gardes) or PreferencesController.bloque() then
 		return
 	end
 	local s = Combat.salve(mode, maintenant)
@@ -171,6 +173,10 @@ local function mitrailler()
 	end
 end
 
+local function ennemi(modele: Model, autre: Instance): boolean
+	return autre ~= modele and not autre:GetAttribute("Detruit") and not autre:GetAttribute("Protege") and not Modes.camarades(modele, autre)
+end
+
 -- Robot ennemi le plus proche qu'on peut toucher.
 local function plusProche(modele: Model, portee: number): Model?
 	local moi = modele.PrimaryPart
@@ -178,7 +184,7 @@ local function plusProche(modele: Model, portee: number): Model?
 	local cible: Model?, record = nil, portee
 	for _, autre in if robots and moi then robots:GetChildren() else {} do
 		local r = (autre :: Model).PrimaryPart
-		if autre ~= modele and r and not autre:GetAttribute("Detruit") and not autre:GetAttribute("Protege") then
+		if r and ennemi(modele, autre) then
 			local d = (r.Position - (moi :: BasePart).Position).Magnitude
 			if d <= record then
 				cible, record = autre :: Model, d
@@ -193,7 +199,7 @@ local function frapper(): boolean
 	local modele = ViseeController.tir()
 	local camera = workspace.CurrentCamera
 	local maintenant = os.clock()
-	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Chute") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
+	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Gele") or modele:GetAttribute("Chute") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
 		return false
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
@@ -259,7 +265,7 @@ local function aPortee(modele: Model): (Model?, number?)
 	local cible: Model?, patte: number?, record = nil, nil, math.huge
 	for _, autre in robots:GetChildren() do
 		local r = (autre :: Model).PrimaryPart
-		if autre ~= modele and r and not autre:GetAttribute("Detruit") and not autre:GetAttribute("Protege") then
+		if r and ennemi(modele, autre) then
 			local absentes = Equilibre.etat(autre:GetAttribute("Pattes") :: string?).Absentes
 			local i, ecart = Equilibre.saisissable(r.CFrame, absentes, moi.Position, lacet)
 			if i and ecart < record and (r.Position - moi.Position).Magnitude <= Combat.PorteeRompue then
@@ -375,8 +381,9 @@ local function rafraichir(dt: number)
 		garder(nil)
 		VisionController.alerter(false)
 		VisionController.avancer(nil, dt)
-		-- À pied dans le hangar : les deux touches à connaître.
+		-- À pied dans le hangar : les touches à connaître.
 		AideController.montrer(false, {}, {}, if DecorController.arene() or tactile or PreferencesController.bloque() then {} else {
+			{ Touche = "Invoquer", Texte = "jouer", Vif = true },
 			{ Touche = "Dash", Texte = "foncer" },
 			{ Touche = "Reglages", Texte = "paramètres" },
 		})
@@ -391,7 +398,7 @@ local function rafraichir(dt: number)
 	ViseeController.etat(charge)
 
 	local ici = (modele.PrimaryPart :: BasePart).Position
-	VisionController.alerter(MembreController.colleeSur(modele.PrimaryPart :: BasePart) or MembreController.danger(ici, modele.Name))
+	VisionController.alerter(PartieController.dehors() or MembreController.colleeSur(modele.PrimaryPart :: BasePart) or MembreController.danger(ici, modele.Name))
 	VisionController.avancer((EtatRobot.vies(modele)), dt)
 	EtatRobot.montrer(schemaMoi, modele, "Ton robot")
 	-- Saut en cours : est-il monté assez haut pour écraser ?
@@ -520,7 +527,7 @@ local function interface()
 	end
 	cadreSerie = Instance.new("Frame")
 	cadreSerie.AnchorPoint = Vector2.new(0.5, 0)
-	cadreSerie.Position = UDim2.new(0.5, 0, 0, 98) -- sous le bouton du menu
+	cadreSerie.Position = UDim2.new(0.5, 0, 0, 92) -- sous les scores
 	cadreSerie.Size = UDim2.fromOffset(250, 26)
 	cadreSerie.BackgroundColor3 = FOND
 	cadreSerie.BackgroundTransparency = 0.15
@@ -637,8 +644,15 @@ local function etiquette(modele: Model)
 		local serie = (modele:GetAttribute("Eliminations") or 0) :: number
 		titre.Text = `{modele:GetAttribute("Titre") or modele.Name}{if serie > 1 then ` · série {serie}` else ""}`
 	end
+	-- Bleu : avec nous ; rouge : contre nous.
+	local function teindre()
+		titre.TextColor3 = PartieController.couleur(modele) or Color3.new(1, 1, 1)
+	end
 	nommer()
+	teindre()
 	modele:GetAttributeChangedSignal("Eliminations"):Connect(nommer)
+	modele:GetAttributeChangedSignal("Equipe"):Connect(teindre)
+	task.delay(0.5, teindre) -- la fiche de la partie arrive parfois après le robot
 	titre.Parent = panneauVie
 	local fond = Instance.new("Frame")
 	fond.Position = UDim2.fromOffset(10, 20)
@@ -928,6 +942,8 @@ function CombatController.demarrer()
 	PreferencesController.lier("Frapper", function(etat)
 		if etat == Enum.UserInputState.Begin and ViseeController.tir() then
 			appuyer("touche")
+		elseif etat == Enum.UserInputState.Begin and not PreferencesController.bloque() then
+			PartieController.suivant() -- sans robot, on passe au suivant
 		else
 			appuis.touche = nil
 		end

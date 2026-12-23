@@ -63,6 +63,7 @@ export type Carte = {
 	Departs: { CFrame }, -- places de départ des robots, au sol, tournées vers le centre
 	Pilotes: { CFrame }, -- où se tiennent les joueurs
 	Largages: { Vector3 }, -- où tombent les armes
+	Zone: Vector3, -- milieu de la zone à tenir (mode Roi de la zone) : dégagé sur 10 studs autour
 	Ambiance: any,
 	Plafond: number?, -- hauteur du plafond ; nil : à ciel ouvert
 	Eau: boolean?, -- sous l'eau : on retombe lentement (Turbo)
@@ -156,6 +157,7 @@ function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, 
 		Departs = {},
 		Pilotes = {},
 		Largages = {},
+		Zone = V(0, 0, 0),
 		Ambiance = {},
 	}
 end

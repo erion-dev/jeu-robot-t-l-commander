@@ -5,6 +5,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Demarche = require(Robots.Demarche)
 local Visee = require(Robots.Visee)
@@ -16,6 +17,7 @@ local Gestes = require(Robots.Gestes)
 local Membre = require(Robots.Membre)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
+local PartieController = require(script.Parent.PartieController)
 local MembreController = require(script.Parent.MembreController)
 local OmbreController = require(script.Parent.OmbreController)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
@@ -104,6 +106,9 @@ type Visuel = {
 	Bouche: CFrame?,
 	Dernier: any, -- segments de l'image précédente
 	Vise: any, -- tourelle et canon de l'image précédente
+	Retenu: number, -- secondes des images sautées, quand il est loin
+	MainVue: CFrame?, -- place de ce qu'il porte, à la dernière image dessinée
+	Rang: number,
 	Neons: { [BasePart]: Color3 }?, -- pièces que la cinématique allume, et leur couleur
 	NeonsVus: number?,
 }
@@ -190,6 +195,7 @@ local function ici(modele: Model): boolean
 	return modele:GetAttribute("Carte") == Players.LocalPlayer:GetAttribute("Carte")
 end
 
+local nombreVisuels = 0
 local function monter(modele: Model)
 	if visuels[modele] or not ici(modele) then
 		return
@@ -254,6 +260,7 @@ local function monter(modele: Model)
 	local etincelles = EffetsController.etincelles(blessure)
 	local _, lacet = racine.CFrame:ToOrientation()
 	dossier.Parent = workspace:WaitForChild("Visuels")
+	nombreVisuels += 1
 	visuels[modele] = {
 		Modele = modele,
 		Racine = racine,
@@ -333,6 +340,9 @@ local function monter(modele: Model)
 		Bouche = nil,
 		Dernier = nil,
 		Vise = nil,
+		Retenu = 0,
+		MainVue = nil,
+		Rang = nombreVisuels,
 	}
 	if not modele:IsDescendantOf(workspace) or modele:GetAttribute("Detruit") then
 		visuels[modele] = nil
@@ -1102,12 +1112,32 @@ local function lancerCorps(v: Visuel, s: any): CFrame
 end
 
 local REMISE = 0.32 -- secondes pour remonter une patte
-local function afficher(dt: number)
+-- Un robot loin de la caméra n'est redessiné qu'une image sur deux, ou sur trois : à douze robots, c'est ce qui coûte le plus.
+local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+local LOIN = if LEGER then 45 else 75
+local numeroImage = 0
+local function attendre(v: Visuel, camera: Camera?): boolean
+	if not v.Dernier or films[v.Modele] or not camera or ViseeController.pilote(v.Racine) then
+		return false
+	end
+	local loin = (camera.CFrame.Position - v.Racine.Position).Magnitude
+	return loin > LOIN and (numeroImage + v.Rang) % (if loin > 2 * LOIN then 3 else 2) ~= 0
+end
+
+local function afficher(image: number)
 	local maintenant = os.clock()
+	numeroImage += 1
 	local camera = workspace.CurrentCamera
 	local parts: { BasePart }, places: { CFrame } = {}, {}
 	local mains: { [string]: CFrame }, frappes: { [string]: boolean } = {}, {}
 	for _, v in visuels do
+		local dt = v.Retenu + image
+		if attendre(v, camera) then
+			v.Retenu = dt
+			mains[v.Modele.Name], frappes[v.Modele.Name] = v.MainVue :: any, v.Fend
+			continue
+		end
+		v.Retenu = 0
 		local etat = Equilibre.etat(v.Modele:GetAttribute("Pattes") :: string?)
 		perdre(v, etat.Absentes)
 		local chute = v.Modele:GetAttribute("Chute") == true
@@ -1216,7 +1246,7 @@ local function afficher(dt: number)
 				pieds[i] = patte.Pince.Position - HAUT * v.Marche.mesures.HauteurPince
 			end
 		end
-		OmbreController.suivre(v.Ombres, s.Corps * Vector3.new(0, 0.2, 0), pieds, parts, places)
+		OmbreController.suivre(v.Ombres, s.Corps * Vector3.new(0, 0.2, 0), pieds, parts, places, PartieController.couleur(v.Modele))
 		for i, remise in v.Remises do
 			if maintenant - remise.Debut >= REMISE then
 				v.Remises[i] = nil
@@ -1232,6 +1262,7 @@ local function afficher(dt: number)
 			mains[v.Modele.Name] = Membre.repere(main, lance:VectorToWorldSpace(dir), lance:VectorToWorldSpace(fil)) * CFrame.new(0, 0, -Membre.Poignee)
 			frappes[v.Modele.Name] = v.Fend
 		end
+		v.MainVue = mains[v.Modele.Name]
 		if camera and (camera.CFrame.Position - v.Racine.Position).Magnitude < DISTANCE_POUSSIERE then
 			for _, position in s.Poses do
 				v.Tour = v.Tour % #v.Poussiere + 1

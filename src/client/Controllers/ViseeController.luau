@@ -201,7 +201,7 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 	local zoom = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, Regard.Pres, Regard.Loin)
 	local but = corps.Position
 	local avant = suivi or but
-	if (avant - but).Magnitude > 15 then
+	if (avant - but).Magnitude > 22 then -- plus loin qu'un dash : il a changé de place
 		avant = but
 	end
 	local sol = avant:Lerp(but, 1 - math.exp(-14 * dt))

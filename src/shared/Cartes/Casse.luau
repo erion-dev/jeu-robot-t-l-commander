@@ -104,6 +104,7 @@ for _, p in {
 } do
 	table.insert(c.Largages, V(p[1] * K, 0, p[2] * K))
 end
+c.Zone = V(22, 0, 2)
 
 c.Ambiance = {
 	Heure = 17.45,

@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Modes = require(ReplicatedStorage.Shared.Modes)
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
@@ -32,17 +33,22 @@ local murs: { [string]: Murs.Murs } = {} -- par carte
 
 type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
+
+-- Partie en cours : son camp et sa place de départ.
+export type Ordre = { Equipe: number?, Depart: CFrame? }
+-- Posé par PartieService : dit quel robot donner à ce joueur ; nil : aucun, il regarde.
+local arbitre: ((Player) -> Ordre?)? = nil
 local dossier: Folder
 
--- Place de départ de cette carte la plus éloignée des autres robots.
-function RobotService.depart(carte: Plan.Carte): CFrame
+-- Place de départ de cette carte la plus éloignée des autres robots, ou des adversaires de ce camp.
+function RobotService.depart(carte: Plan.Carte, equipe: number?): CFrame
 	local choix, record = CFrame.identity, -1
 	for _, place in carte.Departs do
 		local depart = place + carte.Centre
 		local proche = math.huge
 		for _, modele in dossier:GetChildren() do
 			local r = (modele :: Model).PrimaryPart
-			if r then
+			if r and not Modes.allies(equipe, modele:GetAttribute("Equipe") :: number?) then
 				proche = math.min(proche, (r.Position - depart.Position).Magnitude)
 			end
 		end
@@ -71,7 +77,7 @@ local function zone(racine: BasePart, nom: string, taille: Vector3, place: CFram
 end
 
 -- Construit la partie serveur d'un robot (joueur ou IA), sans la placer dans le monde.
-function RobotService.fabriquer(nom: string, titre: string, pilote: number, depart: CFrame): (Model, BasePart)
+function RobotService.fabriquer(nom: string, titre: string, pilote: number, depart: CFrame, equipe: number?): (Model, BasePart)
 	local ancien = dossier:FindFirstChild(nom)
 	if ancien then
 		ancien:Destroy()
@@ -81,6 +87,7 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 	modele:SetAttribute("Robot", "Arachnide")
 	modele:SetAttribute("Pilote", pilote)
 	modele:SetAttribute("Titre", titre)
+	modele:SetAttribute("Equipe", equipe or 0)
 	modele:SetAttribute("Carte", Liste.ici(depart.Position).Nom)
 
 	local racine = Instance.new("Part")
@@ -136,8 +143,15 @@ local function creer(joueur: Player)
 	if suivis[joueur] or #carte.Departs == 0 or not joueur:IsDescendantOf(Players) then
 		return
 	end
-	local depart = RobotService.depart(carte)
-	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart)
+	local ordre: Ordre? = {}
+	if arbitre then
+		ordre = arbitre(joueur)
+	end
+	if not ordre then
+		return
+	end
+	local depart = ordre.Depart or RobotService.depart(carte, ordre.Equipe)
+	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart, ordre.Equipe)
 	CombatService.inscrire(modele, joueur, function()
 		retirer(joueur)
 		creer(joueur)
@@ -225,6 +239,10 @@ function dasher(suivi: Suivi, de: Vector3, vers: Vector3, pas: number)
 	if not modele or modele:GetAttribute("Detruit") then
 		return
 	end
+	if modele:GetAttribute("Gele") then
+		ramener(suivi, suivi.Bonne)
+		return
+	end
 	local depart = de + suivi.Carte.Centre + PIEDS
 	local permis = MARGE_STUDS + MARGE_COUP + Arachnide.Vitesse * MARGE_VITESSE * (maintenant - suivi.Quand)
 	local plat = vers * Vector3.new(1, 0, 1)
@@ -243,6 +261,25 @@ function dasher(suivi: Suivi, de: Vector3, vers: Vector3, pas: number)
 	suivi.Dash, suivi.Quand, suivi.Doute = maintenant, maintenant, nil
 	suivi.Bonne = suivi.Racine.CFrame.Rotation + trajet[#trajet] + suivi.Carte.Centre + PIEDS
 	CombatService.elancer(modele, Eclair.resume(trajet, suivi.Carte.Centre + PIEDS), plat)
+end
+
+function RobotService.arbitrer(faire: (Player) -> Ordre?)
+	arbitre = faire
+end
+
+-- Un robot neuf, tout de suite : une partie commence, ou finit.
+function RobotService.refaire(joueur: Player)
+	retirer(joueur)
+	creer(joueur)
+end
+
+function RobotService.retirer(joueur: Player)
+	retirer(joueur)
+end
+
+-- Place au sol de cette carte (vue de son centre), à la hauteur d'un robot.
+function RobotService.surPieds(carte: Plan.Carte, place: CFrame): CFrame
+	return place + carte.Centre + Vector3.new(0, Arachnide.Racine.Hauteur, 0)
 end
 
 function RobotService.robotDe(joueur: Player): Model?

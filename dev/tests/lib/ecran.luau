@@ -3,6 +3,7 @@
 	qui n'existe pas, ou d'un mauvais type, est une erreur, comme en jeu. Les signaux se déclenchent avec `ecran.tirer(objet, "Activated")`.
 	  local ecran = require("./lib/ecran")
 	  ecran.services.MarketplaceService = { ... }                 remplace un service
+	  ecran.communs.Parties = dossier                             ce que ReplicatedStorage contient
 	  ecran.modules["src/client/Controllers/X.luau"] = { ... }    remplace un module
 	  local X = ecran.charger("src/client/Controllers/Y.luau")
 	  ecran.arbre(objet)                                          tableau pour tools/apercu_menu.py
@@ -13,12 +14,12 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local task = require("@lune/task")
 
-local ecran = { services = {} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
+local ecran = { communs = {} :: { [string]: any }, services = {} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
 
 local SIGNAUX = {}
 for _, nom in {
 	"Activated", "InputBegan", "InputChanged", "InputEnded", "Focused", "FocusLost", "RenderStepped", "Heartbeat", "ChildAdded", "LastInputTypeChanged",
-	"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "SelectionGained", "SelectionLost",
+	"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "SelectionGained", "SelectionLost", "AttributeChanged",
 } do
 	SIGNAUX[nom] = true
 end
@@ -73,6 +74,27 @@ function methodes.GetPropertyChangedSignal(o: any, nom: string): any
 	return s["@" .. nom]
 end
 methodes.GetAttributeChangedSignal = methodes.GetPropertyChangedSignal
+function methodes.FindFirstChildOfClass(o: any, classe: string): any
+	for _, e in infos[o].Enfants do
+		if infos[e].Vrai.ClassName == classe then
+			return e
+		end
+	end
+	return nil
+end
+function methodes.GetAttribute(o: any, nom: string): any
+	return infos[o].Attributs[nom]
+end
+function methodes.GetAttributes(o: any): any
+	return table.clone(infos[o].Attributs)
+end
+function methodes.SetAttribute(o: any, nom: string, valeur: any)
+	if infos[o].Attributs[nom] ~= valeur then
+		infos[o].Attributs[nom] = valeur
+		ecran.tirer(o, "@" .. nom)
+		ecran.tirer(o, "AttributeChanged", nom)
+	end
+end
 function methodes.IsFocused(o: any): boolean
 	return infos[o].Actif == true
 end
@@ -111,7 +133,7 @@ function objet.__newindex(o: any, cle: string, valeur: any)
 		end
 		return
 	end
-	i.Vrai[cle] = valeur -- erreur si elle n'existe pas ou si ce n'est pas le bon type
+	i.Vrai[cle] = if infos[valeur or 0] then infos[valeur].Vrai else valeur -- erreur si elle n'existe pas ou si ce n'est pas le bon type
 	local avant = i.Valeurs[cle]
 	i.Valeurs[cle] = valeur
 	if avant ~= valeur and i.Signaux["@" .. cle] then
@@ -121,9 +143,10 @@ function objet.__newindex(o: any, cle: string, valeur: any)
 	end
 end
 
-function ecran.creer(classe: string): any
+-- `plus` : ce que la vraie classe a et que Lune ne sait pas imiter (`{ UserId = 4 }`).
+function ecran.creer(classe: string, plus: any?): any
 	local o = setmetatable({}, objet)
-	infos[o] = { Vrai = roblox.Instance.new(classe :: any), Valeurs = { Name = classe }, Enfants = {}, Signaux = {} }
+	infos[o] = { Vrai = roblox.Instance.new(classe :: any), Valeurs = plus or { Name = classe }, Enfants = {}, Signaux = {}, Attributs = {} }
 	return o
 end
 
@@ -166,6 +189,9 @@ local function noeud(chemin: string): any
 			elseif nom == "WaitForChild" or nom == "FindFirstChild" then
 				-- Un événement du serveur : il n'arrive jamais rien, et ce qui part est gardé dans `envois`.
 				return function(_, evenement: string)
+					if ecran.communs[evenement] then
+						return ecran.communs[evenement]
+					end
 					return { OnClientEvent = signal(), FireServer = function(_, ...)
 						table.insert(ecran.envois, { evenement, ... })
 					end }
@@ -186,7 +212,11 @@ local env: { [string]: any } = {
 	end },
 	Enum = roblox.Enum, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
 	UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange,
+	TweenInfo = { new = function() return {} end },
 	NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint, Font = roblox.Font, task = task,
+	workspace = setmetatable({}, { __index = function(_, nom)
+		return assert(ecran.services.Workspace, "workspace à imiter")[nom]
+	end }),
 	game = { GetService = function(_, nom: string): any
 		return if nom == "ReplicatedStorage" then noeud("src") else assert(ecran.services[nom], `service {nom} à imiter`)
 	end },
@@ -210,7 +240,7 @@ end
 local VUES = {
 	"Position", "Size", "AnchorPoint", "Rotation", "BackgroundColor3", "BackgroundTransparency", "Visible", "ZIndex", "LayoutOrder", "ClipsDescendants", "Text",
 	"TextSize", "TextColor3", "TextXAlignment", "TextYAlignment", "PlaceholderText", "Image", "ImageColor3", "ImageTransparency", "Color", "Thickness", "Transparency",
-	"CornerRadius", "Enabled", "Padding", "PaddingLeft", "PaddingRight",
+	"TextWrapped", "ApplyStrokeMode", "CornerRadius", "Enabled", "Padding", "PaddingLeft", "PaddingRight",
 }
 
 local function simple(x: any): any

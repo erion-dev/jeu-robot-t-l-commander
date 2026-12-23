@@ -55,7 +55,7 @@ Preferences.Actions = {
 	{ Cle = "Mode", Texte = "Changer de laser", Clavier = "C", Manette = "DPadRight" },
 	{ Cle = "Grenade", Texte = "Grenade", Clavier = "T", Manette = "DPadUp" },
 	{ Cle = "Remettre", Texte = "Se remettre une patte", Clavier = "G", Manette = "DPadDown" },
-	{ Cle = "Invoquer", Texte = "Menu du robot IA", Clavier = "B", Manette = "DPadLeft" },
+	{ Cle = "Invoquer", Texte = "Menu des modes de jeu", Clavier = "B", Manette = "DPadLeft" },
 	{ Cle = "Hangar", Texte = "Retour au hangar", Clavier = "L", Manette = "" },
 	{ Cle = "Cacher", Texte = "Montrer ou cacher les touches", Clavier = "H", Manette = "ButtonL3" },
 	{ Cle = "Reglages", Texte = "Paramètres", Clavier = "P", Manette = "" },

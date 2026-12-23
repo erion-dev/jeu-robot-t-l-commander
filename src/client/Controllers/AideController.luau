@@ -35,7 +35,7 @@ local LISTE = {
 	{ "Dash", "Foncer" },
 	{ "Grenade", "Grenade" },
 	{ "Remettre", "Se remettre une patte" },
-	{ "Invoquer", "Invoquer un robot" },
+	{ "Invoquer", "Modes de jeu" },
 	{ "Hangar", "Retour au hangar" },
 	{ "Reglages", "Paramètres" },
 	{ "Cacher", "Cacher les touches" },
@@ -290,17 +290,17 @@ function AideController.demarrer()
 	boutonAide = Instance.new("TextButton")
 	boutonAide.Name = "Ouvrir"
 	boutonAide.AnchorPoint = Vector2.new(0.5, 0)
-	boutonAide.Position = UDim2.new(0.5, 270, 0, 8) -- à droite des boutons du haut
-	boutonAide.Size = UDim2.fromOffset(44, 44)
+	boutonAide.Position = UDim2.new(0.5, 192, 0, 5) -- à droite des boutons du haut
+	boutonAide.Size = UDim2.fromOffset(36, 36)
 	boutonAide.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
 	boutonAide.TextColor3 = BLANC
 	boutonAide.Font = Enum.Font.GothamBold
-	boutonAide.TextSize = 22
+	boutonAide.TextSize = 19
 	boutonAide.Text = "?"
 	boutonAide.Visible = false
 	boutonAide.Selectable = false
 	boutonAide.Parent = gui
-	arrondir(boutonAide, 22)
+	arrondir(boutonAide, 18)
 	local bord = Instance.new("UIStroke")
 	bord.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	bord.Color = Accent

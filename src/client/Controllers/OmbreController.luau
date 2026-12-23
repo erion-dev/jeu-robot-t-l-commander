@@ -1,6 +1,7 @@
 --!strict
 -- Ombres douces au sol : une large sous le corps de chaque robot, une petite sous chaque pied. Elles s'ajoutent aux vraies ombres
--- du soleil et restent là quand Roblox les coupe (téléphone, graphismes bas) : le robot a toujours l'air posé.
+-- du soleil et restent là quand Roblox les coupe (téléphone, graphismes bas) : le robot a toujours l'air posé. En équipe, un anneau de
+-- couleur sous le robot dit de quel côté il est.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Textures = require(ReplicatedStorage.Shared.Assets).Effets
@@ -8,7 +9,7 @@ local Textures = require(ReplicatedStorage.Shared.Assets).Effets
 local OmbreController = {}
 
 type Tache = { Part: Part, Image: Decal, Taille: number, Haut: number, Force: number, Ici: Vector3, Sol: Vector3?, Normale: Vector3 }
-export type Ombres = { Corps: Tache, Pieds: { Tache } }
+export type Ombres = { Corps: Tache, Pieds: { Tache }, Anneau: Tache, Vu: boolean }
 
 local CACHE = CFrame.new(0, -100, 0)
 local arene = RaycastParams.new()
@@ -42,7 +43,9 @@ function OmbreController.creer(parent: Instance, pieds: number): Ombres
 	for _ = 1, pieds do
 		table.insert(liste, tache(parent, 3, 2.6, 0.75))
 	end
-	return { Corps = tache(parent, 13, 16, 0.7), Pieds = liste }
+	local anneau = tache(parent, 12, 18, 0.95)
+	anneau.Image.Texture = `rbxassetid://{Textures.Anneau}`
+	return { Corps = tache(parent, 13, 16, 0.7), Pieds = liste, Anneau = anneau, Vu = false }
 end
 
 -- Sous ce point ; nil : rien à montrer.
@@ -72,9 +75,17 @@ local function poser(t: Tache, point: Vector3?, parts: { BasePart }, places: { C
 	end
 end
 
--- `corps` : dessous du corps. `pieds` : bas de chaque pince, absent si la patte manque. Ajoute ce qu'il faut déplacer.
-function OmbreController.suivre(o: Ombres, corps: Vector3, pieds: { [number]: Vector3 }, parts: { BasePart }, places: { CFrame })
+-- `corps` : dessous du corps. `pieds` : bas de chaque pince, absent si la patte manque. `couleur` : celle de son équipe, s'il en a une.
+-- Ajoute ce qu'il faut déplacer.
+function OmbreController.suivre(o: Ombres, corps: Vector3, pieds: { [number]: Vector3 }, parts: { BasePart }, places: { CFrame }, couleur: Color3?)
 	poser(o.Corps, corps, parts, places)
+	if couleur or o.Vu then
+		o.Vu = couleur ~= nil
+		if couleur and o.Anneau.Image.Color3 ~= couleur then
+			o.Anneau.Image.Color3 = couleur
+		end
+		poser(o.Anneau, if couleur then corps else nil, parts, places)
+	end
 	for i, t in o.Pieds do
 		poser(t, pieds[i], parts, places)
 	end

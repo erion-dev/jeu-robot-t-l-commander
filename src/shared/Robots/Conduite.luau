@@ -72,6 +72,7 @@ local function libre(modele: Instance, elan: boolean?): boolean
 		or (modele:GetAttribute("Prise") and not (elan and modele:GetAttribute("Tient")))
 		or modele:GetAttribute("Bloque")
 		or modele:GetAttribute("Etourdi")
+		or modele:GetAttribute("Gele")
 	) and Equilibre.etat(modele:GetAttribute("Pattes") :: string?).Restantes > 0
 end
 
@@ -164,8 +165,8 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if chute then
 		allure = math.min(allure, TOMBE)
 	end
-	if modele:GetAttribute("Etourdi") then
-		allure, voulu = 0, Vector3.zero -- bouclier brisé : il ne peut plus rien faire
+	if modele:GetAttribute("Etourdi") or modele:GetAttribute("Gele") then
+		allure, voulu = 0, Vector3.zero -- bouclier brisé, ou partie pas encore commencée : il ne peut rien faire
 	end
 
 	-- Où l'a mis la dernière image ? S'il est entré dans un mur, il en ressort avant qu'on le voie.

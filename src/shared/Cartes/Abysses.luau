@@ -126,6 +126,7 @@ for _, s in { 1, -1 } do -- la même chose des deux côtés, retournée
 	end
 end
 table.insert(c.Largages, V(0, 0, 0))
+c.Zone = V(4, 0, -2)
 
 -- Bancs de poissons mécaniques, et la baleine qui fait le tour. Une pièce « Ronde » tourne autour du centre, le nez en avant.
 for b, x in { { 44, 25, 7 }, { 78, 32, 9 }, { 98, 20, 6 } } do

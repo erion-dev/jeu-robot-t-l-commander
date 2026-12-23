@@ -228,6 +228,17 @@ function MembreService.autour(moi: Vector3, portee: number): Objet?
 	return choix
 end
 
+-- Armes par terre sur cette carte, que personne ne tient : où elles sont.
+function MembreService.armes(carte: Plan.Carte): { Vector3 }
+	local liste = {}
+	for _, o in objets do
+		if o.Etat == "Sol" and table.find(Armes.AuSol, o.Genre) and Liste.ici(o.Position) == carte then
+			table.insert(liste, o.Position)
+		end
+	end
+	return liste
+end
+
 -- Objet au sol que touche la pince tendue de `moi` vers `lacet`.
 function MembreService.proche(moi: Vector3, lacet: number): Objet?
 	local choix, record = nil, Combat.RayonRamasser
@@ -240,6 +251,29 @@ function MembreService.proche(moi: Vector3, lacet: number): Objet?
 		end
 	end
 	return choix
+end
+
+-- Plus rien par terre, en vol ni dans les pinces sur cette carte : une partie commence.
+function MembreService.vider(carte: Plan.Carte)
+	for _, o in table.clone(objets) do
+		if Liste.ici(o.Position) == carte then
+			retirer(o, false)
+		end
+	end
+end
+
+local tours: { [string]: number } = {} -- dernière arme tombée sur chaque carte
+
+-- Une arme tombe du ciel, jamais deux fois la même de suite, s'il y en a moins de `maximum` sur la carte.
+function MembreService.larguer(carte: Plan.Carte, maximum: number)
+	if #carte.Largages == 0 or nombre(carte) >= maximum then
+		return
+	end
+	local tour = ((tours[carte.Nom] or math.random(#Armes.AuSol)) + math.random(#Armes.AuSol - 1) - 1) % #Armes.AuSol + 1
+	tours[carte.Nom] = tour
+	local plafond = carte.Plafond
+	local place = carte.Centre + carte.Largages[math.random(#carte.Largages)] + Vector3.new(0, if plafond then plafond - 5 else 45, 0)
+	MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
 end
 
 local function avancer(o: Objet, obstacles: Obstacles, touche: Touche, eclate: Eclate)
@@ -288,26 +322,19 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Ec
 	dossier = Instance.new("Folder")
 	dossier.Name = "Membres"
 	dossier.Parent = workspace
-	-- De temps en temps, une arme tombe du ciel dans chaque arène où l'on joue ; jamais deux fois la même de suite.
+	-- De temps en temps, une arme tombe du ciel dans chaque arène où l'on joue.
 	for _, carte in Liste.Cartes do
 		if #carte.Largages == 0 then
 			continue
 		end
 		task.spawn(function()
-			local tour = math.random(#Armes.AuSol)
 			while true do
 				while CarteService.presents(carte.Nom) == 0 do
 					task.wait(1)
 				end
 				task.wait(Armes.Premiere)
-				local plafond = carte.Plafond
-				local haut = if plafond then plafond - 5 else 45
 				while CarteService.presents(carte.Nom) > 0 do
-					if nombre(carte) < Armes.Maximum then
-						tour = (tour + math.random(#Armes.AuSol - 1) - 1) % #Armes.AuSol + 1
-						local place = carte.Centre + carte.Largages[math.random(#carte.Largages)] + Vector3.new(0, haut, 0)
-						MembreService.creer(Armes.AuSol[tour], nil, place, Vector3.new(math.random() - 0.5, -20, math.random() - 0.5) * 2)
-					end
+					MembreService.larguer(carte, Armes.Maximum)
 					task.wait(Armes.Delai)
 				end
 			end

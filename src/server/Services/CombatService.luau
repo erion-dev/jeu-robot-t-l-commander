@@ -4,7 +4,8 @@
 --   Tete, Corps, Equilibre (0 à 100), Pattes (un chiffre par patte), PattesPourcent (« 100,65,... »),
 --   Chute, Prise (tenu ou tenant), Tient (sa pince tient une patte ennemie), Tend (pince tendue), Bloque, Protege, Detruit, Canon (Pret, Chauffe, Tir, Vide),
 --   Bouclier (0 à 100), BouclierCasse (brisé, pas encore revenu), Etourdi (sonné par son bouclier brisé),
---   Eliminations (robots détruits sans l'être soi-même), Grenades (prêtes à lancer).
+--   Eliminations (robots détruits sans l'être soi-même), Grenades (prêtes à lancer), Equipe (son camp dans une partie, voir Modes),
+--   Gele (immobile avant le départ d'une partie).
 
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
@@ -17,6 +18,7 @@ local Combat = require(Robots.Combat)
 local Epave = require(Robots.Epave)
 local Equilibre = require(Robots.Equilibre)
 local Membre = require(Robots.Membre)
+local Modes = require(ReplicatedStorage.Shared.Modes)
 local MembreService = require(script.Parent.MembreService)
 
 local CombatService = {}
@@ -29,6 +31,8 @@ type Robot = {
 	Modele: Model,
 	Racine: BasePart,
 	Joueur: Player?,
+	Equipe: number, -- 0 : seul contre tous
+	Gele: number, -- immobile jusqu'à cet instant
 	Tete: number,
 	Corps: number,
 	VeutBloquer: boolean,
@@ -74,6 +78,7 @@ rayonSol.FilterType = Enum.RaycastFilterType.Include
 local evenements: { [string]: RemoteEvent } = {}
 
 local frapper: (Robot, number, number) -> ()
+local surDestruction: { (Model, Model?) -> () } = {}
 local ramasseur: Robot? -- celui qui arrache en ce moment : la patte reste dans sa pince
 
 -- Point de départ d'un objet, ramené avant le mur s'il y en a un.
@@ -95,6 +100,11 @@ end
 
 local function vivant(r: Robot): boolean
 	return r.Tete > 0 and r.Racine:IsDescendantOf(workspace)
+end
+
+-- `autre` est-il un adversaire de `r` ? Rien de ce que fait un robot ne blesse son propre camp.
+local function ennemis(r: Robot, autre: Robot): boolean
+	return autre ~= r and not Modes.allies(r.Equipe, autre.Equipe)
 end
 
 local function ecrire(r: Robot)
@@ -170,6 +180,9 @@ local function detruire(r: Robot, auteur: Robot?)
 		auteur.Modele:SetAttribute("Eliminations", auteur.Eliminations)
 	end
 	evenements.DetruitVu:FireAllClients(if auteur ~= r then auteur and auteur.Modele else nil, r.Modele, if auteur then auteur.Eliminations else 0, gagne)
+	for _, faire in surDestruction do
+		faire(r.Modele, if auteur and auteur ~= r then auteur.Modele else nil)
+	end
 	task.delay(Combat.Retour, function()
 		if r.Modele.Parent then
 			r.Refaire()
@@ -271,7 +284,7 @@ end
 local function rayonPour(tireur: Robot): RaycastParams
 	local liste: { Instance } = { workspace:FindFirstChild("Arene") :: Instance }
 	for modele, r in robots do
-		if r ~= tireur and vivant(r) then
+		if ennemis(tireur, r) and vivant(r) then
 			table.insert(liste, modele)
 		end
 	end
@@ -416,7 +429,7 @@ local function ennemiProche(r: Robot, portee: number, vers: Vector3?): (Robot?, 
 	local moi = r.Racine.Position
 	local cible: Robot?, record = nil, portee
 	for _, autre in robots do
-		if autre ~= r and vivant(autre) and os.clock() >= autre.Protege then
+		if ennemis(r, autre) and vivant(autre) and os.clock() >= autre.Protege then
 			local ecart = autre.Racine.Position - moi
 			local plat = Vector3.new(ecart.X, 0, ecart.Z)
 			local devant = vers == nil or plat.Magnitude < 1 or plat.Unit:Dot(vers) > 0.35
@@ -463,7 +476,7 @@ local function autour(r: Robot, point: Vector3, rayon: number): { Robot }
 	local liste = {}
 	for _, cible in robots do
 		local ecart = cible.Racine.Position - point
-		if cible ~= r and vivant(cible) and os.clock() >= cible.Protege and (ecart * Vector3.new(1, 0, 1)).Magnitude < rayon and math.abs(ecart.Y) < 5 then
+		if ennemis(r, cible) and vivant(cible) and os.clock() >= cible.Protege and (ecart * Vector3.new(1, 0, 1)).Magnitude < rayon and math.abs(ecart.Y) < 5 then
 			table.insert(liste, cible)
 		end
 	end
@@ -652,7 +665,7 @@ local function arracher(r: Robot)
 	end
 	local cible: Robot?, patte: number?, record = nil, nil, math.huge
 	for _, autre in robots do
-		if maintenant >= r.Arrache and autre ~= r and vivant(autre) and maintenant >= autre.Protege then
+		if maintenant >= r.Arrache and ennemis(r, autre) and vivant(autre) and maintenant >= autre.Protege then
 			local i, ecart = Equilibre.saisissable(autre.Racine.CFrame, autre.Etat.Absentes, r.Racine.Position, regard(r))
 			local loin = (autre.Racine.Position - r.Racine.Position).Magnitude > Combat.PorteeRompue
 			if i and not loin and ecart < record then
@@ -802,7 +815,7 @@ local function sauter(auteur: Robot, place: Vector3)
 	for _, cible in table.clone(robots) do
 		local ecart = cible.Racine.Position - place
 		local part = Combat.explosion(ecart.Magnitude)
-		if cible ~= auteur and part > 0 and vivant(cible) and os.clock() >= cible.Protege then
+		if ennemis(auteur, cible) and part > 0 and vivant(cible) and os.clock() >= cible.Protege then
 			local vers = if ecart.Magnitude > 0.5 then ecart.Unit else Vector3.new(0, 1, 0)
 			local bloque = pare(cible, vers, 1e3) -- aucun bouclier n'y résiste
 			part *= if bloque then Combat.Grenade.Parade else 1
@@ -851,7 +864,7 @@ local function percuter(r: Robot, de: Vector3, a: Vector3, vers: Vector3)
 		local plat = ecart * Vector3.new(1, 0, 1)
 		local devant = plat:Dot(sens)
 		if
-			autre ~= r and vivant(autre) and os.clock() >= autre.Protege
+			ennemis(r, autre) and vivant(autre) and os.clock() >= autre.Protege
 			and devant > 0.5 and devant < long + Combat.Charge.Portee and devant < record
 			and (plat - sens * devant).Magnitude < Combat.Charge.Large and math.abs(autre.Racine.Position.Y - a.Y) < 4
 		then
@@ -934,7 +947,7 @@ local function retomber(r: Robot)
 		for _, cible in robots do
 			local ecart = p - cible.Racine.Position
 			local plat = Vector3.new(ecart.X, 0, ecart.Z).Magnitude
-			if cible ~= r and vivant(cible) and os.clock() >= cible.Protege and plat < Combat.Direct.Rayon and ecart.Y > 1.5 and ecart.Y < 6.2 then
+			if ennemis(r, cible) and vivant(cible) and os.clock() >= cible.Protege and plat < Combat.Direct.Rayon and ecart.Y > 1.5 and ecart.Y < 6.2 then
 				direct = true
 				r.Rebond = true
 				r.Ecrase = os.clock()
@@ -957,7 +970,7 @@ local function retomber(r: Robot)
 			for _, cible in robots do
 				local loin = ((cible.Racine.Position - p) * Vector3.new(1, 0, 1)).Magnitude
 				local auSol = cible.Hauteur < 2
-				if cible ~= r and vivant(cible) and auSol and os.clock() >= cible.Protege and loin < Combat.Onde.Rayon then
+				if ennemis(r, cible) and vivant(cible) and auSol and os.clock() >= cible.Protege and loin < Combat.Onde.Rayon then
 					retirerProtection(r)
 					ecraser(r, cible, false, force :: number)
 				end
@@ -985,6 +998,10 @@ local function equilibrer()
 		end
 		if r.Protege > 0 and maintenant >= r.Protege then
 			retirerProtection(r)
+		end
+		if r.Gele > 0 and maintenant >= r.Gele then
+			r.Gele = 0
+			r.Modele:SetAttribute("Gele", nil)
 		end
 		Combat.rechargerBouclier(r.Bouclier, enGarde(r), maintenant, PAS_EQUILIBRE)
 		montrerBouclier(r)
@@ -1023,6 +1040,8 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Modele = modele,
 		Racine = modele.PrimaryPart :: BasePart,
 		Joueur = joueur,
+		Equipe = (modele:GetAttribute("Equipe") or 0) :: number,
+		Gele = 0,
 		Tete = Combat.Tete,
 		Corps = Combat.Corps,
 		VeutBloquer = false,
@@ -1070,6 +1089,63 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		lacher(r)
 		robots[modele] = nil
 	end)
+end
+
+-- Appelé à chaque robot détruit : lui, et celui qui l'a détruit (nil : personne).
+function CombatService.surDestruction(faire: (Model, Model?) -> ())
+	table.insert(surDestruction, faire)
+end
+
+-- Immobile et intouchable pendant ce temps : avant le départ d'une partie. Il ne peut rien faire non plus.
+function CombatService.geler(modele: Model, duree: number)
+	local r = robots[modele]
+	if r then
+		r.Gele = os.clock() + duree
+		r.Releve, r.Etourdi = r.Gele, r.Gele
+		r.Protege = r.Gele + 1
+		r.Tir = math.max(r.Tir, r.Gele)
+		modele:SetAttribute("Gele", true)
+		modele:SetAttribute("Protege", true)
+	end
+end
+
+-- Remis à neuf, avec toutes ses pattes : entre deux vagues.
+function CombatService.reparer(modele: Model)
+	local r = robots[modele]
+	if not r or not vivant(r) then
+		return
+	end
+	r.Tete, r.Corps, r.Jauge = Combat.Tete, Combat.Corps, 100
+	for i in r.Pattes do
+		r.Pattes[i] = Combat.ViePatte
+		local z = r.Modele:FindFirstChild(`ZonePatte{i}`)
+		if z and z:IsA("BasePart") then
+			z.CanQuery = true
+		end
+	end
+	r.Etat = Equilibre.etat(nil)
+	r.Bouclier = Combat.bouclier()
+	ecrire(r)
+	montrerBouclier(r)
+end
+
+-- Hors de la zone (battle royale) : le corps puis la tête s'usent, sans que personne y gagne rien.
+function CombatService.user(modele: Model, degats: number)
+	local r = robots[modele]
+	if r and vivant(r) and os.clock() >= r.Protege then
+		blesser(r, r, "Corps", degats)
+		blesser(r, r, "Tete", degats)
+	end
+end
+
+-- Ce qui lui reste, tête et corps ; 0 s'il est détruit.
+function CombatService.vie(modele: Model): number
+	local r = robots[modele]
+	return if r and vivant(r) then r.Tete + r.Corps else 0
+end
+
+function CombatService.allies(a: Model, b: Model): boolean
+	return a ~= b and Modes.camarades(a, b)
 end
 
 function CombatService.allure(modele: Model): number
@@ -1266,9 +1342,11 @@ function CombatService.demarrer()
 		end
 		local dossier = Instance.new("Folder")
 		dossier.Name = "leaderstats"
-		local valeur = Instance.new("IntValue")
-		valeur.Name = "Destructions"
-		valeur.Parent = dossier
+		for _, nom in { "Destructions", "Victoires" } do
+			local valeur = Instance.new("IntValue")
+			valeur.Name = nom
+			valeur.Parent = dossier
+		end
 		dossier.Parent = joueur
 	end
 	Players.PlayerAdded:Connect(score)

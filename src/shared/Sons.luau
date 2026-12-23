@@ -159,6 +159,18 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9116546326, 9116546593 }, Force = 0.45, Retard = 0.35 }, -- débris de métal qui retombent
 		},
 	},
+	-- ---- Les parties : entendus partout pareil
+	Compte = { Voix = 2, Couches = { { Ids = { 9113400139 }, Force = 0.5, Haut = { 1, 1 } } } }, -- bip simple, chaque seconde du compte à rebours
+	Depart = { Voix = 1, Couches = { { Ids = { 9119562141 }, Force = 0.45, Haut = { 1, 1 }, Fin = 0.9 } } }, -- corne de stade, coupée court
+	Zone = { Voix = 1, Couches = { { Ids = { 9113085801 }, Force = 0.4, Haut = { 0.8, 0.8 } } } }, -- alarme brève : la zone bouge
+	Victoire = { Voix = 1, Couches = {
+		{ Ids = { 9119561249 }, Force = 0.35, Haut = { 1, 1 }, Fin = 1.6 }, -- corne de stade
+		{ Ids = { 9120973900, 9120974125, 9120975307 }, Force = 0.6, Haut = { 1, 1 }, Retard = 0.25, Fin = 5 }, -- la foule acclame
+	} },
+	Defaite = { Voix = 1, Couches = {
+		{ Ids = { 9119561249 }, Force = 0.35, Haut = { 1, 1 }, Fin = 1.6 }, -- corne de stade
+		{ Ids = { 9117873165, 9117872810 }, Force = 0.55, Retard = 0.3, Fin = 3 }, -- une machine s'éteint
+	} },
 	Bip = { -- la grenade collée compte
 		Voix = 2,
 		Couches = { { Ids = { 9125531911, 9125530803 }, Force = 0.4, Haut = { 1, 1 }, Fin = 0.25 } }, -- bip électronique sec

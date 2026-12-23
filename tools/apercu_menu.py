@@ -37,7 +37,8 @@ def poser(o, x, y, l, h, defile=0):
             s.append(f"background:linear-gradient({90 + degrade.get('Rotation', 0)}deg,{points})")
     if coin:
         c = coin["CornerRadius"]; s.append(f"border-radius:{min(c[0] * min(l, h) + c[1], min(l, h) / 2):.2f}px")
-    if bord and bord.get("Enabled", True):
+    lettres = bord and texte and bord.get("ApplyStrokeMode") != "Border"  # le trait suit les lettres, pas la boîte
+    if bord and bord.get("Enabled", True) and not lettres:
         s.append(f"box-shadow:0 0 0 {bord['Thickness']}px {rgb(bord['Color'], 1 - bord.get('Transparency', 0))}")
     if o.get("Rotation"):
         s.append(f"transform:rotate({o['Rotation']}deg)")
@@ -52,7 +53,7 @@ def poser(o, x, y, l, h, defile=0):
         place = {"Top": "flex-start", "Center": "center", "Bottom": "flex-end"}[o["TextYAlignment"]]
         marge = fils(o, "UIPadding"); m = marge["PaddingLeft"][1] if marge else 0
         dedans = (f"<div style='position:absolute;inset:0;padding:0 {m}px;box-sizing:border-box;display:flex;overflow:hidden;justify-content:{cote};align-items:{place};"
-                  f"color:{rgb(couleur)};font-size:{o['TextSize'] * .93:.1f}px;white-space:pre;text-align:center'><span>{html.escape(contenu)}</span></div>")
+                  f"color:{rgb(couleur)};font-size:{o['TextSize'] * .93:.1f}px;white-space:{'pre-wrap' if o.get('TextWrapped') else 'pre'};{'paint-order:stroke fill;-webkit-text-stroke:3px ' + rgb(bord['Color'], 1 - bord.get('Transparency', 0)) + ';' if lettres else ''}text-align:{o['TextXAlignment'].lower()}'><span>{html.escape(contenu)}</span></div>")
     if o["Classe"] == "ImageLabel" and o.get("Image"):
         numero = re.search(r"\d{4,}", o["Image"]).group(); source = NOTRES.get(numero)
         if source:

@@ -1,7 +1,8 @@
 --!strict
--- Robot IA : même robot, mêmes règles que les joueurs. Le serveur le conduit lui-même. Un par arène ; il ne vient que si un
--- joueur qui y est l'invoque (événement Invoquer, niveau 1 à 4, 0 pour le retirer) et ne revient pas tout seul.
--- L'attribut `Niveau_<carte>` de l'événement dit aux écrans lequel est là.
+-- Robots IA : mêmes robots, mêmes règles que les joueurs. Le serveur les conduit lui-même.
+-- Combat libre : un par arène ; il ne vient que si un joueur qui y est l'invoque (événement Invoquer, niveau 1 à 4, 0 pour le
+-- retirer) et ne revient pas tout seul. L'attribut `Niveau_<carte>` de l'événement dit aux écrans lequel est là.
+-- Partie : PartieService en crée autant qu'il lui faut (`creer`), dans un camp ou seuls contre tous, et leur dit où aller (`guider`).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -22,18 +23,25 @@ local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Relief = require(ReplicatedStorage.Shared.Cartes.Relief)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
+local MembreService = require(script.Parent.MembreService)
 local RobotService = require(script.Parent.RobotService)
 
 local IAService = {}
 
 local DELAI = 1 -- secondes entre deux demandes d'un joueur
 local PORTEE = 80
+local RAMASSE = 9 -- studs : il ramasse une arme qui traîne aussi près, si personne n'est à moins de 18 studs
 local ENVOI = 0.1
 local SEUL = 20 -- secondes dans une arène vide avant de disparaître
 local CHEMIN = 0.8 -- secondes entre deux calculs de chemin
+local CHOIX = 1.2 -- secondes entre deux choix d'adversaire
+local PARTAGE = 14 -- un adversaire déjà pris par un autre robot IA paraît plus loin d'autant
 local DEVANT, COTE = 8, 3.3 -- place qu'il lui faut devant lui, et de chaque côté
 
 type Pilote = {
+	Cible: Model?, -- son adversaire du moment
+	Choix: number, -- quand il en choisira un autre
+	Fini: (() -> ())?, -- partie : appelé quand il est détruit, à la place de sa disparition
 	Carte: Plan.Carte,
 	Vu: number, -- dernier moment où il y avait un joueur
 	Champ: Relief.Champ?, -- chemin vers sa cible, quand il ne peut pas aller tout droit
@@ -57,11 +65,17 @@ type Pilote = {
 	Jet: number, -- lance ce qu'il porte à partir de ce moment
 	Remet: number, -- ou se remet la patte qu'il porte
 	Porte: boolean,
+	Ramasse: number, -- prochain regard aux armes par terre
 	Dessus: boolean, -- sa cible vole au-dessus de lui
 	Vise: Vector2, -- écart de visée du rayon continu
 }
 
-local pilotes: { [string]: Pilote } = {} -- par nom de carte
+local pilotes: { [string]: Pilote } = {} -- par nom de robot
+local guide: ((Model, Vector3) -> Vector3?)? = nil -- où ce robot doit aller avant tout ; nil : il se bat comme il veut
+local occupe: ((string) -> boolean)? = nil -- une partie se joue-t-elle sur cette carte ?
+local champs: { [string]: { Champ: Relief.Champ?, Quand: number } } = {} -- chemins déjà calculés, partagés
+local calcule = false -- un seul calcul de chemin par image
+local GARDER = 3 -- secondes où un chemin peut encore servir à un autre
 local reliefs: { [string]: any } = {} -- où l'on peut marcher, calculé au démarrage
 local evenement: RemoteEvent
 local rayon = RaycastParams.new()
@@ -77,22 +91,32 @@ end
 local function retirer(nom: string)
 	local p = pilotes[nom]
 	pilotes[nom] = nil
-	evenement:SetAttribute(`Niveau_{nom}`, 0)
 	if p then
+		if nom == `IA_{p.Carte.Nom}` then
+			evenement:SetAttribute(`Niveau_{p.Carte.Nom}`, 0)
+		end
 		p.Modele:Destroy()
 	end
 end
 
-local function creer(carte: Plan.Carte, numeroNiveau: number)
-	local nom = carte.Nom
+-- Robot d'une partie : `Nom` le distingue sur sa carte. Sans options : celui qu'un joueur invoque.
+export type Options = { Nom: string, Titre: string, Equipe: number?, Depart: CFrame?, Fini: (() -> ())? }
+
+function IAService.creer(carte: Plan.Carte, numeroNiveau: number, options: Options?): Model
+	local nom = `IA_{carte.Nom}` .. (if options then `_{options.Nom}` else "")
 	retirer(nom)
 	local niveau = Difficultes[numeroNiveau]
-	local depart = RobotService.depart(carte)
-	local modele, racine = RobotService.fabriquer(`IA_{nom}`, `Robot IA ({niveau.Nom})`, 0, depart)
+	local equipe = if options then options.Equipe else nil
+	local depart = if options and options.Depart then options.Depart else RobotService.depart(carte, equipe)
+	local modele, racine = RobotService.fabriquer(nom, if options then options.Titre else `Robot IA ({niveau.Nom})`, 0, depart, equipe)
 	CombatService.inscrire(modele, nil, function()
-		-- Détruit : la place est libre, au joueur d'en invoquer un autre.
-		if pilotes[nom] and pilotes[nom].Modele == modele then
+		-- Détruit : la place est libre, au joueur d'en invoquer un autre. Dans une partie, c'est elle qui décide.
+		local p = pilotes[nom]
+		if p and p.Modele == modele then
 			retirer(nom)
+			if p.Fini then
+				p.Fini()
+			end
 		end
 	end, function(poussee, haut)
 		local p = pilotes[nom]
@@ -107,6 +131,9 @@ local function creer(carte: Plan.Carte, numeroNiveau: number)
 	racine:SetNetworkOwner(nil)
 	local conduite = Conduite.nouvelle(racine)
 	pilotes[nom] = {
+		Cible = nil,
+		Choix = 0,
+		Fini = if options then options.Fini else nil,
 		Carte = carte,
 		Vu = os.clock(),
 		Champ = nil,
@@ -130,10 +157,32 @@ local function creer(carte: Plan.Carte, numeroNiveau: number)
 		Jet = 0,
 		Remet = math.huge,
 		Porte = false,
+		Ramasse = 0,
 		Dessus = false,
 		Vise = Vector2.zero,
 	}
-	evenement:SetAttribute(`Niveau_{nom}`, numeroNiveau)
+	if not options then
+		evenement:SetAttribute(`Niveau_{carte.Nom}`, numeroNiveau)
+	end
+	return modele
+end
+
+function IAService.retirer(modele: string)
+	retirer(modele)
+end
+
+-- Plus aucun robot IA sur cette carte.
+function IAService.vider(carte: Plan.Carte)
+	for nom, p in table.clone(pilotes) do
+		if p.Carte == carte then
+			retirer(nom)
+		end
+	end
+end
+
+-- `vers` : où un robot IA doit aller avant tout (zone à tenir, ou à rejoindre) ; `partie` : cette carte est-elle prise ?
+function IAService.guider(vers: (Model, Vector3) -> Vector3?, partie: (string) -> boolean)
+	guide, occupe = vers, partie
 end
 
 -- Peut-il avancer par là ? Trois rayons à la hauteur de son corps : ce qu'il enjambe passe dessous.
@@ -148,19 +197,54 @@ local function libre(p: Pilote, vers: Vector3): boolean
 end
 
 local function cible(p: Pilote): BasePart?
-	local choix, record = nil, math.huge
+	local avant = p.Cible
+	if avant and os.clock() < p.Choix and avant:IsDescendantOf(workspace) and CombatService.vivant(avant) then
+		return avant.PrimaryPart
+	end
+	-- Combien de robots IA s'occupent déjà de chacun : ils ne vont pas tous sur le même.
+	local pris: { [Model]: number } = {}
+	for _, autre in pilotes do
+		if autre ~= p and autre.Cible then
+			pris[autre.Cible] = (pris[autre.Cible] or 0) + 1
+		end
+	end
+	local choix: Model?, record = nil, math.huge
 	local dossier = workspace:FindFirstChild("Robots")
-	for _, modele in if dossier then dossier:GetChildren() else {} do
-		local r = (modele :: Model).PrimaryPart
-		-- Les robots IA ne se battent pas entre eux.
-		if r and (modele:GetAttribute("Pilote") or 0) ~= 0 and modele:GetAttribute("Carte") == p.Carte.Nom and CombatService.vivant(modele :: Model) then
-			local d = (r.Position - p.Racine.Position).Magnitude
+	for _, x in if dossier then dossier:GetChildren() else {} do
+		local modele = x :: Model
+		local r = modele.PrimaryPart
+		if r and modele ~= p.Modele and modele:GetAttribute("Carte") == p.Carte.Nom and not CombatService.allies(p.Modele, modele) and CombatService.vivant(modele) then
+			local d = (r.Position - p.Racine.Position).Magnitude + PARTAGE * (pris[modele] or 0) - (if modele == avant then 8 else 0)
 			if d < record then
-				choix, record = r, d
+				choix, record = modele, d
 			end
 		end
 	end
-	return choix
+	p.Cible, p.Choix = choix, os.clock() + CHOIX * (0.8 + 0.4 * alea())
+	return if choix then choix.PrimaryPart else nil
+end
+
+-- Chemin vers ce point, calculé une fois pour tous ceux qui y vont. nil : pas encore.
+local function chemin(p: Pilote, relief: any, but: Vector3): Relief.Champ?
+	local maintenant = os.clock()
+	local cle = `{p.Carte.Nom} {math.round(but.X / 4)} {math.round(but.Z / 4)}`
+	local x = champs[cle]
+	if not x then
+		if calcule then
+			return p.Champ
+		end
+		calcule = true
+		for vieux, y in table.clone(champs) do
+			if maintenant - y.Quand > GARDER then
+				champs[vieux] = nil
+			end
+		end
+		x = { Champ = relief:champ(but), Quand = maintenant }
+		champs[cle] = x
+	end
+	x.Quand = maintenant
+	p.ChampQuand = maintenant
+	return x.Champ
 end
 
 local function dasher(p: Pilote, vers: Vector3, recul: boolean?): boolean
@@ -178,11 +262,21 @@ local function penser(p: Pilote, dt: number)
 	local but = cible(p)
 	local moi = p.Racine.Position
 	local centre = p.Carte.Centre
-	local voulu = Cerveau.decider(p.Cerveau, moi - centre, but and but.Position - centre, maintenant, alea, p.Carte.Bord)
+	local voulu: Vector3 = Cerveau.decider(p.Cerveau, moi - centre, but and but.Position - centre, maintenant, alea, p.Carte.Bord)
 	local relief = reliefs[p.Carte.Nom]
 	local direct = true
-	if but and (but.Position - moi).Magnitude > 11 then
-		direct = not relief or relief:degage(moi - centre, but.Position - centre)
+	-- La partie l'envoie quelque part (rejoindre la zone) : il y va, et se bat en chemin avec ceux qui sont à portée.
+	local envoi: Vector3? = nil
+	if guide then
+		envoi = guide(p.Modele, moi)
+	end
+	local vers3 = envoi or (if but then but.Position else nil)
+	if envoi then
+		local ecart = (envoi - moi) * Vector3.new(1, 0, 1)
+		voulu = if ecart.Magnitude > 2 then ecart.Unit else Vector3.zero
+	end
+	if vers3 and (vers3 - moi).Magnitude > (if envoi then 3 else 11) then
+		direct = not relief or relief:degage(moi - centre, vers3 - centre)
 		if direct then
 			voulu = Cerveau.contourner(p.Cerveau, voulu, function(vers)
 				return libre(p, vers)
@@ -190,12 +284,12 @@ local function penser(p: Pilote, dt: number)
 		else
 			-- Un obstacle entre eux : il passe par où l'on peut passer.
 			if maintenant - p.ChampQuand > CHEMIN then
-				p.Champ, p.ChampQuand = relief:champ(but.Position - centre), maintenant
+				p.Champ = chemin(p, relief, vers3 - centre)
 			end
-			voulu = (if p.Champ then Cerveau.rejoindre(relief, p.Champ, moi - centre, but.Position - centre) else nil) or voulu
+			voulu = (if p.Champ then Cerveau.rejoindre(relief, p.Champ, moi - centre, vers3 - centre) else nil) or voulu
 		end
 	end
-	voulu *= n.Allure
+	voulu = (voulu :: Vector3) * n.Allure
 	local vole = false
 	if but then
 		local ecart = (but.Position - moi) * Vector3.new(1, 0, 1)
@@ -205,6 +299,11 @@ local function penser(p: Pilote, dt: number)
 			local hauteur = moi.Y - Arachnide.Racine.Hauteur
 			vole = loin > 3 or (hauteur < Combat.ChuteMin + 1.5 and p.Conduite.Turbo.VY > 0)
 			voulu = if loin > 3 then ecart.Unit else Vector3.zero
+		elseif envoi then
+			-- Pressé : il s'élance vers là où on l'envoie, seulement s'il est loin.
+			if maintenant >= p.Dash and direct and (envoi - moi).Magnitude > 24 and voulu.Magnitude > 0.5 and dasher(p, voulu.Unit) then
+				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
+			end
 		elseif maintenant >= p.Saut and loin > 8 and loin < 26 and maintenant >= p.Tend then
 			if Conduite.sauter(p.Conduite, p.Racine) then
 				p.Saut = maintenant + n.Saut * (0.8 + 0.4 * alea())
@@ -218,8 +317,8 @@ local function penser(p: Pilote, dt: number)
 		end
 	end
 	Conduite.avancer(p.Conduite, p.Racine, voulu, dt, lieux[p.Carte.Nom], vole)
-	if not but or p.Modele:GetAttribute("Etourdi") then
-		return -- seul, ou sonné : son bouclier vient de se briser
+	if not but or p.Modele:GetAttribute("Etourdi") or p.Modele:GetAttribute("Gele") then
+		return -- seul, sonné (son bouclier vient de se briser), ou la partie n'a pas commencé
 	end
 
 	-- La tourelle suit la cible à vitesse limitée.
@@ -257,14 +356,28 @@ local function penser(p: Pilote, dt: number)
 	local distance = (but.Position - moi).Magnitude
 	-- Pince tendue un moment ; il la garde fermée tant qu'il tient, puis montre un peu sa prise.
 	local tient, porte = CombatService.occupe(p.Modele)
+	local objet = MembreService.porte(p.Modele)
+	local arme = if objet then Armes.Liste[objet.Genre] else nil
 	if porte and not p.Porte then
-		p.Jet = maintenant + 3 + 4 * alea()
+		-- Une vraie arme, il s'en sert longtemps ; une patte, il la lance vite.
+		p.Jet = maintenant + (if arme and arme.Special then 14 + 12 * alea() else 3 + 4 * alea())
 		p.Remet = if alea() < 0.3 + n.Garde * 0.7 then maintenant + 0.7 + alea() else math.huge
 	end
 	p.Porte = porte
 	if porte and maintenant >= p.Remet then
 		p.Remet = math.huge
 		CombatService.remettre(p.Modele) -- sans effet s'il a toutes ses pattes ou porte autre chose
+	end
+	if not porte and not tient and distance > 18 and maintenant >= p.Ramasse then
+		p.Ramasse = maintenant + 0.5
+		for _, place in MembreService.armes(p.Carte) do
+			local a = (place - moi) * Vector3.new(1, 0, 1)
+			if a.Magnitude < RAMASSE then
+				p.Modele:SetAttribute("ViseeLacet", math.atan2(-a.X, -a.Z) % (2 * math.pi))
+				p.Envoi, p.Tend = maintenant + 0.4, maintenant + 0.4
+				break
+			end
+		end
 	end
 	if tient then
 		p.Tend = maintenant + 1
@@ -285,7 +398,7 @@ local function penser(p: Pilote, dt: number)
 	elseif not porte and distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
 		p.Prise = maintenant + n.Prise * (0.8 + 0.5 * alea())
 		p.Tend = maintenant + 1.4
-	elseif distance < (if porte then Armes.Liste.Patte.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup then
+	elseif distance < (if arme then arme.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup then
 		p.Coup = maintenant + math.max(n.Coup * (0.7 + 0.6 * alea()), Combat.RechargeCoup)
 		local tirage = alea()
 		local zone = if tirage < n.ViseTete then "Tete" elseif tirage < n.ViseTete + 0.25 then "Corps" else "Patte"
@@ -329,12 +442,12 @@ function IAService.demarrer()
 		end
 		derniers[joueur] = maintenant
 		local carte = CarteService.carteDe(joueur)
-		if #carte.Departs == 0 then
+		if #carte.Departs == 0 or (occupe and occupe(carte.Nom)) then
 			return
 		elseif niveau == 0 then
-			retirer(carte.Nom)
+			retirer(`IA_{carte.Nom}`)
 		elseif typeof(niveau) == "number" and Difficultes[niveau] then
-			creer(carte, niveau)
+			IAService.creer(carte, niveau)
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(joueur)
@@ -342,19 +455,26 @@ function IAService.demarrer()
 	end)
 	evenement.Parent = ReplicatedStorage
 	task.spawn(function()
-		for nom, carte in Liste.Cartes do
+		-- Un peu à chaque image, en commençant par les arènes où il y a du monde.
+		local reste = table.clone(Liste.Ordre)
+		while #reste > 0 do
+			table.sort(reste, function(a, b)
+				return CarteService.presents(a) < CarteService.presents(b)
+			end)
+			local carte = Liste.Cartes[table.remove(reste) :: string]
 			if #carte.Departs > 0 then
 				local relief = Relief.nouveau(carte)
 				relief:explorer(carte.Departs[1].Position, nil, nil, nil, function()
 					task.wait()
 				end)
-				reliefs[nom] = relief
+				reliefs[carte.Nom] = relief
 			end
 		end
 	end)
 	RunService.Heartbeat:Connect(function(dt)
+		calcule = false
 		for nom, p in table.clone(pilotes) do
-			if CarteService.presents(nom) > 0 then
+			if CarteService.presents(p.Carte.Nom) > 0 then
 				p.Vu = os.clock()
 			end
 			if not p.Racine:IsDescendantOf(workspace) or os.clock() - p.Vu > SEUL then

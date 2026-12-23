@@ -14,8 +14,10 @@ local AbysseFiche = require(Shared.Cartes.AbysseFiche)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local Liste = require(Shared.Cartes.Liste)
+local Modes = require(Shared.Modes)
 local Plan = require(Shared.Cartes.Plan)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
+local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
 local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
@@ -486,7 +488,10 @@ local function compter()
 				n += 1
 			end
 		end
-		p.Texte.Text = if n == 0 then Liste.Cartes[p.Carte].Texte elseif n == 1 then "1 JOUEUR DEDANS" else `{n} JOUEURS DEDANS`
+		local parties = ReplicatedStorage:FindFirstChild("Parties")
+		local fiche = if parties then parties:FindFirstChild(p.Carte) else nil
+		local mode = if fiche then Modes.ParCle[(fiche:GetAttribute("Mode") or "") :: string] else nil
+		p.Texte.Text = if mode then `{PartieVue.majuscules(mode.Nom)} · {n} JOUEUR{if n > 1 then "S" else ""}` elseif n == 0 then Liste.Cartes[p.Carte].Texte elseif n == 1 then "1 JOUEUR DEDANS" else `{n} JOUEURS DEDANS`
 	end
 end
 

@@ -28,12 +28,13 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau` et `film.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `partie.test.luau` et `modes.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
 ## Cartes
-- Un hangar (`Hangar`, où l'on arrive à pied) et quatre arènes : `Arene`, `Casse`, `Fonderie`, `Entrepot` (sous-sol de béton sans fin, création originale). Une carte = un module de `src/shared/Cartes/`
+- Un hangar (`Hangar`, où l'on arrive à pied) et six arènes : `Arene`, `Casse`, `Fonderie`, `Entrepot` (sous-sol de béton sans fin, création originale), `Abysses` (base au fond de l'océan) et
+  `Niveau0` (bureaux jaunes sans fin, création originale). Une carte = un module de `src/shared/Cartes/`
   écrit avec `Plan` (pur) : blocs, pièces du décor, robots géants, lampes, départs, places de pilotes, largages d'armes, ambiance. L'ajouter
   aussi dans `Liste` et, pour y aller, donner un portail au hangar.
 - `Carte.Enclos` : là où un robot peut être (cercle ou rectangle). `Plan.dedans` et `Plan.ramener` s'en servent partout : écran, `RobotService`, `CarteService`,
@@ -41,6 +42,9 @@
 - Murs : `Murs` (pur, exact) connaît tous les blocs et le contour d'une carte. Tout ce qui bouge passe par lui (`Conduite`, IA, dash à pied, contrôle du serveur) : `aller` (jusqu'où, sans
   jamais traverser), `degager` (sortir d'un mur), `libre`. Ne jamais se fier à `Blockcast` pour ça : il ignore un mur qu'on touche déjà, et on sortait de la carte.
   `murs.test.luau` lance des centaines de dashs et de parties du vrai code dans chaque carte ; à relancer dès qu'on touche au mouvement ou à une carte.
+- `Eau` : carte sous l'eau (`Turbo.Eau` : sauts plus hauts et chutes plus lentes ; lumière, reflets et bulles par `DecorController.noyer`). Décor des abysses : `tools/modeles/abysse.py`, puis
+  `envoyer_modele.py Abysse`.
+- `Carte.Zone` : centre du cercle à tenir (mode Roi de la zone), libre sur 10 studs. Il faut au moins 12 places pour poser des robots (départs et largages). Vérifié par `partie.test`.
 - `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : bruit de fond (un nom de `Sons`).
 - Hauteurs (testées) : un robot passe par-dessus jusqu'à 2,6 studs (`Plan.Marche`) ; un abri fait 4,6 ou plus (`Plan.Couvert`) ; rien entre les deux.
 - `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
@@ -74,6 +78,18 @@
   (`retours`). Le robot du film passe par `AnimationController.film` ; attribut `Film` sur son modèle.
 - Télécommande : `tools/modeles/telecommande.py` puis `envoyer_modele.py Telecommande`.
 - Aperçu sans Studio : en-têtes de `tools/modeles/apercu_carte.py` (`--film`) et `tools/modeles/apercu_film.py` (vidéo muette).
+
+## Modes de jeu
+- Règles pures dans `src/shared/Modes.luau` : combat libre, duel, équipes, battle royale, roi de la zone, chacun pour soi, survie. Nouveau mode : l'ajouter à `Modes.Liste`, à `Modes.juger`, et
+  à `PartieVue` pour ce que dit l'écran ; le menu et les tests le prennent tout seuls.
+- `PartieService` (serveur) mène une partie par arène : attente, compte à rebours, jeu, pause, fin. Il choisit les camps, les places et le gagnant ; des robots IA prennent les places vides et
+  la rendent à un joueur qui arrive. Il écrit tout dans la fiche `ReplicatedStorage.Parties.<carte>` (attributs, liste en tête du fichier) ; les joueurs demandent par l'événement `Partie`.
+  Il passe par `RobotService.arbitrer` (qui a droit à un robot, où, dans quel camp), `CombatService.surDestruction` et `IAService.guider` (où vont les robots IA).
+- Attributs d'un robot : `Equipe` (0 : seul contre tous ; pas de dégâts entre alliés, `CombatService.ennemis`), `Gele` (compte à rebours : ni marche, ni coup, ni tir).
+- Écran : `PartieVue` (pur) dit quoi montrer, `PartieController` l'affiche (scores, compte à rebours, résultat, caméra sur un autre robot quand on n'en a plus), `ZoneController` dessine le mur
+  du battle royale et le cercle à tenir, `MenuController` est le menu (B, croix gauche ; aussi dans le hangar). Bleu : avec nous ; rouge : contre nous (`PartieController.couleur`).
+- Tests : `partie.test` joue des parties entières avec les vrais services sur un faux serveur (`lib/serveur` : temps, robots, rayons), un joueur qui se bat et des robots IA ;
+  `lune run dev/tests/partie.test.luau <Mode> <Carte> <joueurs>`, à relancer dès qu'on touche au combat, à l'IA ou aux modes. `modes.test` appuie sur tout le menu et lit les scores.
 
 ## Combat
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,
@@ -113,8 +129,10 @@
 - Pièces d'un robot à l'écran, vivant ou détruit : `RobotPieces`.
 - Laser sur un robot : `AnimationController.encaisser` (éclat, secousse, point brûlant), `EffetsController.impactRobot`, croix du viseur
   (`ViseeController.marquer`) et recul (`Poussee`).
-- Robot IA : absent au départ, un par arène. Menu `MenuController` (B, croix gauche) → événement `Invoquer` ; niveaux dans `Difficultes`.
-- Turbos (`Turbo`, pur) : saut (Espace, A), double saut (une fois par vol), vol en maintenant, élan (Maj, R1). `RobotService` vérifie la durée en l'air et
+- Robot IA : en combat libre, absent au départ, un par arène (menu, événement `Invoquer`) ; dans une partie, plusieurs. Niveaux dans `Difficultes`.
+- Dash (Maj, R1) : `Eclair` (pur). Le robot disparaît et réapparaît plus loin : la place d'arrivée est calculée d'avance avec `Murs` (15 studs, 9 en arrière), sans aucune collision ni élan ; le serveur
+  refait le calcul (`RobotService.dasher`). Choix de l'utilisateur après trois versions avec de la vitesse, qui sortaient de la carte : ne pas y revenir.
+- Turbos (`Turbo`, pur) : saut (Espace, A), double saut (une fois par vol), vol en maintenant. `RobotService` vérifie la durée en l'air et
   la vitesse ; une barrière invisible au-dessus des murs garde les robots dans l'arène sans arrêter les tirs.
 - Écraser : `CombatService.retomber` mesure lui-même la hauteur du saut (`ChuteMin` : il faut voler, un seul écrasement par saut) ; dégâts `Combat.Direct` (dessus) et `Combat.Onde` (autour).
 - Laser : `Combat.salve` (chauffe, puis rafale ou rayon continu ; C, croix droite pour choisir). L'attribut `Canon` allume les

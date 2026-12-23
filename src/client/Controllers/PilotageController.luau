@@ -17,6 +17,7 @@ local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
 local MarcheController = require(script.Parent.MarcheController)
 local MenuController = require(script.Parent.MenuController)
+local PartieController = require(script.Parent.PartieController)
 local PreferencesController = require(script.Parent.PreferencesController)
 local ViseeController = require(script.Parent.ViseeController)
 
@@ -56,11 +57,13 @@ local function appliquer()
 	end
 	local detruit = racine ~= nil and racine.Parent ~= nil and racine.Parent:GetAttribute("Detruit") == true
 	ViseeController.regler(if enPilotage and not detruit then racine else nil)
+	-- Plus de robot pendant une partie : on en regarde un autre.
+	local vu = if pilote and not racine then PartieController.vu() else nil
 	if camera then
-		camera.CameraSubject = if enPilotage then racine else h
+		camera.CameraSubject = if enPilotage then racine else vu or h
 	end
 	-- L'ordre compte : le minimum ne doit jamais dépasser le maximum.
-	if enPilotage then
+	if enPilotage or vu then
 		joueur.CameraMaxZoomDistance = 34
 		joueur.CameraMinZoomDistance = 16
 	else
@@ -165,12 +168,12 @@ local function interface()
 		local b = Instance.new("TextButton")
 		b.Name = nom
 		b.AnchorPoint = Vector2.new(0.5, 0)
-		b.Position = UDim2.new(0.5, x, 0, 8)
-		b.Size = UDim2.fromOffset(190, 44)
+		b.Position = UDim2.new(0.5, x, 0, 6)
+		b.Size = UDim2.fromOffset(162, 34)
 		b.BackgroundColor3 = Color3.fromRGB(32, 35, 42)
 		b.TextColor3 = Color3.fromRGB(255, 255, 255)
 		b.Font = Enum.Font.GothamBold
-		b.TextSize = 15
+		b.TextSize = 14
 		b.Selectable = false -- à la manette : une touche
 		b.Parent = gui
 		local coin = Instance.new("UICorner")
@@ -186,7 +189,7 @@ local function interface()
 		end)
 		return b
 	end
-	boutonHangar = creer("Hangar", 0, MenuController.rentrer)
+	boutonHangar = creer("Hangar", 84, MenuController.rentrer)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 end
 
@@ -204,6 +207,7 @@ function PilotageController.demarrer()
 		appliquer()
 	end)
 	PreferencesController.surChangement(appliquer)
+	PartieController.surVu(appliquer)
 	-- Avant les commandes de Roblox, qui gardent le bouton A pour elles.
 	local priorite = Enum.ContextActionPriority.High.Value + 1
 	PreferencesController.lier("Sauter", function(etat)
