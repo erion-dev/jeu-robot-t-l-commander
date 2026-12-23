@@ -1,2 +1,2 @@
 --!strict
-return "0.24.0"
+return "0.24.1"

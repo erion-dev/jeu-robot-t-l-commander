@@ -1095,39 +1095,32 @@ local function tracer(points: { Vector3 }, large: number, duree: number)
 	end
 end
 
--- Dash : un trait de lumière du départ à l'arrivée, des silhouettes entre les deux, un anneau à chaque bout. `parts` : le corps, encore
--- à sa place de départ. `pieton` : un joueur à pied, en plus petit.
-function EffetsController.dasher(points: { Vector3 }, vers: Vector3, parts: { BasePart }, pieton: boolean?)
+-- Dash d'un joueur à pied : un trait de lumière du départ à l'arrivée, des silhouettes entre les deux, un anneau à chaque bout.
+-- `parts` : le corps, encore à sa place de départ.
+function EffetsController.eclairer(points: { Vector3 }, vers: Vector3, parts: { BasePart })
 	local de, a = points[1], points[#points]
-	local k = if pieton then 0.45 else 1
 	local depart, arrivee = support(de, 1), support(a, 1)
-	eclair(depart, 18 * k, 0.1, LASER)
-	eclair(arrivee, 22 * k, 0.16, LASER)
-	anneau(de, vers, 13 * k, 0.32, LASER, "Souffle")
-	anneau(a - vers * 2 * k, vers, 9 * k, 0.4, COEUR)
-	local haut = HAUT * 0.6 * k
+	eclair(depart, 8, 0.1, LASER)
+	eclair(arrivee, 10, 0.16, LASER)
+	anneau(de, vers, 6, 0.32, LASER, "Souffle")
+	anneau(a - vers, vers, 4, 0.4, COEUR)
 	local lignes = {}
 	for i, p in points do
-		lignes[i] = p + haut
+		lignes[i] = p + HAUT * 0.27
 	end
 	if #points > 1 then
-		tracer(lignes, 1.5 * k, 0.34)
+		tracer(lignes, 0.68, 0.34)
 	end
 	local n = if LEGER then 2 else 4
 	for i = 0, n - 1 do
 		local p = points[1 + math.floor((#points - 1) * i / n)]
 		EffetsController.fantome(parts, p - de, 0.16 + 0.2 * i / n)
 	end
-	etincelles(arrivee, if LEGER or pieton then 5 else 12, LASER)
-	if pieton then
-		SonController.jouer("Elan", arrivee)
-	else
-		SonController.jouer("Dash", arrivee)
-		secousse(a, 0.2)
-	end
+	etincelles(arrivee, 5, LASER)
+	SonController.jouer("Elan", arrivee)
 end
 
--- Départ d'un élan : un cercle de souffle traversé par le robot (cinématique).
+-- Départ d'un élan : un cercle de souffle traversé par le robot.
 function EffetsController.elan(position: Vector3, vers: Vector3)
 	local p = support(position, 1)
 	eclair(p, 20, 0.12, LASER)

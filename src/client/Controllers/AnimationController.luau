@@ -15,6 +15,7 @@ local Combat = require(Robots.Combat)
 local Cinematique = require(Robots.Cinematique)
 local Gestes = require(Robots.Gestes)
 local Membre = require(Robots.Membre)
+local Turbo = require(Robots.Turbo)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
 local PartieController = require(script.Parent.PartieController)
@@ -92,7 +93,7 @@ type Visuel = {
 	Foyer: BasePart,
 	Aspire: ParticleEmitter,
 	Ecran: EffetsController.Ecran,
-	Dash: { Debut: number, Vers: Vector3 }, -- dernier dash
+	Elan: boolean, -- en plein dash
 	Prochain: { Fantome: number, Arc: number, Sonne: number, Pas: number }, -- instants des effets répétés
 	Sillages: { [number]: BasePart }, -- rubans des pinces qui frappent
 	Rails: { Piece }, -- bras du canon, allongé quand il vise vers le bas
@@ -329,7 +330,7 @@ local function monter(modele: Model)
 		Foyer = foyer,
 		Aspire = EffetsController.aspirer(foyer),
 		Ecran = EffetsController.ecran(dossier),
-		Dash = { Debut = 0, Vers = Vector3.new(0, 0, -1) },
+		Elan = false,
 		Prochain = { Fantome = 0, Arc = 0, Sonne = 0, Pas = 0 },
 		Sillages = {},
 		Boule = boule,
@@ -546,21 +547,6 @@ local function coques(v: Visuel): { BasePart }
 	return liste
 end
 
--- Un robot vient de dasher (Eclair) : il est déjà à l'arrivée. On montre par où il est passé : un trait de lumière et ses silhouettes.
-function AnimationController.dasher(modele: Model, points: { Vector3 })
-	local v = visuels[modele]
-	if not v then
-		return
-	end
-	local trajet = (points[#points] - points[1]) * Vector3.new(1, 0, 1)
-	local vers = if trajet.Magnitude > 0.5 then trajet.Unit else v.Racine.CFrame.LookVector
-	v.Dash = { Debut = os.clock(), Vers = vers }
-	EffetsController.dasher(points, vers, coques(v))
-	if ViseeController.pilote(v.Racine) then
-		VisionController.elancer()
-	end
-end
-
 local function voler(v: Visuel, corps: CFrame?, dt: number)
 	local p = v.Racine.Position
 	local touche = workspace:Raycast(p, Vector3.new(0, -40, 0), rayon)
@@ -586,21 +572,25 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 	end
 	local plat = vitesse * Vector3.new(1, 0, 1)
 	local maintenant = os.clock()
-	local dashe = maintenant - v.Dash.Debut < 0.2
-	local course = film ~= nil and plat.Magnitude > v.Marche.robot.Vitesse * 1.9 -- dans la cinématique, on le voit courir
-	local elan = dashe or course
+	-- Un dash se voit à sa vitesse, chez tout le monde ; un coup reçu pousse moins fort.
+	local elan = plat.Magnitude > (if film then v.Marche.robot.Vitesse * 1.9 else Turbo.VitesseDash * 0.82)
 	local pousse = elan or (v.Vol and vitesse.Y > -4)
-	if course and maintenant > v.Prochain.Fantome then
-		if maintenant > v.Prochain.Fantome + 0.3 then
-			EffetsController.elan(p + Vector3.new(0, 1, 0), plat.Unit)
+	if elan and not v.Elan then
+		EffetsController.elan(p + Vector3.new(0, 1, 0), plat.Unit)
+		if ViseeController.pilote(v.Racine) then
+			VisionController.elancer()
+		elseif not film then
+			SonController.jouer("Dash", v.Racine)
 		end
+	end
+	v.Elan = elan
+	if elan and maintenant > v.Prochain.Fantome then
 		v.Prochain.Fantome = maintenant + 0.055
 		EffetsController.fantome(coques(v))
 	end
 	if corps then
 		-- Vers le bas en vol, à l'opposé du mouvement pendant un élan.
-		local fuite = if dashe then v.Dash.Vers elseif course then plat.Unit else nil
-		local sens = if fuite then (-fuite - corps.UpVector * 0.3).Unit else -corps.UpVector
+		local sens = if elan then (-plat.Unit - corps.UpVector * 0.3).Unit else -corps.UpVector
 		local cote = corps.RightVector
 		if math.abs(cote:Dot(sens)) > 0.9 then
 			cote = corps.LookVector

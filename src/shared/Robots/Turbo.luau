@@ -1,5 +1,5 @@
 --!strict
--- Turbos : saut, double saut, vol de quelques secondes tant qu'on maintient, chute, et attente entre deux dashs (Eclair).
+-- Turbos : saut, double saut, vol de quelques secondes tant qu'on maintient, chute, et élan brusque (dash).
 -- Même calcul pour les joueurs et l'IA. Calcul pur, testé hors de Roblox.
 
 export type Etat = {
@@ -10,7 +10,9 @@ export type Etat = {
 	Depuis: number, -- secondes depuis le décollage
 	Pousse: boolean, -- turbos allumés
 	Coince: number, -- secondes posé sur un autre robot
-	Repos: number, -- secondes avant le prochain dash
+	Dash: number, -- secondes d'élan restantes
+	Repos: number, -- secondes avant le prochain élan
+	Vers: Vector3, -- sens de l'élan
 	Eau: boolean?, -- sous l'eau : il saute plus doucement et retombe lentement
 }
 
@@ -22,13 +24,14 @@ local Turbo = {
 	Vol = 3, -- secondes de turbos avec le plein
 	Plein = 4, -- secondes au sol pour refaire le plein
 	Plafond = 12, -- hauteur maximum au-dessus du sol
-	ReposDash = 2.4,
+	VitesseDash = 34,
+	DureeDash = 0.28,
+	ReposDash = 2.5,
 	Eau = { Saut = 0.74, Pesanteur = 0.42, Chute = 0.5 }, -- part de chaque valeur sous l'eau
-	Suspendu = 4, -- un dash en l'air interrompt la chute
 }
 
 function Turbo.nouveau(): Etat
-	return { Air = false, Double = false, VY = 0, Carburant = 1, Depuis = 0, Pousse = false, Coince = 0, Repos = 0 }
+	return { Air = false, Double = false, VY = 0, Carburant = 1, Depuis = 0, Pousse = false, Coince = 0, Dash = 0, Repos = 0, Vers = Vector3.zero }
 end
 
 -- Au sol : saut. En l'air : un second, une seule fois avant de retoucher le sol.
@@ -46,17 +49,19 @@ function Turbo.rebondir(t: Etat, vitesse: number)
 	t.Air, t.VY, t.Coince = true, vitesse, 0
 end
 
--- Il vient de dasher.
-function Turbo.dash(t: Etat)
-	t.Repos = Turbo.ReposDash
-	if t.Air then
-		t.VY = math.max(t.VY, Turbo.Suspendu)
+-- `vers` : direction à plat, longueur 1.
+function Turbo.dash(t: Etat, vers: Vector3): boolean
+	if t.Repos > 0 then
+		return false
 	end
+	t.Dash, t.Repos, t.Vers = Turbo.DureeDash, Turbo.ReposDash, vers
+	return true
 end
 
 -- `hauteur` : au-dessus de la hauteur de marche ; `libre` : studs libres au-dessus de lui ; `dos` : studs au-dessus du robot sur lequel
 -- il retombe. Renvoie la vitesse verticale voulue (nil au sol) et vrai s'il est resté posé sur un robot.
 function Turbo.avancer(t: Etat, dt: number, tenu: boolean, hauteur: number, libre: number, dos: number?): (number?, boolean)
+	t.Dash = math.max(0, t.Dash - dt)
 	t.Repos = math.max(0, t.Repos - dt)
 	if not t.Air and hauteur > 3 then
 		t.Air, t.VY, t.Depuis = true, 0, 1 -- le sol s'arrête : il tombe

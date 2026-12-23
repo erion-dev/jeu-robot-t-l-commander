@@ -14,7 +14,6 @@ local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
-local Eclair = require(Robots.Eclair)
 local Membre = require(Robots.Membre)
 local Turbo = require(Robots.Turbo)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
@@ -247,12 +246,11 @@ local function chemin(p: Pilote, relief: any, but: Vector3): Relief.Champ?
 	return x.Champ
 end
 
-local function dasher(p: Pilote, vers: Vector3, recul: boolean?): boolean
-	local places = Conduite.dash(p.Conduite, p.Racine, vers, lieux[p.Carte.Nom], recul)
-	if not places then
+local function dasher(p: Pilote, vers: Vector3): boolean
+	if not Conduite.dash(p.Conduite, p.Racine, vers, lieux[p.Carte.Nom]) then
 		return false
 	end
-	CombatService.elancer(p.Modele, Eclair.resume(places, p.Carte.Centre + Vector3.new(0, Arachnide.Racine.Hauteur, 0)), vers)
+	CombatService.elancer(p.Modele, vers)
 	return true
 end
 
@@ -383,7 +381,7 @@ local function penser(p: Pilote, dt: number)
 		p.Tend = maintenant + 1
 		-- Il arrache parfois d'un coup, en s'élançant en arrière.
 		local recul = (moi - but.Position) * Vector3.new(1, 0, 1)
-		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and dasher(p, recul.Unit, true) then
+		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and dasher(p, recul.Unit) then
 			p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
 		end
 	elseif porte then

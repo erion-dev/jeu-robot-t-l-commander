@@ -130,8 +130,10 @@
 - Laser sur un robot : `AnimationController.encaisser` (éclat, secousse, point brûlant), `EffetsController.impactRobot`, croix du viseur
   (`ViseeController.marquer`) et recul (`Poussee`).
 - Robot IA : en combat libre, absent au départ, un par arène (menu, événement `Invoquer`) ; dans une partie, plusieurs. Niveaux dans `Difficultes`.
-- Dash (Maj, R1) : `Eclair` (pur). Le robot disparaît et réapparaît plus loin : la place d'arrivée est calculée d'avance avec `Murs` (15 studs, 9 en arrière), sans aucune collision ni élan ; le serveur
-  refait le calcul (`RobotService.dasher`). Choix de l'utilisateur après trois versions avec de la vitesse, qui sortaient de la carte : ne pas y revenir.
+- Dash (Maj, R1), deux façons, choix de l'utilisateur : le robot s'élance vraiment (`Turbo.dash` : 34 studs/s pendant 0,28 s, puis il freine), le joueur à pied du hangar fait un éclair
+  (`Eclair`, pur : on est à l'arrivée d'un coup). Ne pas mettre l'éclair sur les robots : essayé, refusé. Les corps des robots n'ont aucune collision Roblox (`CanCollide` faux) : sol, murs,
+  plafonds et autres robots sont calculés (`Murs`, `Conduite`), c'est ce qui empêche de sortir de la carte. `RobotService` tolère que l'annonce arrive après le mouvement (`ATTENTE_DASH`) :
+  sinon il ramène un joueur honnête en arrière (testé : `partie.test.luau Elans`).
 - Turbos (`Turbo`, pur) : saut (Espace, A), double saut (une fois par vol), vol en maintenant. `RobotService` vérifie la durée en l'air et
   la vitesse ; une barrière invisible au-dessus des murs garde les robots dans l'arène sans arrêter les tirs.
 - Écraser : `CombatService.retomber` mesure lui-même la hauteur du saut (`ChuteMin` : il faut voler, un seul écrasement par saut) ; dégâts `Combat.Direct` (dessus) et `Combat.Onde` (autour).

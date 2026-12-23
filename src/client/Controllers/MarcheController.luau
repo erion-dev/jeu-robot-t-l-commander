@@ -64,7 +64,7 @@ local function corpsVisible(personnage: Model): { BasePart }
 	return parts
 end
 
--- Dash là où on marche, ou tout droit : même éclair que le robot (Eclair). On est à l'arrivée d'un coup, rien à traverser.
+-- Dash là où on marche, ou tout droit : un éclair (Eclair). On est à l'arrivée d'un coup, rien à traverser.
 function MarcheController.dash()
 	local racine, h = racineDe(joueur)
 	local maintenant = os.clock()
@@ -78,13 +78,13 @@ function MarcheController.dash()
 	vers *= PLAT
 	vers = if vers.Magnitude > 0.01 then vers.Unit else Vector3.zAxis
 	local place = bon or pieds(racine, h)
-	local places = Eclair.tracer(murs, place, vers, Eclair.Pied)
+	local places = Eclair.tracer(murs, place, vers)
 	if not Eclair.utile(places) then
 		return
 	end
 	dernier = maintenant
 	local arrive = places[#places]
-	EffetsController.dasher(Eclair.resume(places, racine.Position - place), vers, corpsVisible(racine.Parent :: Model), true)
+	EffetsController.eclairer(Eclair.resume(places, racine.Position - place), vers, corpsVisible(racine.Parent :: Model))
 	racine.CFrame = CFrame.lookAlong(racine.Position + arrive - place, vers)
 	racine.AssemblyLinearVelocity = vers * h.WalkSpeed + Vector3.new(0, math.max(racine.AssemblyLinearVelocity.Y, 0), 0)
 	bon = arrive
@@ -127,7 +127,7 @@ local function trainer(dt: number)
 			if vite and maintenant - (traines[j] or 0) > 0.6 and (camera.CFrame.Position - racine.Position).Magnitude < 160 then
 				traines[j] = maintenant
 				-- Il n'est encore qu'au début de son trajet : le trait part de là où on l'a vu en dernier.
-				EffetsController.dasher({ ancienne, racine.Position, racine.Position + fait.Unit * 4 }, fait.Unit, corpsVisible(personnage), true)
+				EffetsController.eclairer({ ancienne, racine.Position, racine.Position + fait.Unit * 4 }, fait.Unit, corpsVisible(personnage))
 			end
 		end
 	end

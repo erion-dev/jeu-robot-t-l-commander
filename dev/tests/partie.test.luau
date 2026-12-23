@@ -2,7 +2,8 @@
 	Modes de jeu : les règles d'abord, puis des parties entières sur un faux serveur (lib/serveur) avec les vrais services, un joueur qui
 	se bat vraiment et des robots IA. Chaque partie doit commencer, se jouer sans erreur, donner un gagnant, puis rendre l'arène libre.
 	  lune run dev/tests/partie.test.luau                     les règles, puis tous les modes sur l'arène
-	  lune run dev/tests/partie.test.luau Royale Abysses 2    un mode, une carte, deux joueurs ; Passages : arrivées, départs, demandes absurdes
+	  lune run dev/tests/partie.test.luau Royale Abysses 2    un mode, une carte, deux joueurs ; Passages : arrivées, départs, demandes absurdes ;
+	                                                       Elans : le dash d'un joueur, vu par le serveur
 ]]
 
 local process = require("@lune/process")
@@ -292,6 +293,96 @@ for _, mode in Modes.Liste do
 	for _, m in serveur.robots() do
 		assert(m:GetAttribute("Equipe") == 0 and not m:GetAttribute("Gele"), "un camp reste après la partie")
 	end
+end
+
+-- Le dash d'un joueur, avec un réseau qui retarde l'annonce : le serveur ne ramène jamais un robot honnête, percute celui qui est devant,
+-- épargne un allié, et ignore les annonces absurdes ou trop rapprochées.
+if not choisi or choisi == "Tous" or choisi == "Elans" then
+	local CFrame = roblox.CFrame
+	local RobotService = serveur.charger("src/server/Services/RobotService.luau")
+	local memoire = serveur.image
+	local un = joueurs[1]
+	serveur.envoyer(un, "Invoquer", 0)
+	serveur.avancer(1)
+	assert(#serveur.robots() == combien, "le robot IA est encore là")
+	local HAUT = Vector3.new(0, 4.2, 0)
+	local longs, nombre = 0, 0
+	for _, pattes in { "99999999", "90909000" } do
+		for _, retard in { 0, 0.1, 0.25, 0.4 } do
+			for _, devant in { "personne", "adversaire", "allié" } do
+				serveur.image = nil
+				RobotService.refaire(un)
+				local modele = serveur.monde:FindFirstChild("Robots"):FindFirstChild(`Robot_{un.UserId}`)
+				local r = modele.PrimaryPart
+				modele:SetAttribute("Equipe", 1)
+				CombatService.inscrire(modele, un, function() end) -- son camp se décide à l'inscription
+				local de = r.Position - carte.Centre - HAUT
+				-- Une direction libre assez loin.
+				local sens = nil
+				for a = 0, 6.2, 0.1 do
+					local vers = Vector3.new(math.sin(a), 0, math.cos(a))
+					local arrive = lieu.Murs:aller(de, de + vers * 27, Murs.Robot)
+					if (arrive - de):Dot(vers) > 26.9 then
+						sens = vers
+						break
+					end
+				end
+				assert(sens, `pas de place pour s'élancer en {de}`)
+				local cible = nil
+				if devant ~= "personne" then
+					local place = CFrame.new(de + sens * 17 + carte.Centre + HAUT)
+					cible = RobotService.fabriquer("Cible", "Cible", 0, place, if devant == "allié" then 1 else 2)
+					CombatService.inscrire(cible, nil, function() end)
+					RobotService.placer(cible)
+				end
+				modele:SetAttribute("Pattes", pattes)
+				local conduite = Conduite.nouvelle(r)
+				serveur.image = function(dt)
+					Conduite.avancer(conduite, r, Vector3.zero, dt, lieu, false)
+				end
+				serveur.avancer(4 + math.random()) -- la protection du départ passe
+				local avant = if cible then cible:GetAttribute("Corps") else 0
+				assert(not conduite.Turbo.Air and Conduite.dash(conduite, r, sens, lieu), "dash refusé")
+				local debut, annonce, loin, recul = r.Position, false, 0, 0
+				local quand = serveur.temps
+				while serveur.temps < quand + 1.3 do
+					if not annonce and serveur.temps >= quand + retard then
+						annonce = true
+						serveur.envoyer(un, "Dash", sens)
+					end
+					serveur.avancer(serveur.PAS)
+					local fait = (r.Position - debut):Dot(sens)
+					loin = math.max(loin, fait)
+					recul = math.max(recul, loin - fait)
+				end
+				local cas = `annonce après {retard} s, pattes {pattes}, {devant} devant`
+				local perdu = avant - (if cible then cible:GetAttribute("Corps") else 0)
+				if devant == "personne" then
+					assert(recul < 0.5, `{cas} : le serveur le ramène de {recul} studs`)
+					assert(loin > 10 and loin < 20, `{cas} : dash de {loin} studs`)
+					longs += loin
+					nombre += 1
+				else
+					assert(recul < 4 and loin < 17 - 6, `{cas} : {loin} studs, {recul} en arrière`)
+					assert((perdu > 0) == (devant == "adversaire"), `{cas} : l'autre perd {perdu}`)
+				end
+				-- Tricheur : il annonce sans arrêt, ou n'importe quoi. Rien de plus.
+				if cible then
+					local reste = cible:GetAttribute("Corps")
+					for _, x in { sens, sens, Vector3.new(0 / 0, 0, 0), Vector3.zero, sens * 1e9, "Rien", {} } do
+						serveur.envoyer(un, "Dash", x)
+						serveur.avancer(0.02)
+					end
+					assert(cible:GetAttribute("Corps") == reste, `{cas} : percuté deux fois`)
+					cible:Destroy()
+				end
+				sain(cas)
+			end
+		end
+	end
+	serveur.image = memoire
+	RobotService.refaire(un)
+	print(`élans : OK, {math.round(longs / nombre * 10) / 10} studs en moyenne`)
 end
 
 -- Ceux qui arrivent, partent, arrêtent, ou demandent n'importe quoi.

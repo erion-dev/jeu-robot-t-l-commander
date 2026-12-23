@@ -117,7 +117,8 @@ function Demarche.replacer(self: any, racine: CFrame)
 	self.chute = 0
 end
 
--- Dash : tout le robot est emmené d'un coup, sans perdre son pas. Ses pieds retrouvent le sol.
+-- Il saute d'un coup (réseau qui saccade, place corrigée par le serveur) : tout le robot est emmené sans perdre son pas, ses pieds
+-- retrouvent le sol.
 function Demarche.emmener(self: any, delta: Vector3)
 	self.position += delta
 	self.hauteur += delta.Y

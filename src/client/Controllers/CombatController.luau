@@ -887,11 +887,6 @@ local function ecouter()
 			VisionController.secouer(0.9)
 		end
 	end)
-	evenement("DashVu").OnClientEvent:Connect(function(modele: Model?, points: { Vector3 })
-		if modele and not mien(modele) then
-			AnimationController.dasher(modele, points)
-		end
-	end)
 	evenement("PriseVue").OnClientEvent:Connect(function(modele: Model?, cible: Model?, patte: number, elan: Vector3)
 		if not (modele and cible and cible.PrimaryPart) then
 			return

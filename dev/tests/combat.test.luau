@@ -166,8 +166,8 @@ do
 	assert(etat.Carburant < 0.05, "carburant pas vidé")
 	for _ = 1, 60 * Turbo.Plein do Turbo.avancer(etat, 1 / 60, true, 0, 100) end
 	assert(etat.Carburant > 0.99 and not etat.Air, "plein pas refait")
-	Turbo.dash(etat)
-	assert(etat.Repos == Turbo.ReposDash and etat.VY == 0, "dash sans repos")
+	local avant = Vector3.new(0, 0, -1)
+	assert(Turbo.dash(etat, avant) and not Turbo.dash(etat, avant), "élan sans repos")
 	-- Sous l'eau : plus haut, plus lent, mais il redescend toujours bien avant que le serveur le croie tricheur.
 	do
 		local p, h, haut, t = Turbo.nouveau(), 0, 0, 0
