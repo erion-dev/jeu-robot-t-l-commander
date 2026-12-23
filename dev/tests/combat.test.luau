@@ -141,7 +141,7 @@ do
 		local t, h, temps, haut = Turbo.nouveau(), 0, 0, 0
 		assert(Turbo.sauter(t), "saut refusé")
 		repeat
-			local vy = Turbo.avancer(t, 1 / 60, tenu, h, t.VY)
+			local vy = Turbo.avancer(t, 1 / 60, tenu, h, 100)
 			h = math.max(0, h + (vy or 0) / 60)
 			haut = math.max(haut, h)
 			if encore and t.Air and t.Carburant < (if tenu then 0.01 else 2) and t.VY <= encore then
@@ -164,16 +164,25 @@ do
 	assert(h4 < 19 and t4 < Turbo.Vol + 3, "le serveur prendrait ce vol pour de la triche")
 	assert(not apres.Double and Turbo.sauter(apres) and Turbo.sauter(apres), "double saut pas rendu au sol")
 	assert(etat.Carburant < 0.05, "carburant pas vidé")
-	for _ = 1, 60 * Turbo.Plein do Turbo.avancer(etat, 1 / 60, true, 0, 0) end
+	for _ = 1, 60 * Turbo.Plein do Turbo.avancer(etat, 1 / 60, true, 0, 100) end
 	assert(etat.Carburant > 0.99 and not etat.Air, "plein pas refait")
-	local avant = Vector3.new(0, 0, -1)
-	assert(Turbo.dash(etat, avant) and not Turbo.dash(etat, avant), "élan sans repos")
+	Turbo.dash(etat)
+	assert(etat.Repos == Turbo.ReposDash and etat.VY == 0, "dash sans repos")
+	-- Un plafond juste au-dessus : il monte jusque-là, pas plus haut, et retombe.
+	do
+		local p, h = Turbo.nouveau(), 0
+		Turbo.sauter(p)
+		for _ = 1, 400 do
+			h = math.max(0, h + (Turbo.avancer(p, 1 / 60, true, h, 5 - h) or 0) / 60)
+			assert(h < 5.01, `à travers le plafond : {h}`)
+		end
+	end
 	-- Posé sur un robot : il finit par en repartir.
 	local t = Turbo.nouveau()
 	Turbo.sauter(t)
 	local reparti = false
 	for _ = 1, 200 do
-		local _, coince = Turbo.avancer(t, 1 / 60, false, 3.2, 0)
+		local _, coince = Turbo.avancer(t, 1 / 60, false, 3.2, 100, 0.1)
 		reparti = reparti or coince
 	end
 	assert(reparti, "reste coincé sur un robot")

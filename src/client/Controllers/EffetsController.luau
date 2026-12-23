@@ -1054,21 +1054,71 @@ function EffetsController.soudure(position: Vector3)
 	SonController.jouer("Soudure", p)
 end
 
--- Départ d'un élan : un cercle de souffle traversé par le robot.
+-- Trait de lumière qui suit un trajet et s'efface depuis son début.
+local function tracer(points: { Vector3 }, large: number, duree: number)
+	for i = 2, #points do
+		local reste = duree * (0.45 + 0.55 * i / #points)
+		local un, deux = support(points[i - 1], reste + 0.1), support(points[i], reste + 0.1)
+		local debut, fin = Instance.new("Attachment"), Instance.new("Attachment")
+		debut.Parent, fin.Parent = un, deux
+		for n, x in { { large * 0.3, BLANC }, { large, LASER } } do
+			local b = Instance.new("Beam")
+			b.Attachment0, b.Attachment1 = debut, fin
+			b.Texture = `rbxassetid://{Textures.Faisceau}`
+			b.TextureMode = Enum.TextureMode.Stretch
+			local w = x[1] :: number
+			b.Width0, b.Width1 = w * (0.3 + 0.7 * (i - 1) / #points), w * (0.3 + 0.7 * i / #points)
+			b.Color = ColorSequence.new(x[2] :: Color3)
+			b.Transparency = NumberSequence.new(if n == 1 then 0.05 else 0.35)
+			b.LightEmission, b.LightInfluence = 1, 0
+			b.FaceCamera = true
+			b.Segments = 1
+			b.ZOffset = -n * 0.02
+			b.Parent = un
+			TweenService:Create(b, TweenInfo.new(reste, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Width0 = 0, Width1 = 0 }):Play()
+		end
+	end
+end
+
+-- Dash : un trait de lumière du départ à l'arrivée, des silhouettes entre les deux, un anneau à chaque bout. `parts` : le corps, encore
+-- à sa place de départ. `pieton` : un joueur à pied, en plus petit.
+function EffetsController.dasher(points: { Vector3 }, vers: Vector3, parts: { BasePart }, pieton: boolean?)
+	local de, a = points[1], points[#points]
+	local k = if pieton then 0.45 else 1
+	local depart, arrivee = support(de, 1), support(a, 1)
+	eclair(depart, 18 * k, 0.1, LASER)
+	eclair(arrivee, 22 * k, 0.16, LASER)
+	anneau(de, vers, 13 * k, 0.32, LASER, "Souffle")
+	anneau(a - vers * 2 * k, vers, 9 * k, 0.4, COEUR)
+	local haut = HAUT * 0.6 * k
+	local lignes = {}
+	for i, p in points do
+		lignes[i] = p + haut
+	end
+	if #points > 1 then
+		tracer(lignes, 1.5 * k, 0.34)
+	end
+	local n = if LEGER then 2 else 4
+	for i = 0, n - 1 do
+		local p = points[1 + math.floor((#points - 1) * i / n)]
+		EffetsController.fantome(parts, p - de, 0.16 + 0.2 * i / n)
+	end
+	etincelles(arrivee, if LEGER or pieton then 5 else 12, LASER)
+	if pieton then
+		SonController.jouer("Elan", arrivee)
+	else
+		SonController.jouer("Dash", arrivee)
+		secousse(a, 0.2)
+	end
+end
+
+-- Départ d'un élan : un cercle de souffle traversé par le robot (cinématique).
 function EffetsController.elan(position: Vector3, vers: Vector3)
 	local p = support(position, 1)
 	eclair(p, 20, 0.12, LASER)
 	anneau(position, vers, 15, 0.35, LASER, "Souffle")
 	anneau(position + vers * 3, vers, 10, 0.45, COEUR)
 	secousse(position, 0.2)
-end
-
--- Dash d'un joueur à pied : un petit anneau, à sa taille.
-function EffetsController.elanPieton(position: Vector3, vers: Vector3)
-	local p = support(position, 1)
-	eclair(p, 9, 0.1, LASER)
-	anneau(position, vers, 6, 0.3, LASER, "Souffle")
-	SonController.jouer("Elan", p)
 end
 
 -- La télécommande appelle le robot : trois ondes partent de l'antenne.
@@ -1090,8 +1140,9 @@ function EffetsController.doubleSaut(position: Vector3)
 	SonController.jouer("Dash", p)
 end
 
--- Silhouettes bleues laissées derrière un robot qui s'élance.
-function EffetsController.fantome(parts: { BasePart })
+-- Silhouettes bleues laissées par un corps qui dashe, déplacées de `ecart`.
+function EffetsController.fantome(parts: { BasePart }, ecart: Vector3?, duree: number?)
+	local temps = duree or 0.32
 	for _, source in parts do
 		local p = source:Clone()
 		p:ClearAllChildren()
@@ -1101,9 +1152,10 @@ function EffetsController.fantome(parts: { BasePart })
 		p.CastShadow = false
 		p.LocalTransparencyModifier = 0
 		p.Transparency = 0.75
+		p.CFrame += ecart or Vector3.zero
 		p.Parent = dossier
-		TweenService:Create(p, TweenInfo.new(0.32), { Transparency = 1 }):Play()
-		Debris:AddItem(p, 0.35)
+		TweenService:Create(p, TweenInfo.new(temps), { Transparency = 1 }):Play()
+		Debris:AddItem(p, temps + 0.03)
 	end
 end
 

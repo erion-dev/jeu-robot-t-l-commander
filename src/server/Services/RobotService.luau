@@ -8,6 +8,7 @@ local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
+local Eclair = require(ReplicatedStorage.Shared.Robots.Eclair)
 local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
@@ -18,7 +19,9 @@ local CONTROLE = 0.25 -- secondes entre deux vérifications
 local MARGE_VITESSE = 1.6
 local MARGE_STUDS = 3
 local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
-local MARGE_DASH = 11 -- en plus, juste après un élan
+local MARGE_DASH = Eclair.Robot.Portee + 1 -- en plus, juste après un dash : le robot et son annonce n'arrivent pas ensemble
+local ATTENTE_DASH = 0.6 -- secondes entre les deux, au plus
+local REPOS_DASH = Turbo.ReposDash - 0.5 -- le réseau rapproche parfois deux dashs
 local VOL_MAX = Turbo.Vol + 3.5 -- secondes en l'air : au-delà, il triche
 local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
 local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
@@ -26,7 +29,7 @@ local BAS, HAUT = -10, 48 -- on peut voler depuis un toit ; la barrière des mur
 
 local murs: { [string]: Murs.Murs } = {} -- par carte
 
-type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Sol: number, BonneSol: CFrame }
+type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
 local dossier: Folder
 
@@ -85,6 +88,7 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 	racine.CFrame = depart
 	racine.Transparency = 1
 	racine.CollisionGroup = "Robots"
+	racine.CanCollide = false -- murs, sol et autres robots sont calculés (Murs, Conduite) : jamais de choc de Roblox
 	racine.CustomPhysicalProperties = PhysicalProperties.new(1, 0, 0, 100, 1)
 	racine.Parent = modele
 	modele.PrimaryPart = racine
@@ -139,7 +143,7 @@ local function creer(joueur: Player)
 	end)
 	RobotService.placer(modele)
 	racine:SetNetworkOwner(joueur)
-	suivis[joueur] = { Carte = carte, Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Sol = os.clock(), BonneSol = depart }
+	suivis[joueur] = { Carte = carte, Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Doute = nil, Sol = os.clock(), BonneSol = depart }
 end
 
 function retirer(joueur: Player)
@@ -149,6 +153,8 @@ function retirer(joueur: Player)
 		suivi.Racine.Parent:Destroy()
 	end
 end
+
+local dasher: (Suivi, Vector3, Vector3, number) -> ()
 
 local function ramener(suivi: Suivi, cf: CFrame)
 	suivi.Racine.AssemblyLinearVelocity = Vector3.zero
@@ -182,7 +188,7 @@ local function verifier(joueur: Player, suivi: Suivi)
 	end
 	local marge = MARGE_STUDS
 		+ (if CombatService.pousse(modele) then MARGE_COUP else 0)
-		+ (if maintenant - suivi.Dash < 0.8 then MARGE_DASH else 0)
+		+ (if maintenant - suivi.Dash < ATTENTE_DASH then MARGE_DASH else 0)
 	local p = suivi.Racine.Position - suivi.Carte.Centre
 	local trajet = (suivi.Racine.Position - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
@@ -191,16 +197,51 @@ local function verifier(joueur: Player, suivi: Suivi)
 		-- Dehors, ou dans un mur : retour à la dernière bonne place.
 		ramener(suivi, suivi.Bonne)
 	elseif not (trajet.Magnitude <= Arachnide.Vitesse * suivi.Allure * MARGE_VITESSE * dt + marge) then
-		ramener(suivi, suivi.Bonne)
+		local doute = suivi.Doute or maintenant
+		if maintenant - suivi.Dash >= REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= MARGE_DASH + Arachnide.Vitesse * MARGE_VITESSE * dt + marge then
+			-- Il vient peut-être de dasher : l'annonce arrive.
+			suivi.Doute, suivi.Quand = doute, maintenant - dt
+		else
+			suivi.Doute = nil
+			ramener(suivi, suivi.Bonne)
+		end
 	elseif maintenant - suivi.Sol > VOL_MAX then
 		suivi.Sol = maintenant
 		ramener(suivi, suivi.BonneSol)
 	else
+		suivi.Doute = nil
 		suivi.Bonne = suivi.Racine.CFrame
 		if hauteur < 1 then
 			suivi.BonneSol = suivi.Bonne
 		end
 	end
+end
+
+local PIEDS = Vector3.new(0, Arachnide.Racine.Hauteur, 0)
+function dasher(suivi: Suivi, de: Vector3, vers: Vector3, pas: number)
+	local modele = suivi.Racine.Parent :: Model?
+	local maintenant = os.clock()
+	if not modele or modele:GetAttribute("Detruit") then
+		return
+	end
+	local depart = de + suivi.Carte.Centre + PIEDS
+	local permis = MARGE_STUDS + MARGE_COUP + Arachnide.Vitesse * MARGE_VITESSE * (maintenant - suivi.Quand)
+	local plat = vers * Vector3.new(1, 0, 1)
+	-- « not (a <= b) » refuse aussi les positions NaN.
+	if
+		maintenant - suivi.Dash < REPOS_DASH
+		or not ((depart - suivi.Bonne.Position).Magnitude <= permis)
+		or not (plat.Magnitude > 0.99 and plat.Magnitude < 1.01)
+		or not (pas >= 1 and pas < 1e3)
+	then
+		ramener(suivi, suivi.Bonne)
+		return
+	end
+	local places = Eclair.tracer(murs[suivi.Carte.Nom], de, plat, Eclair.Robot)
+	local trajet = table.move(places, 1, math.min(math.floor(pas), #places), 1, {})
+	suivi.Dash, suivi.Quand, suivi.Doute = maintenant, maintenant, nil
+	suivi.Bonne = suivi.Racine.CFrame.Rotation + trajet[#trajet] + suivi.Carte.Centre + PIEDS
+	CombatService.elancer(modele, Eclair.resume(trajet, suivi.Carte.Centre + PIEDS), plat)
 end
 
 function RobotService.robotDe(joueur: Player): Model?
@@ -216,17 +257,13 @@ function RobotService.demarrer()
 	dossier.Name = "Robots"
 	dossier.Parent = workspace
 
-	-- Élan annoncé par le joueur : seulement si le précédent est assez vieux.
+	-- Dash annoncé par le joueur : d'où, vers où, et combien de pas. Le serveur refait le même calcul ; refusé, le robot revient.
 	local elan = Instance.new("RemoteEvent")
 	elan.Name = "Dash"
-	elan.OnServerEvent:Connect(function(joueur: Player, vers: any)
+	elan.OnServerEvent:Connect(function(joueur: Player, de: any, vers: any, pas: any)
 		local suivi = suivis[joueur]
-		if suivi and os.clock() - suivi.Dash >= Turbo.ReposDash - 0.2 then
-			suivi.Dash = os.clock()
-			local plat = if typeof(vers) == "Vector3" then vers * Vector3.new(1, 0, 1) else Vector3.zero
-			if plat.Magnitude > 0.1 and plat.Magnitude < 1e3 and suivi.Racine.Parent then
-				CombatService.elancer(suivi.Racine.Parent :: Model, plat.Unit)
-			end
+		if suivi and typeof(de) == "Vector3" and typeof(vers) == "Vector3" and typeof(pas) == "number" then
+			dasher(suivi, de, vers, pas)
 		end
 	end)
 	elan.Parent = ReplicatedStorage

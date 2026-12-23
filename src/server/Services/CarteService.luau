@@ -203,10 +203,10 @@ function CarteService.demarrer()
 						continue
 					end
 					ici[joueur] = racine.Position
-					-- Un dash va plus vite que nos regards : on suit le trajet depuis le dernier.
+					-- Un dash est instantané : on suit le trajet depuis le dernier regard.
 					local dernier = avant[joueur]
 					local saut = if dernier then racine.Position - dernier else Vector3.zero
-					local pas = if saut.Magnitude < 14 then math.ceil(saut.Magnitude / 2) else 0
+					local pas = if saut.Magnitude < 17 then math.ceil(saut.Magnitude / 2) else 0
 					for _, porte in hangar.Portes do
 						local passe = false
 						for i = 0, pas do

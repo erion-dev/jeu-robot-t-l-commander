@@ -1,7 +1,7 @@
 --[[
-	Les murs tiennent : des milliers d'élans dans tous les sens, sur toutes les cartes, à pied et en robot, avec des images qui saccadent,
-	des coups reçus et des sauts. Personne ne sort de la carte, n'entre dans un mur ni ne le traverse.
-	  lune run dev/tests/murs.test.luau [carte] [élans]
+	Les murs tiennent : des milliers de dashs dans tous les sens, sur toutes les cartes, à pied et en robot, puis des courses folles avec des
+	images qui saccadent, des coups reçus et des sauts. Personne ne sort de la carte, n'entre dans un mur ni ne le traverse.
+	  lune run dev/tests/murs.test.luau [carte] [départs]
 ]]
 
 local process = require("@lune/process")
@@ -13,7 +13,7 @@ local Liste = load("src/shared/Cartes/Liste.luau")
 local Murs = load("src/shared/Cartes/Murs.luau")
 local Plan = load("src/shared/Cartes/Plan.luau")
 local Relief = load("src/shared/Cartes/Relief.luau")
-local Turbo = load("src/shared/Robots/Turbo.luau")
+local Eclair = load("src/shared/Robots/Eclair.luau")
 
 local alea = Random and Random.new(7) or nil
 math.randomseed(7)
@@ -33,7 +33,7 @@ for _, nom in Liste.Ordre do
 	local hangar = nom == Liste.Accueil
 	local corps = if hangar then Murs.Pied else Murs.Robot
 	-- Un robot normal (force 700 par unité de masse) met plusieurs images à freiner : c'est ce qui le faisait entrer dans les murs.
-	local allure, force = if hangar then 54 else Turbo.VitesseDash, if hangar then 900 else 700
+	local allure, force = if hangar then 54 else 34, if hangar then 900 else 700
 	local departs = {}
 	for _ = 1, 40000 do
 		if #departs >= ELANS then
@@ -46,6 +46,58 @@ for _, nom in Liste.Ordre do
 		end
 	end
 	assert(#departs >= ELANS * 0.9, `{nom} : trop peu de places libres ({#departs})`)
+	-- Le dash : chaque pas est une place libre, entre les murs, tout près du pas d'avant. L'arrivée se rejoint à pied.
+	do
+		local regle = if hangar then Eclair.Pied else Eclair.Robot
+		local n, refuses, courts, total = 0, 0, 0, 0
+		relief:explorer((if hangar then c.Pilotes else c.Departs)[1].Position, 1, corps.Bas, corps.Haut)
+		for _, depart in departs do
+			for _ = 1, 6 do
+				local angle = hasard(0, 2 * math.pi)
+				local vers = Vector3.new(math.sin(angle), 0, math.cos(angle))
+				local de = depart + Vector3.new(0, if n % 4 == 0 then hasard(0, 12) else 0, 0) -- parfois en vol
+				if not murs:libre(de, corps) then
+					continue
+				end
+				local places, percute = Eclair.tracer(murs, de, vers, regle)
+				n += 1
+				assert((places[1] - de).Magnitude < 1e-6 and not percute, `{places[1]} {de} {percute}`)
+				for i = 2, #places do
+					local p, q = places[i - 1], places[i]
+					assert(murs:libre(q, corps), `{nom} : dash dans un mur en {q}`)
+					assert(Plan.dedans(c, q, corps.Bord - 0.05), `{nom} : dash dehors en {q}`)
+					assert(((q - p) * PLAT).Magnitude <= 0.61, `{nom} : saut de {(q - p).Magnitude} en {q}`)
+					local h = murs:sol(q.X, q.Z, q.Y + 0.6)
+					assert(h, `{nom} : dash sans sol dessous en {q}`)
+				end
+				local a = places[#places]
+				local long = ((a - de) * PLAT).Magnitude
+				assert(((a - de) * PLAT).Magnitude <= regle.Portee + 0.2, `portée {long}`)
+				total += long
+				if not Eclair.utile(places) then
+					refuses += 1
+				elseif long < regle.Portee * 0.6 then
+					courts += 1
+				end
+				if relief:proche(depart) then
+					assert(relief:proche(a) or a.Y > depart.Y + 2, `{nom} : dash jusqu'à {a}, où l'on ne va pas à pied`)
+				end
+				-- Un robot sur le chemin : on s'arrête contre lui, jamais dedans.
+				if not hangar then
+					local loin = hasard(9.5, 20)
+					local ennemi = de + vers * loin
+					local vers2 = Eclair.tracer(murs, de, vers, regle, { ennemi })
+					local fin = vers2[#vers2]
+					assert(((fin - ennemi) * PLAT).Magnitude > Eclair.Contact - 0.5, `{nom} : dans l'autre robot`)
+					for i, p in vers2 do
+						assert((p - places[i]).Magnitude < 1e-6, "le serveur ne retrouverait pas le même trajet")
+					end
+				end
+			end
+		end
+		print(`{nom} : {n} dashs, {math.round(total / n * 10) / 10} studs en moyenne, {courts} raccourcis par un mur, {refuses} refusés faute de place`)
+		table.clear(relief.marche)
+	end
 	local pire, bloques = 0, 0
 	for numero, depart in departs do
 		local vers = hasard(0, 2 * math.pi)
@@ -184,8 +236,13 @@ for _, nom in Liste.Ordre do
 				cap2 = hasard(0, 6.28)
 			end
 			local voulu = Vector3.new(math.sin(cap2), 0, math.cos(cap2))
-			if hasard(0, 1) < 0.05 and Conduite.dash(conduite, r, voulu, lieu) then
+			local avantDash = conduite.Bon
+			local places = if hasard(0, 1) < 0.05 then Conduite.dash(conduite, r, voulu, lieu) else nil
+			if places then
 				dashs += 1
+				assert(not avantDash or (places[1] - avantDash).Magnitude < 1e-6, `{nom} : le dash ne part pas de la dernière place sûre`)
+				local fin = places[#places] + c.Centre + Vector3.new(0, 4.2, 0)
+				assert((r.Position - fin).Magnitude < 0.01 and murs:libre(places[#places], Murs.Robot), `{nom} : pas à l'arrivée du dash`)
 			end
 			conduite.Turbo.Repos = math.min(conduite.Turbo.Repos, 0.5)
 			if essai % 2 == 0 and hasard(0, 1) < 0.03 and Conduite.sauter(conduite, r) then

@@ -117,14 +117,33 @@ function Demarche.replacer(self: any, racine: CFrame)
 	self.chute = 0
 end
 
+-- Dash : tout le robot est emmené d'un coup, sans perdre son pas. Ses pieds retrouvent le sol.
+function Demarche.emmener(self: any, delta: Vector3)
+	self.position += delta
+	self.hauteur += delta.Y
+	local base = self.position.Y - self.robot.Racine.Hauteur
+	for _, pied in self.pieds do
+		local p: Vector3 = pied.Position + delta
+		local leve = if pied.Avance then math.max(pied.Position.Y - pied.Depart.Y, 0) else 0
+		local y = self.sol(Vector3.new(p.X, self.position.Y, p.Z))
+		local pose = if self.vol then p.Y else math.clamp(y or base, base - 2.4, base + 2.6)
+		pied.Depart += Vector3.new(delta.X, pose - pied.Depart.Y, delta.Z)
+		pied.Arrivee += Vector3.new(delta.X, pose - pied.Arrivee.Y, delta.Z)
+		pied.Position = Vector3.new(p.X, if self.vol then pose else pose + leve, p.Z)
+	end
+end
+
 -- `blessures` (facultatif) : pattes arrachées, côté où le robot penche (radians, repère du robot) et
 -- hauteur perdue quand il est à terre.
 function Demarche.avancer(self: any, racine: CFrame, dt: number, blessures: Blessures?): Segments
 	local robot = self.robot
 	local absentes: { boolean } = if blessures then blessures.Absentes else {}
 	dt = math.clamp(dt, 1e-4, 0.1)
-	if (racine.Position - self.position).Magnitude > 8 then
+	local saut = racine.Position - self.position
+	if saut.Magnitude > 30 then
 		self:replacer(racine)
+	elseif saut.Magnitude > math.max(2.5, 70 * dt) then
+		self:emmener(saut)
 	end
 
 	-- Vitesse mesurée sur la racine (marche aussi pour les robots des autres joueurs).

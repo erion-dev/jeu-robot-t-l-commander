@@ -13,6 +13,7 @@ local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
 local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
+local Eclair = require(Robots.Eclair)
 local Membre = require(Robots.Membre)
 local Turbo = require(Robots.Turbo)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
@@ -162,6 +163,15 @@ local function cible(p: Pilote): BasePart?
 	return choix
 end
 
+local function dasher(p: Pilote, vers: Vector3, recul: boolean?): boolean
+	local places = Conduite.dash(p.Conduite, p.Racine, vers, lieux[p.Carte.Nom], recul)
+	if not places then
+		return false
+	end
+	CombatService.elancer(p.Modele, Eclair.resume(places, p.Carte.Centre + Vector3.new(0, Arachnide.Racine.Hauteur, 0)), vers)
+	return true
+end
+
 local function penser(p: Pilote, dt: number)
 	local maintenant = os.clock()
 	local n = p.Niveau
@@ -202,8 +212,7 @@ local function penser(p: Pilote, dt: number)
 		elseif maintenant >= p.Dash and loin > 12 and loin < 40 and voulu.Magnitude > 0.5 then
 			-- Assez près et rien entre eux, il fonce droit sur sa cible pour la percuter.
 			local vers = if loin < 20 and direct then ecart.Unit else voulu.Unit
-			if Conduite.dash(p.Conduite, p.Racine, vers, lieux[p.Carte.Nom]) then
-				CombatService.elancer(p.Modele, vers)
+			if dasher(p, vers) then
 				p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
 			end
 		end
@@ -261,9 +270,8 @@ local function penser(p: Pilote, dt: number)
 		p.Tend = maintenant + 1
 		-- Il arrache parfois d'un coup, en s'élançant en arrière.
 		local recul = (moi - but.Position) * Vector3.new(1, 0, 1)
-		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and Conduite.dash(p.Conduite, p.Racine, recul.Unit, lieux[p.Carte.Nom]) then
+		if maintenant >= p.Dash and alea() < 2 * dt and recul.Magnitude > 1 and dasher(p, recul.Unit, true) then
 			p.Dash = maintenant + math.max(n.Dash * (0.8 + 0.4 * alea()), Turbo.ReposDash)
-			CombatService.elancer(p.Modele, recul.Unit)
 		end
 	elseif porte then
 		p.Tend = 0

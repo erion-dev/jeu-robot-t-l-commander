@@ -6,6 +6,7 @@
 -- Toutes les places sont vues du centre de la carte, au niveau des pieds.
 
 local Plan = require(script.Parent.Plan)
+local Relief = require(script.Parent.Relief)
 
 -- `Bas`, `Haut` : la partie du corps que les murs arrêtent, au-dessus des pieds ; plus bas, il enjambe. `Bord` : place gardée avec
 -- l'enceinte de la carte, pour que rien ne dépasse dehors.
@@ -19,6 +20,7 @@ type Solide = {
 	Loin: number, -- son plus grand rayon, vu de dessus
 	Contour: { Vector2 }?, -- vu de dessus, sens constant
 	Coins: { Vector3 }?, -- bloc penché : on le coupe à la hauteur du corps
+	Bloc: Plan.Bloc,
 }
 
 local Murs = {}
@@ -95,7 +97,7 @@ function Murs.nouveau(carte: Plan.Carte)
 		local centre = b.Cadre.Position
 		local debout = b.Cadre.UpVector.Y > 0.9999
 		local loin = 0
-		local s: Solide = { Bas = centre.Y - t.Y, Haut = centre.Y + t.Y, Rond = 0, X = centre.X, Z = centre.Z, Loin = 0, Contour = nil, Coins = nil }
+		local s: Solide = { Bas = centre.Y - t.Y, Haut = centre.Y + t.Y, Rond = 0, X = centre.X, Z = centre.Z, Loin = 0, Contour = nil, Coins = nil, Bloc = b }
 		if debout and b.Forme == "Cylindre" then
 			s.Rond = t.X
 			loin = t.X
@@ -238,6 +240,53 @@ function Murs.degager(self: Murs, p: Vector3, corps: Corps): (Vector3, boolean)
 		end
 	end
 	return Vector3.new(x, p.Y, z), false
+end
+
+-- Ce solide est-il au-dessus ou au-dessous de ce point, vu de dessus ? Rend son bas et son haut à cet endroit.
+local function traverse(s: Solide, x: number, z: number): (number?, number?)
+	local dx, dz = x - s.X, z - s.Z
+	if dx * dx + dz * dz > s.Loin * s.Loin then
+		return nil, nil
+	elseif s.Rond > 0 then
+		return s.Bas, s.Haut
+	elseif s.Contour then
+		local contour = s.Contour
+		local n = #contour
+		for i = 1, n do
+			local a, b = contour[i], contour[i % n + 1]
+			if (b.X - a.X) * (z - a.Y) - (b.Y - a.Y) * (x - a.X) < 0 then
+				return nil, nil
+			end
+		end
+		return s.Bas, s.Haut
+	end
+	return Relief.traverse(s.Bloc, x, z)
+end
+
+-- Hauteur du sol sous ce point, sans dépasser `haut` ; nil s'il n'y a rien.
+function Murs.sol(self: Murs, x: number, z: number, haut: number): number?
+	local record: number? = nil
+	for _, s in self.cases[cle(x // MAILLE, z // MAILLE)] or {} do
+		if not s.Bloc.Barriere then
+			local _, h = traverse(s, x, z)
+			if h and h <= haut and h > (record or -1e9) then
+				record = h
+			end
+		end
+	end
+	return record
+end
+
+-- Bas du premier obstacle au-dessus de ce corps (plafond, passerelle) ; math.huge s'il n'y en a pas.
+function Murs.dessus(self: Murs, p: Vector3, corps: Corps): number
+	local record = math.huge
+	local tete = p.Y + corps.Haut - 0.6
+	for _, s in self.cases[cle(p.X // MAILLE, p.Z // MAILLE)] or {} do
+		if s.Bas >= tete and s.Bas < record and sortir(s, p.X, p.Z, tete, 1e6, corps.Rayon - 0.3) then
+			record = s.Bas
+		end
+	end
+	return record
 end
 
 function Murs.libre(self: Murs, p: Vector3, corps: Corps): boolean

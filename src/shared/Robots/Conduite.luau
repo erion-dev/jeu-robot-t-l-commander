@@ -4,6 +4,7 @@
 local Murs = require(script.Parent.Parent.Cartes.Murs)
 local Reglages = require(script.Parent.Arachnide)
 local Combat = require(script.Parent.Combat)
+local Eclair = require(script.Parent.Eclair)
 local Equilibre = require(script.Parent.Equilibre)
 local Turbo = require(script.Parent.Turbo)
 
@@ -17,9 +18,9 @@ local Conduite = {}
 local PRISE = 0.45 -- allure pendant qu'une pince tient une patte
 local TOMBE = 0.2 -- allure maximum pendant une chute : il rampe
 local ESPACE = 9.5 -- distance gardée entre deux robots : leurs pattes ne se mélangent pas
-local ESPACE_ELAN = 7.5 -- pendant un élan : il vient percuter
+local DOS = { Haut = 3, Large = 4.8 } -- place où l'on se pose sur le dos d'un autre robot
 local ECARTE = 5 -- studs par seconde, au plus, pour s'écarter
-local PLACE_ELAN = 2 -- studs libres qu'il faut pour s'élancer
+local VITE = 24 -- plus vite, il freine fort
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
 	{ Vector3.zero, Vector3.new(2.4, 0, 2.4), Vector3.new(-2.4, 0, 2.4), Vector3.new(2.4, 0, -2.4), Vector3.new(-2.4, 0, -2.4) }
@@ -75,17 +76,18 @@ local function libre(modele: Instance, elan: boolean?): boolean
 end
 
 -- Trop près d'un autre robot : la vitesse vers lui s'annule et il s'écarte en douceur, sans rester bloqué.
-local function ecarter(modele: Instance, r: BasePart, vitesse: Vector3, espace: number): Vector3
+-- Tous les corps des robots se traversent (aucun choc de Roblox) : c'est ici, et seulement ici, qu'ils gardent leurs distances.
+local function ecarter(modele: Instance, r: BasePart, vitesse: Vector3): Vector3
 	for _, autre in (modele.Parent :: Instance):GetChildren() do
 		local racine = if autre:IsA("Model") then autre.PrimaryPart else nil
 		if autre ~= modele and racine and not autre:GetAttribute("Detruit") then
 			local vers = racine.Position - r.Position
 			local plat = Vector3.new(vers.X, 0, vers.Z)
 			local distance = plat.Magnitude
-			if math.abs(vers.Y) < 2.5 and distance < espace and distance > 0.1 then
-				local n = plat / distance
+			if math.abs(vers.Y) < 2.5 and distance < ESPACE then
+				local n = if distance > 0.1 then plat / distance else r.CFrame.LookVector * PLAT
 				local eloigne = -vitesse:Dot(n)
-				local voulu = math.min(ECARTE, (espace - distance) * 2.5)
+				local voulu = math.min(ECARTE, (ESPACE - distance) * 2.5)
 				if eloigne < voulu then
 					vitesse -= n * (voulu - eloigne)
 				end
@@ -95,18 +97,52 @@ local function ecarter(modele: Instance, r: BasePart, vitesse: Vector3, espace: 
 	return vitesse
 end
 
+-- Hauteur au-dessus du dos du robot sur lequel il retombe ; nil : personne dessous.
+local function dos(modele: Instance, r: BasePart): number?
+	local record: number? = nil
+	for _, autre in (modele.Parent :: Instance):GetChildren() do
+		local racine = if autre:IsA("Model") then autre.PrimaryPart else nil
+		if autre ~= modele and racine and not autre:GetAttribute("Detruit") then
+			local vers = r.Position - racine.Position
+			if vers.Y > 1 and (vers * PLAT).Magnitude < DOS.Large then
+				record = math.min(record or math.huge, vers.Y - DOS.Haut)
+			end
+		end
+	end
+	return record
+end
+
 function Conduite.sauter(c: Conduite, r: BasePart): boolean
 	return r.Parent ~= nil and libre(r.Parent) and Turbo.sauter(c.Turbo)
 end
 
--- Élan : tout droit, à vitesse constante, et il s'arrête net contre un mur. Collé à un mur, il ne part pas.
-function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3, lieu: Lieu): boolean
-	if r.Parent == nil or vers.Magnitude < 0.1 or not libre(r.Parent, true) then
-		return false
+-- Dash : son trajet est calculé d'abord (Eclair), puis il est à l'arrivée, d'un coup, sans passer par la physique. Collé à un mur, il
+-- ne part pas. `recul` : il arrache une patte en partant. Rend toutes les places du trajet, ou nil.
+function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3, lieu: Lieu, recul: boolean?): { Vector3 }?
+	local modele = r.Parent
+	if modele == nil or vers.Magnitude < 0.1 or c.Turbo.Repos > 0 or not libre(modele, true) then
+		return nil
+	end
+	local centre = lieu.Murs.Carte.Centre
+	local ennemis: { Vector3 } = {}
+	for _, autre in (modele.Parent :: Instance):GetChildren() do
+		local racine = if autre:IsA("Model") then autre.PrimaryPart else nil
+		if autre ~= modele and racine and not autre:GetAttribute("Detruit") then
+			table.insert(ennemis, racine.Position - centre - Vector3.new(0, Reglages.Racine.Hauteur, 0))
+		end
 	end
 	local depuis = c.Bon or pieds(c, r, lieu)
-	local arrive = lieu.Murs:aller(depuis, depuis + vers.Unit * PLACE_ELAN, Murs.Robot)
-	return (arrive - depuis):Dot(vers.Unit) >= PLACE_ELAN * 0.6 and Turbo.dash(c.Turbo, vers.Unit)
+	local places, percute = Eclair.tracer(lieu.Murs, depuis, vers.Unit, if recul then Eclair.Recul else Eclair.Robot, ennemis)
+	if not Eclair.utile(places, percute) then
+		return nil
+	end
+	local arrive = places[#places]
+	Turbo.dash(c.Turbo)
+	c.Bon = arrive
+	c.Vitesse = vers.Unit * Reglages.Vitesse
+	r.CFrame = r.CFrame.Rotation + centre + arrive + Vector3.new(0, Reglages.Racine.Hauteur, 0)
+	r.AssemblyLinearVelocity = c.Vitesse
+	return places
 end
 
 -- `voulu` : direction dans le monde, longueur 0 à 1. `turbo` : saut maintenu, pour voler. Ses chocs avec la carte
@@ -153,7 +189,8 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		r.CFrame += (place - ici) * PLAT
 	end
 	local haut = if sol then r.Position.Y - sol - Reglages.Racine.Hauteur else 30
-	local montee, coince = Turbo.avancer(c.Turbo, dt, turbo == true and libre(modele), haut, r.AssemblyLinearVelocity.Y)
+	local plafond = lieu.Murs:dessus(Vector3.new(place.X, ici.Y, place.Z), Murs.Robot) - ici.Y - Murs.Robot.Haut
+	local montee, coince = Turbo.avancer(c.Turbo, dt, turbo == true and libre(modele), haut, plafond, if c.Turbo.Air then dos(modele, r) else nil)
 	if montee and not modele:GetAttribute("Prise") then
 		allure = math.max(allure, 0.7) * 1.15 -- en l'air, les pattes ne comptent plus
 	end
@@ -167,29 +204,20 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	local ecart = but3 - c.Vitesse
 	local pas = Reglages.Acceleration * dt
 	c.Vitesse = if ecart.Magnitude > pas then c.Vitesse + ecart.Unit * pas else but3
-	if c.Turbo.Dash > 0 then
-		c.Vitesse = c.Turbo.Vers * Turbo.VitesseDash
-	elseif c.Vitesse.Magnitude > Turbo.VitesseDash * 0.7 then
-		c.Vitesse *= math.exp(-9 * dt) -- fin d'élan : il freine fort
+	if c.Vitesse.Magnitude > VITE then
+		c.Vitesse *= math.exp(-9 * dt) -- repoussé très fort : il freine fort aussi
 	end
 	if coince then
 		c.Vitesse += CFrame.Angles(0, c.Lacet, 0).LookVector * 16 -- posé sur un robot : il glisse à côté
 	end
-
 	if not montee and not modele:GetAttribute("Prise") then
-		c.Vitesse = ecarter(modele, r, c.Vitesse, if c.Turbo.Dash > 0 then ESPACE_ELAN else ESPACE)
+		c.Vitesse = ecarter(modele, r, c.Vitesse)
 	end
 
 	-- Jamais dans un mur, quelle que soit la vitesse ; son corps s'arrête tout de suite, sans attendre que le moteur freine.
 	local _, permise, gene = lieu.Murs:conduire(place, place, c.Vitesse, dt, Murs.Robot)
 	if gene then
 		c.Vitesse = permise
-		if c.Turbo.Dash > 0 then
-			c.Turbo.Dash = 0
-			if c.Vitesse.Magnitude > Reglages.Vitesse then
-				c.Vitesse = c.Vitesse.Unit * Reglages.Vitesse
-			end
-		end
 		r.AssemblyLinearVelocity = c.Vitesse + Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
 	end
 

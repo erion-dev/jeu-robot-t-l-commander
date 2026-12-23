@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
+local Eclair = require(ReplicatedStorage.Shared.Robots.Eclair)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local AnimationController = require(script.Parent.AnimationController)
@@ -17,7 +18,6 @@ local EffetsController = require(script.Parent.EffetsController)
 local MarcheController = require(script.Parent.MarcheController)
 local MenuController = require(script.Parent.MenuController)
 local PreferencesController = require(script.Parent.PreferencesController)
-local SonController = require(script.Parent.SonController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local PilotageController = {}
@@ -82,10 +82,9 @@ function PilotageController.pousser(poussee: Vector3, haut: number?)
 	end
 end
 
--- L'élan vient de percuter un robot.
+-- Le dash vient de percuter un robot.
 function PilotageController.arreter(poussee: Vector3)
 	if conduite then
-		conduite.Turbo.Dash = 0
 		conduite.Vitesse = poussee
 	end
 end
@@ -113,7 +112,7 @@ function PilotageController.sauter(cle: any, appuye: boolean)
 	end
 end
 
--- Élan dans la direction du manche, ou tout droit.
+-- Dash dans la direction du manche, ou tout droit.
 function PilotageController.dash()
 	local camera, r, c, ici = workspace.CurrentCamera, racine, conduite, lieu
 	if not (pilote and r and c and ici and camera) or PreferencesController.bloque() then
@@ -123,14 +122,15 @@ function PilotageController.dash()
 	if vers.Magnitude < 0.1 then
 		vers = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
 	end
-	-- Une patte ennemie dans la pince : l'élan part toujours en arrière et l'arrache.
+	-- Une patte ennemie dans la pince : le dash part toujours en arrière et l'arrache.
 	local recul = AnimationController.recul(r)
-	vers = recul or vers
-	if Conduite.dash(c, r, vers, ici) then
-		SonController.jouer("Dash", r)
+	vers = (recul or vers).Unit
+	local places = Conduite.dash(c, r, vers, ici, recul ~= nil)
+	if places then
+		AnimationController.dasher(r.Parent :: Model, Eclair.resume(places, ici.Murs.Carte.Centre + Vector3.new(0, Reglages.Racine.Hauteur, 0)))
 		local evenement = ReplicatedStorage:FindFirstChild("Dash") :: RemoteEvent?
 		if evenement then
-			evenement:FireServer(vers)
+			evenement:FireServer(places[1], vers, #places)
 		end
 	end
 end
@@ -151,7 +151,7 @@ local function conduire(dt: number)
 			ici = { Murs = Murs.nouveau(carte), Rayon = rayon }
 			lieu = ici
 		end
-		if (racine.Position - carte.Centre).Magnitude < 400 then
+		if (racine.Position - carte.Centre).Magnitude < 600 then
 			Conduite.avancer(conduite, racine, direction(), dt, ici :: Conduite.Lieu, next(sauts) ~= nil)
 		end
 	end

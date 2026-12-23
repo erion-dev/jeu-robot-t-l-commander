@@ -57,8 +57,8 @@ local Combat = {
 	PorteeRompue = 18,
 	-- Arracher d'un coup en s'élançant en arrière : tout de suite, et plus violent.
 	Dechirure = { Corps = 10, Choc = 25 },
-	-- Percuter un robot pendant un élan.
-	Charge = { Portee = 10.6, Corps = 12, Patte = 10, Choc = 25, Poussee = 20, Duree = 0.6 },
+	-- Percuter un robot en dashant : le premier sur le trajet, ou juste au bout (`Portee`), à `Large` studs de côté.
+	Charge = { Portee = 10.6, Large = 5.5, Corps = 12, Patte = 10, Choc = 25, Poussee = 20 },
 	-- Grenade : gagnée toutes les `Serie` destructions sans être détruit. Tout ce qui est à moins de `Plein` est détruit.
 	Grenade = {
 		Serie = 3,

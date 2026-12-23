@@ -38,8 +38,6 @@ type Robot = {
 	VeutTendre: boolean,
 	Tend: boolean,
 	Arme: boolean, -- prêt à lancer la patte qu'il porte dès qu'il lâche
-	Elan: number, -- percute un robot jusqu'à cet instant
-	ElanVers: Vector3,
 	Eliminations: number, -- à la suite
 	Grenades: number,
 	Pattes: { number },
@@ -215,7 +213,6 @@ end
 local function sonner(r: Robot)
 	r.Etourdi = os.clock() + Combat.Bouclier.Etourdi
 	r.Releve = math.max(r.Releve, r.Etourdi)
-	r.Elan = 0
 	r.Salve = nil
 	r.Arme = false
 	r.Jauge = math.max(r.Jauge, Combat.Bouclier.Reste)
@@ -843,37 +840,44 @@ local function grenader(r: Robot, vitesse: Vector3)
 	end)
 end
 
--- Pendant un élan : le premier robot rencontré devant est percuté.
-local function percuter(r: Robot)
-	if os.clock() >= r.Elan or not vivant(r) then
-		return
-	end
-	for _, cible in robots do
-		local ecart = cible.Racine.Position - r.Racine.Position
+-- Il vient de dasher de `de` à `a` : le premier robot sur son trajet, ou juste au bout, est percuté.
+local function percuter(r: Robot, de: Vector3, a: Vector3, vers: Vector3)
+	local choix: Robot?, record = nil, math.huge
+	local trajet = (a - de) * Vector3.new(1, 0, 1)
+	local long = trajet.Magnitude
+	local sens = if long > 0.5 then trajet / long else vers
+	for _, autre in robots do
+		local ecart = autre.Racine.Position - de
 		local plat = ecart * Vector3.new(1, 0, 1)
-		local devant = plat.Magnitude > 0.5 and plat.Unit:Dot(r.ElanVers) > 0.55
-		if cible ~= r and devant and vivant(cible) and os.clock() >= cible.Protege and plat.Magnitude < Combat.Charge.Portee and math.abs(ecart.Y) < 4 then
-			r.Elan = 0
-			retirerProtection(r)
-			local vers = plat.Unit
-			local bloque = pare(cible, vers, (Combat.Charge.Corps + Combat.Charge.Patte) * r.Force)
-			local part = r.Force * (if bloque then Combat.Parade else 1)
-			local poussee = vers * Combat.Charge.Poussee * (if bloque then 0.4 else 1)
-			cible.Pousse, r.Pousse = os.clock(), os.clock()
-			desequilibrer(cible, if bloque then Combat.ChocParade else Combat.Charge.Choc)
-			if bloque then
-				desequilibrer(r, Combat.Charge.Choc) -- il s'écrase sur le bouclier
-			end
-			blesser(cible, r, "Corps", Combat.Charge.Corps * part)
-			local patte = Equilibre.plusProche(cible.Racine.CFrame, cible.Etat.Absentes, r.Racine.Position)
-			local arrachee = if patte then blesser(cible, r, "Patte", Combat.Charge.Patte * part, patte) else false
-			if cible.Pousser and vivant(cible) then
-				cible.Pousser(poussee)
-			end
-			evenements.ChargeVue:FireAllClients(r.Modele, cible.Modele, poussee, { Zone = "Corps", Arrachee = arrachee, Bloque = bloque })
-			return
+		local devant = plat:Dot(sens)
+		if
+			autre ~= r and vivant(autre) and os.clock() >= autre.Protege
+			and devant > 0.5 and devant < long + Combat.Charge.Portee and devant < record
+			and (plat - sens * devant).Magnitude < Combat.Charge.Large and math.abs(autre.Racine.Position.Y - a.Y) < 4
+		then
+			choix, record = autre, devant
 		end
 	end
+	local cible = choix
+	if cible == nil then
+		return
+	end
+	retirerProtection(r)
+	local bloque = pare(cible, sens, (Combat.Charge.Corps + Combat.Charge.Patte) * r.Force)
+	local part = r.Force * (if bloque then Combat.Parade else 1)
+	local poussee = sens * Combat.Charge.Poussee * (if bloque then 0.4 else 1)
+	cible.Pousse, r.Pousse = os.clock(), os.clock()
+	desequilibrer(cible, if bloque then Combat.ChocParade else Combat.Charge.Choc)
+	if bloque then
+		desequilibrer(r, Combat.Charge.Choc) -- il s'écrase sur le bouclier
+	end
+	blesser(cible, r, "Corps", Combat.Charge.Corps * part)
+	local patte = Equilibre.plusProche(cible.Racine.CFrame, cible.Etat.Absentes, a)
+	local arrachee = if patte then blesser(cible, r, "Patte", Combat.Charge.Patte * part, patte) else false
+	if cible.Pousser and vivant(cible) then
+		cible.Pousser(poussee)
+	end
+	evenements.ChargeVue:FireAllClients(r.Modele, cible.Modele, poussee, { Zone = "Corps", Arrachee = arrachee, Bloque = bloque })
 end
 
 -- Un robot retombe sur un autre, ou tout près : dégâts selon la hauteur de sa chute.
@@ -1028,8 +1032,6 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		VeutTendre = false,
 		Tend = false,
 		Arme = false,
-		Elan = 0,
-		ElanVers = Vector3.zero,
 		Eliminations = 0,
 		Grenades = 0,
 		Pattes = pattes,
@@ -1143,17 +1145,21 @@ function CombatService.tendre(modele: Model, veut: boolean)
 	end
 end
 
--- Un élan commence, déjà accepté : il percute, ou arrache d'un coup la patte que la pince tient.
-function CombatService.elancer(modele: Model, vers: Vector3)
+-- Un dash de `de` à `a`, déjà accepté : il percute, ou arrache d'un coup la patte que la pince tient. `points` : son trajet, pour les écrans.
+function CombatService.elancer(modele: Model, points: { Vector3 }, vers: Vector3)
 	local r = robots[modele]
-	if not r or not vivant(r) or os.clock() < r.Etourdi then
+	if not r or not vivant(r) then
+		return
+	end
+	evenements.DashVu:FireAllClients(modele, points)
+	if os.clock() < r.Etourdi then
 		return
 	end
 	local prise = r.Prise
 	if prise then
 		conclure(r, prise, true)
 	else
-		r.Elan, r.ElanVers = os.clock() + Combat.Charge.Duree, vers
+		percuter(r, points[1], points[#points], vers)
 	end
 end
 
@@ -1196,7 +1202,7 @@ function CombatService.demarrer()
 	PhysicsService:RegisterCollisionGroup("Debris")
 	PhysicsService:CollisionGroupSetCollidable("Robots", "Debris", false)
 
-	for _, nom in { "Tirer", "Arracher", "TirVu", "ImpactVu", "ArracheVu", "Frapper", "CoupVu", "PriseVue", "Bloquer", "Remettre", "Charger", "RayonVu", "EcraseVu", "JetVu", "ChargeVue", "DetruitVu", "GrenadeVue", "Grenade", "GesteVu", "PlasmaVu", "SeismeVu" } do
+	for _, nom in { "Tirer", "Arracher", "TirVu", "ImpactVu", "ArracheVu", "Frapper", "CoupVu", "PriseVue", "Bloquer", "Remettre", "Charger", "RayonVu", "EcraseVu", "JetVu", "ChargeVue", "DetruitVu", "GrenadeVue", "Grenade", "GesteVu", "PlasmaVu", "SeismeVu", "DashVu" } do
 		local e = Instance.new("RemoteEvent")
 		e.Name = nom
 		e.Parent = ReplicatedStorage
@@ -1276,11 +1282,6 @@ function CombatService.demarrer()
 	end, recevoir, eclater)
 	RunService.Heartbeat:Connect(avancerProjectiles)
 	RunService.Heartbeat:Connect(avancerLames)
-	RunService.Heartbeat:Connect(function()
-		for _, r in robots do
-			percuter(r)
-		end
-	end)
 	task.spawn(function()
 		while true do
 			task.wait(PAS_EQUILIBRE)
