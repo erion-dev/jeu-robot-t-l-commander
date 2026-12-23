@@ -7,6 +7,7 @@
 	  local j = serveur.entrer("Ana")               un joueur arrive ; serveur.sortir(j)
 	  serveur.envoyer(j, "Partie", "Lancer", ...)   il appuie sur quelque chose
 	  serveur.avancer(5)                            cinq secondes passent ; `serveur.image` est appelé à chaque pas
+	  serveur.repond = false                        les joueurs regardent la scène d'entrée de leur robot (sinon, ils la refusent)
 	  serveur.erreurs                               tout ce qui a mal tourné
 ]]
 
@@ -15,7 +16,7 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local Vector3, CFrame = roblox.Vector3, roblox.CFrame
 
-local serveur = { erreurs = {} :: { string }, temps = 1000, image = nil :: ((number) -> ())?, PAS = 1 / 20 }
+local serveur = { erreurs = {} :: { string }, temps = 1000, image = nil :: ((number) -> ())?, PAS = 1 / 20, repond = true }
 
 -- ---- Le temps
 
@@ -400,6 +401,11 @@ function serveur.avancer(duree: number)
 		end)
 		for _, a in prets do
 			reprendre(a.Fil, table.unpack(a.Args))
+		end
+		for _, j in if serveur.repond then methodes.GetPlayers() else {} do
+			if j:GetAttribute("Entree") then
+				serveur.envoyer(j, "Entree")
+			end
 		end
 		if serveur.image then
 			serveur.image(dt)

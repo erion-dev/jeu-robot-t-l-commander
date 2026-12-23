@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `partie.test.luau`, `modes.test.luau` et `interface.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau` et `interface.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -37,11 +37,15 @@
   `Niveau0` (bureaux jaunes sans fin, création originale). Une carte = un module de `src/shared/Cartes/`
   écrit avec `Plan` (pur) : blocs, pièces du décor, robots géants, lampes, départs, places de pilotes, largages d'armes, ambiance. L'ajouter
   aussi dans `Liste` et, pour y aller, donner un portail au hangar.
+- Portails du hangar : `PORTAILS` dans `Hangar.luau`, en arc au fond. Celui du milieu, bleu et plus grand, n'a pas de `Vers` : le traverser ouvre le menu des modes (`MenuController.guetter`).
+  `Plan.traverse` dit si l'on a passé un portail, pour le serveur comme pour l'écran.
 - `Carte.Enclos` : là où un robot peut être (cercle ou rectangle). `Plan.dedans` et `Plan.ramener` s'en servent partout : écran, `RobotService`, `CarteService`,
   objets. Les barrières invisibles sont dans `workspace.Barrieres.<carte>` : elles arrêtent les corps, pas les tirs. Le test vérifie que l'enceinte n'a aucun trou.
 - Murs : `Murs` (pur, exact) connaît tous les blocs et le contour d'une carte. Tout ce qui bouge passe par lui (`Conduite`, IA, dash à pied, contrôle du serveur) : `aller` (jusqu'où, sans
   jamais traverser), `degager` (sortir d'un mur), `libre`. Ne jamais se fier à `Blockcast` pour ça : il ignore un mur qu'on touche déjà, et on sortait de la carte.
-  `murs.test.luau` lance des centaines de dashs et de parties du vrai code dans chaque carte ; à relancer dès qu'on touche au mouvement ou à une carte.
+  `murs.test.luau` lance des centaines de dashs et de parties du vrai code dans chaque carte ; à relancer dès qu'on touche au mouvement ou à une carte, avec plusieurs tirages (3e argument) : les
+  cas rares ne sortent qu'une fois sur des milliers. Deux règles en viennent : un corps bien placé ne prend jamais une sortie plus lointaine que son pas (elle est de l'autre côté du mur), et un
+  robot qui retombe entre deux murs trop proches reste posé dessus (`Conduite`).
 - `Eau` : carte sous l'eau (`Turbo.Eau` : sauts plus hauts et chutes plus lentes ; lumière, reflets et bulles par `DecorController.noyer`). Décor des abysses : `tools/modeles/abysse.py`, puis
   `envoyer_modele.py Abysse`.
 - `Carte.Zone` : centre du cercle à tenir (mode Roi de la zone), libre sur 10 studs. Il faut au moins 12 places pour poser des robots (départs et largages). Vérifié par `partie.test`.
@@ -92,9 +96,17 @@
 - Cheveux et chapeaux : `Attaches.porter` (pur) trouve où tient un accessoire, soudé ou fixé par des contraintes (personnages récents). Ne jamais en supprimer un parce qu'on ne
   reconnaît pas sa fixation. `cinematique.test.luau` joue tout le film avec le vrai code sur un faux écran.
 - `FilmController` la joue sur un seul écran, à l'arrivée au hangar (`DecorController.surArrivee`) ou depuis les paramètres, puis remet tout en place
-  (`retours`). Le robot du film passe par `AnimationController.film` ; attribut `Film` sur son modèle.
+  (`Plateau.jouer`). Le robot du film passe par `AnimationController.film` ; attribut `Film` sur son modèle.
 - Télécommande : `tools/modeles/telecommande.py` puis `envoyer_modele.py Telecommande`.
 - Aperçu sans Studio : en-têtes de `tools/modeles/apercu_carte.py` (`--film`) et `tools/modeles/apercu_film.py` (vidéo muette).
+
+## Entrée du robot dans une arène
+- La première fois qu'un joueur arrive dans chaque arène (à chaque visite du jeu), son robot tombe du ciel, s'écrase, se réveille, et la caméra finit sur la vue de jeu. Scénario pur :
+  `src/shared/Film/Entree.luau` ; il cherche tout seul le côté et la distance où aucun mur ne gêne la caméra. `EntreeController` le montre, sur l'écran du pilote seulement.
+- Serveur : `RobotService.entrer` met l'attribut `Entree` sur le joueur et gèle son robot, protégé, jusqu'à l'événement `Entree` ou 20 s. Une partie en attente l'attend (`PartieService`).
+- L'image du robot suit une autre pièce pendant la scène (`AnimationController.detacher`) ; le vrai robot ne bouge pas. Réglage « Cinématiques » : non, pas de scène.
+- `Plateau` : ce que partagent les deux scènes filmées (écran, PASSER, tout cacher puis tout remettre, caméra qui tremble, projecteurs). Une nouvelle scène passe par `Plateau.jouer`.
+- Tests : `entree.test` (caméra, à chaque départ de chaque arène ; images pour `apercu_carte.py --film`), `arrivee.test` (vrai serveur et vrai écran, avec des doublures).
 
 ## Modes de jeu
 - Règles pures dans `src/shared/Modes.luau` : combat libre, duel, équipes, battle royale, roi de la zone, chacun pour soi, survie. Nouveau mode : l'ajouter à `Modes.Liste`, à `Modes.juger`, et
@@ -102,7 +114,7 @@
 - `PartieService` (serveur) mène une partie par arène : attente, compte à rebours, jeu, pause, fin. Il choisit les camps, les places et le gagnant ; des robots IA prennent les places vides et
   la rendent à un joueur qui arrive. Il écrit tout dans la fiche `ReplicatedStorage.Parties.<carte>` (attributs, liste en tête du fichier) ; les joueurs demandent par l'événement `Partie`.
   Il passe par `RobotService.arbitrer` (qui a droit à un robot, où, dans quel camp), `CombatService.surDestruction` et `IAService.guider` (où vont les robots IA).
-- Attributs d'un robot : `Equipe` (0 : seul contre tous ; pas de dégâts entre alliés, `CombatService.ennemis`), `Gele` (compte à rebours : ni marche, ni coup, ni tir).
+- Attributs d'un robot : `Equipe` (0 : seul contre tous ; pas de dégâts entre alliés, `CombatService.ennemis`), `Gele` (compte à rebours, ou scène d'entrée : ni marche, ni coup, ni tir).
 - Écran : `PartieVue` (pur) dit quoi montrer, `PartieController` l'affiche (scores, compte à rebours, résultat, caméra sur un autre robot quand on n'en a plus), `ZoneController` dessine le mur
   du battle royale et le cercle à tenir, `MenuController` est le menu (B, croix gauche ; aussi dans le hangar). Bleu : avec nous ; rouge : contre nous (`PartieController.couleur`).
 - Tests : `partie.test` joue des parties entières avec les vrais services sur un faux serveur (`lib/serveur` : temps, robots, rayons), un joueur qui se bat et des robots IA ;

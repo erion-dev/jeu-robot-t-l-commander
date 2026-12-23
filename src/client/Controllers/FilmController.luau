@@ -6,12 +6,10 @@
 
 local ContentProvider = game:GetService("ContentProvider")
 local ContextActionService = game:GetService("ContextActionService")
-local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Liste = require(Shared.Cartes.Liste)
@@ -24,6 +22,7 @@ local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
 local Habillage = require(script.Parent.Habillage)
+local Plateau = require(script.Parent.Plateau)
 local PreferencesController = require(script.Parent.PreferencesController)
 local ReglagesController = require(script.Parent.ReglagesController)
 local RobotPieces = require(script.Parent.RobotPieces)
@@ -55,17 +54,14 @@ type Membre = { Nom: string, Part: BasePart }
 type Accessoire = { Part: BasePart, Sur: string, Place: CFrame, Souple: boolean }
 type Acteur = { Modele: Model, Gabarit: Posture.Gabarit, Membres: { Membre }, Accessoires: { Accessoire } }
 type Vue = {
+	Ecran: Plateau.Ecran,
 	Gui: ScreenGui,
-	Noir: Frame,
-	Haut: Frame,
-	Bas: Frame,
 	Invite: Frame,
 	Touche: Habillage.Capsule,
 	Action: TextLabel,
 	Anneau: UIStroke,
 	Accueil: TextLabel,
 	Ombre: UIStroke,
-	Passer: Habillage.Bouton,
 	Titre: CanvasGroup,
 	Lettres: TextLabel,
 	Grandeur: UIScale,
@@ -82,25 +78,13 @@ end
 
 ---- Ce qu'on voit par-dessus l'image.
 
-local function cadre(parent: Instance, couleur: Color3): Frame
-	local f = Instance.new("Frame")
-	f.BackgroundColor3 = couleur
-	f.BorderSizePixel = 0
-	f.Parent = parent
-	return f
-end
-
 local function texte(parent: Instance, contenu: string, police: Font, taille: number, couleur: Color3): TextLabel
 	return Habillage.centrer(Habillage.texte(parent, contenu, taille, police, nil, nil, couleur))
 end
 
 local function interface(passer: () -> ()): Vue
-	local gui = Habillage.ecran("Film", 30)
-	gui.IgnoreGuiInset = true
-	local haut, bas = cadre(gui, Color3.new()), cadre(gui, Color3.new())
-	bas.AnchorPoint = Vector2.new(0, 1)
-	bas.Position = UDim2.fromScale(0, 1)
-	bas.ZIndex, haut.ZIndex = 2, 2
+	local ecran = Plateau.ecran("Film", passer)
+	local gui = ecran.Gui
 
 	-- Titre.
 	local groupe = Instance.new("CanvasGroup")
@@ -177,20 +161,9 @@ local function interface(passer: () -> ()): Vue
 	corps.Parent = accueil
 	local ombre = Habillage.cerner(accueil, 2)
 
-	local noir = cadre(gui, Color3.new())
-	noir.Size = UDim2.fromScale(1, 1)
-	noir.ZIndex = 4
-
-	local bouton = Habillage.bouton(gui, "Passer", "PASSER", UDim2.new(1, -18, 1, -18), UDim2.fromOffset(150, 44), Habillage.Couleurs.Acier) -- il se détache aussi de la bande noire
-	bouton.Objet.AnchorPoint = Vector2.new(1, 1)
-	bouton.Objet.Selectable = false
-	bouton.Objet.ZIndex = 5
-	bouton.Objet.Activated:Connect(function()
-		passer()
-	end)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
 	return {
-		Gui = gui, Noir = noir, Haut = haut, Bas = bas, Invite = invite, Touche = touche, Action = action, Anneau = anneau, Accueil = accueil, Ombre = ombre, Passer = bouton,
+		Ecran = ecran, Gui = gui, Invite = invite, Touche = touche, Action = action, Anneau = anneau, Accueil = accueil, Ombre = ombre,
 		Titre = groupe, Lettres = lettres, Grandeur = grandeur, Trait = trait, Reflet = reflet,
 	}
 end
@@ -360,26 +333,7 @@ end
 local function projecteurs(dossier: Folder): { { Part: BasePart, Lumiere: Light, Force: number } }
 	local liste = {}
 	for _, l in Ouverture.Lampes do
-		local p = RobotPieces.forme(dossier, Enum.PartType.Block, Vector3.one * 0.2, BLANC, Enum.Material.SmoothPlastic)
-		p.Transparency = 1
-		p.CFrame = CFrame.new(l.Place)
-		local lumiere: Light
-		if l.Vers then
-			local spot = Instance.new("SpotLight")
-			spot.Face = Enum.NormalId.Front
-			spot.Angle = l.Angle or 60
-			spot.Range = math.min(l.Portee, 60)
-			p.CFrame = CFrame.lookAt(l.Place, l.Vers)
-			lumiere = spot
-		else
-			local point = Instance.new("PointLight")
-			point.Range = math.min(l.Portee, 60)
-			lumiere = point
-		end
-		lumiere.Color = l.Couleur
-		lumiere.Brightness = 0
-		lumiere.Shadows = l.Nom == "Douche" or l.Nom == "Face"
-		lumiere.Parent = p
+		local p, lumiere = Plateau.projecteur(dossier, l, l.Nom == "Douche" or l.Nom == "Face")
 		table.insert(liste, { Part = p, Lumiere = lumiere, Force = l.Force })
 	end
 	return liste
@@ -403,50 +357,13 @@ end
 
 -- `apres` : garde ce qu'il faudra remettre comme avant, même si le film s'arrête sur une erreur. `accueil` : le joueur arrive dans le
 -- jeu, il appuie d'abord sur une touche.
-local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPasser: () -> boolean, accueil: boolean)
+local function lancer(decor: Folder, vue: Vue, apres: Plateau.Apres, veutPasser: () -> boolean, accueil: boolean)
 	local passe = false
 	local function saute(): boolean
 		passe = passe or veutPasser()
 		return passe
 	end
-	PreferencesController.bloquer("Film", true)
-	apres(function()
-		PreferencesController.bloquer("Film", false)
-	end)
-	local eteints: { ScreenGui } = {}
-	for _, g in joueur:WaitForChild("PlayerGui"):GetChildren() do
-		if g:IsA("ScreenGui") and g ~= vue.Gui and g.Name ~= "TouchGui" and g.Enabled then
-			g.Enabled = false
-			table.insert(eteints, g)
-		end
-	end
-	apres(function()
-		for _, g in eteints do
-			g.Enabled = true
-		end
-	end)
-	local tactile = GuiService.TouchControlsEnabled
-	GuiService.TouchControlsEnabled = false
-	apres(function()
-		GuiService.TouchControlsEnabled = tactile
-	end)
-	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, false)
-	apres(function()
-		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, true)
-	end)
-	local noms: { { H: Humanoid, Nom: number, Vie: number } } = {}
-	for _, j in Players:GetPlayers() do
-		local h = j.Character and j.Character:FindFirstChildOfClass("Humanoid")
-		if h then
-			table.insert(noms, { H = h, Nom = h.NameDisplayDistance, Vie = h.HealthDisplayDistance })
-			h.NameDisplayDistance, h.HealthDisplayDistance = 0, 0
-		end
-	end
-	apres(function()
-		for _, x in noms do
-			x.H.NameDisplayDistance, x.H.HealthDisplayDistance = x.Nom, x.Vie
-		end
-	end)
+	Plateau.isoler(vue.Gui, apres)
 	local racine = joueur.Character and joueur.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if racine then
 		racine.Anchored = true
@@ -573,10 +490,7 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		end
 	end)
 
-	local secousse = 0
-	local function trembler(force: number)
-		secousse = math.max(secousse, force * PreferencesController.valeurs().Secousses / 100)
-	end
+	local trembler = Plateau.trembler
 	local function jouerSon(nom: string, force: number?, hauteur: number?)
 		SonController.jouer(nom, vue.Gui, hauteur, force)
 	end
@@ -779,9 +693,7 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 
 		-- Image, titre et invitation.
 		fondu = if saute() then fondu + dt / PASSE else 0
-		vue.Noir.BackgroundTransparency = 1 - math.max(i.Noir, math.min(fondu, 1))
-		local bande = UDim2.fromScale(1, 0.105 * i.Bandes)
-		vue.Haut.Size, vue.Bas.Size = bande, bande
+		Plateau.montrer(vue.Ecran, i.Bandes, math.max(i.Noir, math.min(fondu, 1)))
 		invitation += ((if debute and pause == 1 and t > 0.8 and not saute() then 1 else 0) - invitation) * (1 - math.exp(-7 * dt))
 		vue.Accueil.Visible = invitation > 0.02
 		if vue.Accueil.Visible then
@@ -789,7 +701,6 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 			vue.Accueil.TextTransparency = 1 - invitation * (0.72 + 0.28 * math.cos(maintenant * 3.2))
 			vue.Ombre.Transparency = 1 - 0.6 * invitation
 		end
-		vue.Passer.Texte.Text = if PreferencesController.appareil() == "Manette" then "PASSER (B)" else "PASSER"
 		vue.Invite.Visible = invite and p ~= nil and p.Texte ~= nil
 		if invite and p and p.Texte then
 			vue.Touche.Texte.Text = commande()
@@ -821,39 +732,11 @@ local function lancer(decor: Folder, vue: Vue, apres: (() -> ()) -> (), veutPass
 		end
 	end
 
-	local function garder(faire: (number) -> ())
-		return function(dt: number)
-			if fini then
-				return
-			end
-			local ok, erreur = pcall(faire, dt)
-			if not ok then
-				warn(`[FilmController] {erreur}`)
-				fini = true
-			end
-		end
-	end
-	-- Avant AnimationController, qui place le robot ; la caméra en dernier, pour que rien ne la change ensuite.
-	RunService:BindToRenderStep("FilmScene", Enum.RenderPriority.Camera.Value, garder(avancer))
-	RunService:BindToRenderStep("FilmCamera", Enum.RenderPriority.Last.Value, garder(function(dt)
-		secousse = math.max(0, secousse - dt * (1 + secousse * 2.2))
-		local f = secousse * secousse * 0.3 + secousse * 0.12
-		local s = os.clock() * 31
-		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = image.Camera
-			* CFrame.new(math.noise(s, 0.5) * f, math.noise(0.5, s) * f, 0)
-			* CFrame.Angles(math.noise(s, s) * f * 0.03, math.noise(s, 7) * f * 0.03, math.noise(7, s) * f * 0.06)
-		camera.Focus = image.Camera * CFrame.new(0, 0, -image.Net)
-		camera.FieldOfView = image.Champ
-	end))
-	apres(function()
-		RunService:UnbindFromRenderStep("FilmScene")
-		RunService:UnbindFromRenderStep("FilmCamera")
-	end)
-
-	while not fini do
-		task.wait()
-	end
+	Plateau.tourner("Film", avancer, function()
+		return image.Camera, image.Champ, image.Net
+	end, function()
+		return fini
+	end, apres)
 end
 
 -- Joue la cinématique et attend sa fin. `accueil` : commence par l'écran d'accueil.
@@ -866,30 +749,20 @@ function FilmController.jouer(decor: Folder, accueil: boolean?)
 	local vue = interface(function()
 		passe = true
 	end)
-	local retours: { () -> () } = {}
-	local ok, erreur = pcall(lancer, decor, vue, function(faire: () -> ())
-		table.insert(retours, faire)
+	Plateau.jouer("Film", function(apres)
+		lancer(decor, vue, apres, function()
+			return passe
+		end, accueil == true)
 	end, function()
-		return passe
-	end, accueil == true)
-	if not ok then
-		warn(`[FilmController] {erreur}`)
-	end
-	-- Écran noir : on range tout, du dernier changement au premier.
-	vue.Noir.BackgroundTransparency = 0
-	vue.Invite.Visible, vue.Titre.Visible, vue.Accueil.Visible, vue.Passer.Objet.Visible = false, false, false, false
-	for n = #retours, 1, -1 do
-		local range, pourquoi = pcall(retours[n])
-		if not range then
-			warn(`[FilmController] {pourquoi}`)
-		end
-	end
+		vue.Ecran.Noir.BackgroundTransparency = 0
+		vue.Invite.Visible, vue.Titre.Visible, vue.Accueil.Visible, vue.Ecran.Passer.Objet.Visible = false, false, false, false
+	end)
 	enCours = false
 	task.spawn(function()
 		local fin = os.clock()
 		while os.clock() - fin < 0.6 do
-			vue.Noir.BackgroundTransparency = (os.clock() - fin) / 0.6
-			vue.Haut.BackgroundTransparency, vue.Bas.BackgroundTransparency = vue.Noir.BackgroundTransparency, vue.Noir.BackgroundTransparency
+			local e, part = vue.Ecran, (os.clock() - fin) / 0.6
+			e.Noir.BackgroundTransparency, e.Haut.BackgroundTransparency, e.Bas.BackgroundTransparency = part, part, part
 			for _, s in vue.Gui:GetChildren() do
 				if s:IsA("Sound") then
 					s.Volume *= 0.9

@@ -40,7 +40,8 @@ export type Lampe = {
 	Clignote: boolean?,
 }
 export type Enclos = { Rayon: number } | { Min: Vector2, Max: Vector2 } -- rond, ou rectangle (X, Z)
-export type Porte = { Vers: string, Cadre: CFrame }
+-- `Vers` : l'arène où il mène. Sans elle, c'est le portail des modes de jeu : on reste au hangar, et le menu s'ouvre (MenuController).
+export type Porte = { Vers: string?, Cadre: CFrame, Taille: number }
 -- Métal en fusion : une surface qui coule vers +Z de son cadre (`Chute` : une colonne debout qui tombe).
 export type Coulee = { Cadre: CFrame, Taille: Vector3, Chute: boolean, Vitesse: number }
 -- Étincelles : en continu, ou une poignée à chaque coup du marteau-pilon (`Coup`). `Bulles` : une colonne de bulles à la place.
@@ -79,6 +80,7 @@ local Plan = {
 local V, C = Vector3.new, CFrame.new
 Plan.Orange = Color3.fromRGB(255, 122, 24)
 Plan.Braise = Color3.fromRGB(255, 92, 20)
+Plan.Bleu = Color3.fromRGB(40, 190, 255) -- celui des turbos et du laser : le portail des modes de jeu
 Plan.Froid = Color3.fromRGB(190, 215, 255)
 Plan.Chaud = Color3.fromRGB(255, 196, 140)
 Plan.Sombre = Color3.fromRGB(80, 85, 98)
@@ -160,6 +162,19 @@ function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, 
 		Zone = V(0, 0, 0),
 		Ambiance = {},
 	}
+end
+
+-- Ce portail a-t-il été traversé entre deux places du monde ? Un dash est instantané : on regarde tout le trajet, sauf s'il est trop long pour en être un.
+function Plan.traverse(porte: Porte, centre: Vector3, avant: Vector3?, ici: Vector3): boolean
+	local saut = if avant then ici - avant else V(0, 0, 0)
+	local pas = if saut.Magnitude < 17 then math.ceil(saut.Magnitude / 2) else 0
+	for i = 0, pas do
+		local p = (porte.Cadre + centre):PointToObjectSpace(ici - saut * (i / math.max(pas, 1)))
+		if math.abs(p.X) < 7.5 * porte.Taille and math.abs(p.Z) < 2.4 and p.Y > -2 and p.Y < 16 then
+			return true
+		end
+	end
+	return false
 end
 
 -- Point le plus proche de `p` (vu du centre) qui reste à `marge` studs des murs ; `p` lui-même s'il y est déjà.

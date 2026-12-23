@@ -1,6 +1,8 @@
 --!strict
 -- Donne un robot à chaque joueur arrivé dans une arène. Le joueur contrôle les mouvements de la racine (conduite fluide) ;
 -- le serveur vérifie sa vitesse et sa position, et ramène le robot à la dernière bonne place.
+-- La première fois qu'un joueur entre dans une arène, son écran joue l'entrée du robot (EntreeController) : l'attribut `Entree` du joueur
+-- le dit, et le robot reste immobile et protégé jusqu'à ce que l'écran réponde, ou au plus `ENTREE` secondes.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,12 +29,14 @@ local VOL_MAX = Turbo.Vol + 3.5 -- secondes en l'air : au-delà, il triche
 local VOL_EAU = 3 -- de plus sous l'eau
 local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
 local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
+local ENTREE = 20 -- le décor arrive, puis la scène : bien assez pour un vieux téléphone
 local BAS, HAUT = -10, 48 -- on peut voler depuis un toit ; la barrière des murs monte à 52
 
 local murs: { [string]: Murs.Murs } = {} -- par carte
 
 type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
+local entrees: { [Player]: { [string]: boolean } } = {} -- arènes où chacun a déjà fait entrer son robot
 
 -- Partie en cours : son camp et sa place de départ.
 export type Ordre = { Equipe: number?, Depart: CFrame? }
@@ -164,8 +168,33 @@ end
 function retirer(joueur: Player)
 	local suivi = suivis[joueur]
 	suivis[joueur] = nil
+	joueur:SetAttribute("Entree", nil)
 	if suivi and suivi.Racine.Parent then
 		suivi.Racine.Parent:Destroy()
+	end
+end
+
+-- L'écran du joueur va montrer l'entrée de son robot, qui ne bouge pas en attendant.
+local function entrer(joueur: Player)
+	local suivi = suivis[joueur]
+	if not suivi then
+		return
+	end
+	CombatService.geler(suivi.Racine.Parent :: Model, ENTREE, true)
+	joueur:SetAttribute("Entree", true)
+	task.delay(ENTREE, function()
+		if suivis[joueur] == suivi then
+			joueur:SetAttribute("Entree", nil)
+		end
+	end)
+end
+
+-- La scène est finie, ou le joueur n'en veut pas.
+local function finirEntree(joueur: Player)
+	local suivi = suivis[joueur]
+	if suivi and joueur:GetAttribute("Entree") then
+		joueur:SetAttribute("Entree", nil)
+		CombatService.degeler(suivi.Racine.Parent :: Model)
 	end
 end
 
@@ -248,8 +277,12 @@ end
 
 -- Un robot neuf, tout de suite : une partie commence, ou finit.
 function RobotService.refaire(joueur: Player)
+	local entrait = joueur:GetAttribute("Entree")
 	retirer(joueur)
 	creer(joueur)
+	if entrait then
+		entrer(joueur) -- la scène continue avec le robot neuf
+	end
 end
 
 function RobotService.retirer(joueur: Player)
@@ -283,13 +316,26 @@ function RobotService.demarrer()
 		end
 	end)
 	elan.Parent = ReplicatedStorage
+	local entree = Instance.new("RemoteEvent")
+	entree.Name = "Entree"
+	entree.OnServerEvent:Connect(finirEntree)
+	entree.Parent = ReplicatedStorage
 
 	-- Un robot neuf dans chaque arène, aucun dans le hangar.
-	CarteService.surChangement(function(joueur)
+	CarteService.surChangement(function(joueur, carte)
 		retirer(joueur)
 		creer(joueur)
+		local vues = entrees[joueur] or {}
+		entrees[joueur] = vues
+		if suivis[joueur] and not vues[carte.Nom] then -- un spectateur la verra quand il aura son robot
+			vues[carte.Nom] = true
+			entrer(joueur)
+		end
 	end)
-	Players.PlayerRemoving:Connect(retirer)
+	Players.PlayerRemoving:Connect(function(joueur)
+		entrees[joueur] = nil
+		retirer(joueur)
+	end)
 	task.spawn(function()
 		while true do
 			task.wait(CONTROLE)

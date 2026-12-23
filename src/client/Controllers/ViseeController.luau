@@ -73,6 +73,12 @@ function ViseeController.tir(): (Model?, CFrame?)
 	return nil, nil
 end
 
+-- La caméra vient d'être posée ailleurs : le prochain mouvement part d'ici.
+function ViseeController.caler()
+	suivi, regardAvant = nil, nil
+	regardeA = os.clock()
+end
+
 -- Rend la souris au joueur tant qu'un menu est ouvert.
 function ViseeController.liberer(oui: boolean)
 	libre = oui
@@ -195,6 +201,23 @@ function ViseeController.viser(r: BasePart): (number?, number?)
 	return lacet, site
 end
 
+-- Place libre depuis un point, dans une direction (longueur comprise), pour une caméra.
+function ViseeController.place(de: Vector3, vers: Vector3): number
+	local touche = workspace:Spherecast(de, SERRE, vers, murs)
+	return if touche then touche.Distance else vers.Magnitude
+end
+
+-- La vue de jeu d'un robot debout sur `sol`, et le point qu'elle regarde. Ce point est au-dessus du robot ; un plafond ou un mur l'en
+-- rapproche, un mur derrière lui rapproche la caméra.
+function ViseeController.vue(sol: Vector3, rotation: CFrame, zoom: number): (CFrame, Vector3)
+	local regard = rotation.LookVector
+	local milieu = sol + Vector3.new(0, Regard.Corps + 1, 0)
+	local point = Regard.point(sol, regard, zoom)
+	point = milieu + (point - milieu).Unit * ViseeController.place(milieu, point - milieu)
+	local libre = ViseeController.place(point, regard * -zoom)
+	return rotation + point - regard * (if libre < zoom then math.max(libre, 5) else zoom), point
+end
+
 -- Vue de derrière : garde l'orientation choisie avec la souris, le doigt ou le manche, et suit le robot.
 local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: number)
 	local zoom = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, Regard.Pres, Regard.Loin)
@@ -235,16 +258,8 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 	lacetVue = math.atan2(-regard.X, -regard.Z)
 	regardAvant = regard
 
-	-- Le point regardé est au-dessus du robot ; un plafond ou un mur l'en rapproche, un mur derrière lui rapproche la caméra.
-	local milieu = sol + Vector3.new(0, Regard.Corps + 1, 0)
-	local point = Regard.point(sol, regard, zoom)
-	local monte = workspace:Spherecast(milieu, SERRE, point - milieu, murs)
-	if monte then
-		point = milieu + (point - milieu).Unit * monte.Distance
-	end
-	local touche = workspace:Spherecast(point, SERRE, regard * -zoom, murs)
-	local distance = if touche then math.max(touche.Distance, 5) else zoom
-	camera.CFrame = rotation + point - regard * distance
+	local cadre, point = ViseeController.vue(sol, rotation, zoom)
+	camera.CFrame = cadre
 	camera.Focus = CFrame.new(point)
 	if not libre and UserInputService.MouseEnabled and UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter

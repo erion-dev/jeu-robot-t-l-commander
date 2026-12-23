@@ -290,8 +290,8 @@ function Murs.dessus(self: Murs, p: Vector3, corps: Corps): number
 end
 
 function Murs.libre(self: Murs, p: Vector3, corps: Corps): boolean
-	local q = self:degager(p, corps)
-	return (q - p).Magnitude < 0.02
+	local q, ok = self:degager(p, corps)
+	return ok and (q - p).Magnitude < 0.02 -- entre deux murs trop proches, il est poussé de l'un à l'autre et revient au même point
 end
 
 -- Va de `de` à `vers` en ligne droite, glisse le long des murs. Rend où il arrive, et vrai si quelque chose l'a gêné.
@@ -319,6 +319,11 @@ function Murs.aller(self: Murs, de: Vector3, vers: Vector3, corps: Corps): (Vect
 				end
 			end
 			if d > permis then
+				-- La sortie est plus loin qu'un pas. S'il était bien placé, elle est de l'autre côté d'un mur : il reste là. S'il était déjà
+				-- coincé (il vient de tomber sur un bloc), il en sort doucement.
+				if self:libre(Vector3.new(x, y, z), corps) then
+					continue
+				end
 				dx, dz = dx / d * permis, dz / d * permis
 			end
 			x += dx

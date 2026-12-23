@@ -1,7 +1,7 @@
 --[[
 	Les murs tiennent : des milliers de dashs dans tous les sens, sur toutes les cartes, à pied et en robot, puis des courses folles avec des
 	images qui saccadent, des coups reçus et des sauts. Personne ne sort de la carte, n'entre dans un mur ni ne le traverse.
-	  lune run dev/tests/murs.test.luau [carte] [départs]
+	  lune run dev/tests/murs.test.luau [carte] [départs] [tirage]    un autre tirage essaie d'autres trajets (Fonderie 500 103 : à travers un angle)
 ]]
 
 local process = require("@lune/process")
@@ -17,7 +17,7 @@ local Eclair = load("src/shared/Robots/Eclair.luau")
 local Turbo = load("src/shared/Robots/Turbo.luau")
 
 local alea = Random and Random.new(7) or nil
-math.randomseed(7)
+local TIRAGE = tonumber(process.args[3]) or 7
 local function hasard(a: number, b: number): number
 	return a + (b - a) * (alea and alea:NextNumber() or math.random())
 end
@@ -28,6 +28,7 @@ for _, nom in Liste.Ordre do
 	if process.args[1] and process.args[1] ~= nom then
 		continue
 	end
+	math.randomseed(TIRAGE) -- une carte ne dépend pas des autres
 	local c = Liste.Cartes[nom]
 	local murs = Murs.nouveau(c)
 	local relief = Relief.nouveau(c)

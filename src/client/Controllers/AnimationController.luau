@@ -1185,7 +1185,7 @@ local function afficher(image: number)
 		v.Fumee.Enabled = pire < 0.5
 		v.Etincelles.Enabled = pire < 0.25 or etat.Restantes < 5
 		;(v.Fumee.Parent :: Attachment).WorldPosition = s.Corps * Vector3.new(0, 5, 0)
-		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") then 0 else 1
+		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") and not film then 0 else 1
 		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)
 		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
 		local lacet, siteMoi = ViseeController.viser(v.Racine)
@@ -1276,6 +1276,15 @@ end
 -- Pose voulue pour cette image ; nil : la cinématique est finie.
 function AnimationController.film(modele: Model, pose: Film?)
 	films[modele] = pose
+end
+
+-- Montre ce robot là où est `part` plutôt qu'à sa vraie place ; nil : il y revient. Son vrai corps, lui, ne bouge pas.
+function AnimationController.detacher(modele: Model, part: BasePart?)
+	local v = visuels[modele]
+	local vraie = modele:FindFirstChild("Racine") :: BasePart?
+	if v and (part or vraie) then
+		v.Racine = part or vraie :: BasePart
+	end
 end
 
 function AnimationController.demarrer()

@@ -206,18 +206,10 @@ function CarteService.demarrer()
 						continue
 					end
 					ici[joueur] = racine.Position
-					-- Un dash est instantané : on suit le trajet depuis le dernier regard.
-					local dernier = avant[joueur]
-					local saut = if dernier then racine.Position - dernier else Vector3.zero
-					local pas = if saut.Magnitude < 17 then math.ceil(saut.Magnitude / 2) else 0
 					for _, porte in hangar.Portes do
-						local passe = false
-						for i = 0, pas do
-							local p = (porte.Cadre + hangar.Centre):PointToObjectSpace(racine.Position - saut * (i / math.max(pas, 1)))
-							passe = passe or (math.abs(p.X) < 7.5 and math.abs(p.Z) < 2.4 and p.Y > -2 and p.Y < 16)
-						end
-						if passe then
-							CarteService.aller(joueur, porte.Vers)
+						local vers = porte.Vers -- sans arène, c'est le portail des modes : l'écran du joueur ouvre le menu
+						if vers and Plan.traverse(porte, hangar.Centre, avant[joueur], racine.Position) then
+							CarteService.aller(joueur, vers)
 							break
 						end
 					end

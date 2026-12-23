@@ -1,5 +1,6 @@
 --!strict
--- Le hangar : là où tout le monde arrive. Statue géante du robot au milieu, un portail par arène au fond.
+-- Le hangar : là où tout le monde arrive. Statue géante du robot au milieu, un portail par arène au fond, et entre eux, plus grand et bleu,
+-- celui des modes de jeu.
 
 local Plan = require(script.Parent.Plan)
 
@@ -9,7 +10,7 @@ local SOMBRE, ORANGE = Plan.Sombre, Plan.Orange
 local LARGE, FOND, DEVANT = 80, -86, 58 -- murs de côté en ±X, mur du fond, mur derrière l'arrivée
 local MILIEU = (FOND + DEVANT) / 2
 
-local c = Plan.carte("Hangar", "LE HANGAR", "Choisis une arène", V(0, 0, 0), { Min = Vector2.new(-LARGE + 0.5, FOND + 0.5), Max = Vector2.new(LARGE - 0.5, DEVANT - 0.5) }, 124, 74)
+local c = Plan.carte("Hangar", "LE HANGAR", "Choisis une arène ou un mode de jeu", V(0, 0, 0), { Min = Vector2.new(-LARGE + 0.5, FOND + 0.5), Max = Vector2.new(LARGE - 0.5, DEVANT - 0.5) }, 124, 74)
 
 -- Sol : grandes plaques, allée centrale plus claire, lignes au sol qui mènent aux portails.
 Plan.bloc(c, V(178, 4, 166), C(0, -2, MILIEU), "Pont", Color3.fromRGB(88, 92, 102))
@@ -19,13 +20,23 @@ Plan.bloc(c, V(16, 0.5, 32), C(0, -0.13, 40), "Pont", Color3.fromRGB(128, 132, 1
 for _, x in { -8.4, 8.4 } do
 	Plan.bloc(c, V(0.5, 0.5, 30), C(x, -0.17, 40), "Neon", ORANGE, true)
 end
-local PORTAILS = { { "Casse", 76, 66 }, { "Abysses", 48, 74 }, { "Arene", 20, 78 }, { "Entrepot", -20, 78 }, { "Niveau0", -48, 74 }, { "Fonderie", -76, 66 } } -- carte, angle, distance
+-- Angle et distance de chacun, vus du pied de la statue. Sans carte : les modes de jeu.
+type Portail = { Carte: string?, Angle: number, Loin: number, Taille: number }
+local PORTAILS: { Portail } = {
+	{ Carte = "Casse", Angle = 77, Loin = 66, Taille = 1 },
+	{ Carte = "Abysses", Angle = 50, Loin = 74, Taille = 1 },
+	{ Carte = "Arene", Angle = 24, Loin = 78, Taille = 1 },
+	{ Carte = nil, Angle = 0, Loin = 78, Taille = 1.2 },
+	{ Carte = "Entrepot", Angle = -24, Loin = 78, Taille = 1 },
+	{ Carte = "Niveau0", Angle = -50, Loin = 74, Taille = 1 },
+	{ Carte = "Fonderie", Angle = -77, Loin = 66, Taille = 1 },
+}
 for _, x in PORTAILS do
-	local axe = C(0, 0, -4) * A(0, rad(x[2] :: number), 0)
-	for _, cote in { -5.4, 5.4 } do
-		Plan.bloc(c, V(0.45, 0.5, 36), axe * C(cote, -0.17, -44), "Neon", ORANGE, true)
+	local axe = C(0, 0, -4) * A(0, rad(x.Angle), 0)
+	for _, cote in { -5.4 * x.Taille, 5.4 * x.Taille } do
+		Plan.bloc(c, V(0.45, 0.5, 36), axe * C(cote, -0.17, -44), "Neon", if x.Carte then ORANGE else Plan.Bleu, true)
 	end
-	Plan.bloc(c, V(10, 0.5, 38), axe * C(0, -0.13 - math.abs(x[2] :: number) * 1e-4, -44), "Pont", Color3.fromRGB(128, 132, 142), true)
+	Plan.bloc(c, V(10 * x.Taille, 0.5, 38), axe * C(0, -0.13 - math.abs(x.Angle) * 1e-4, -44), "Pont", Color3.fromRGB(128, 132, 142), true)
 end
 
 -- Murs : un rang de blindage, puis de la tôle sombre jusqu'aux poutres.
@@ -72,14 +83,14 @@ Plan.lampe(c, V(0, 43, 22), Plan.Froid, 60, 5, { Vers = V(0, 18, -4), Ombre = tr
 
 -- Portails.
 for _, p in PORTAILS do
-	local cadre = C(0, 0, -4) * A(0, rad(p[2] :: number), 0) * C(0, 0, -(p[3] :: number))
-	Plan.piece(c, "Porte", cadre)
+	local cadre = C(0, 0, -4) * A(0, rad(p.Angle), 0) * C(0, 0, -p.Loin)
+	Plan.piece(c, "Porte", cadre, p.Taille, { Lueur = if p.Carte then nil else Plan.Bleu })
 	-- Pieds du panneau que chaque écran pose au-dessus (DecorController).
 	for _, x in { -8, 8 } do
-		Plan.bloc(c, V(0.7, 10, 0.7), cadre * C(x, 22, 0), "Blindage", SOMBRE, true)
+		Plan.bloc(c, V(0.7, 10, 0.7), cadre * C(x * p.Taille, 22 * p.Taille, 0), "Blindage", SOMBRE, true)
 	end
-	table.insert(c.Portes, { Vers = p[1] :: string, Cadre = cadre })
-	Plan.lampe(c, (cadre * C(0, 8, 5)).Position, ORANGE, 22, 1.8)
+	table.insert(c.Portes, { Vers = p.Carte, Cadre = cadre, Taille = p.Taille })
+	Plan.lampe(c, (cadre * C(0, 8, 5)).Position, if p.Carte then ORANGE else Plan.Bleu, 22 * p.Taille, 1.8)
 end
 
 -- Côté droit : atelier, un robot sans pattes avant sur son socle entre deux bras de réparation.
@@ -88,10 +99,6 @@ local function baie(cadre: CFrame, pattes: string?, lacet: number)
 	Plan.robot(c, cadre * C(0, 1, 0), 1, { Pattes = pattes, Baisse = if pattes then 0.5 else 0, Lacet = lacet })
 	Plan.bloc(c, V(6.4, 2, 6.4), cadre * C(0, 5, 0), "SmoothPlastic", SOMBRE).Barriere = true
 end
--- Grand ventilateur entre les deux portails du milieu.
-Plan.piece(c, "Turbine", C(0, 13, FOND + 1.2) * A(0, math.pi, 0), 1.7)
-Plan.piece(c, "Helice", C(0, 13 + 7.5 * 1.7, FOND + 1.2) * A(0, math.pi, 0), 1.7, { Anime = "Tourne" })
-
 local atelier = C(66, 0, 10) * A(0, math.pi / 2, 0)
 baie(atelier, "09999990", 0.3)
 Plan.piece(c, "Bras", atelier * C(-10, 0, 4) * A(0, rad(-52), 0), 0.95)

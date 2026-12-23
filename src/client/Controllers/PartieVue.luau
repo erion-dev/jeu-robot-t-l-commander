@@ -51,7 +51,7 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 	local moi = if a[Modes.cle("Camp", id)] == 2 then 2 else 1
 	local v: Vue = { Mode = mode, Etat = etat, Gauche = nil, Droite = nil, Milieu = majuscules(mode.Nom), Sous = "", Alerte = false, Grand = nil, Petit = nil, Ton = "Neutre", Rejouer = false }
 	if etat == "Attente" then
-		v.Sous = `commence dans {math.max(math.ceil(reste), 0)} s`
+		v.Sous = if reste > 0 then `commence dans {math.ceil(reste)} s` else "les robots entrent"
 		return v
 	end
 

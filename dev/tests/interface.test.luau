@@ -19,7 +19,7 @@ local PC, TELEPHONE = { 1280, 720 }, { 844, 354 } -- téléphone de 844 x 390, s
 local function service(o: any, plus: any): any
 	return setmetatable(plus, { __index = o })
 end
-local joueur = ecran.creer("Folder", { Name = "Moi", UserId = 42 })
+local joueur = ecran.creer("Folder", { Name = "Moi", UserId = 42, Character = false })
 local dossier = ecran.creer("Folder")
 dossier.Name = "PlayerGui"
 dossier.Parent = joueur

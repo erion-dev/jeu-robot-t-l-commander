@@ -1,6 +1,7 @@
 --!strict
 -- Menu des modes de jeu : choisir le mode, le niveau des robots IA et (dans le hangar) l'arène, puis lancer. Dans une arène, il sert aussi
 -- à invoquer ou retirer un robot IA, à arrêter la partie, à rentrer au hangar et à ouvrir les paramètres. Le serveur décide (PartieService).
+-- Il s'ouvre par le bouton du haut, par sa touche, ou en traversant le portail bleu au fond du hangar.
 -- Les boutons du haut de l'écran (jouer, paramètres, retour, aide) ont leur place dans `Habillage.Rangee`.
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -11,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local Difficultes = require(ReplicatedStorage.Shared.Robots.Difficultes)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Modes = require(ReplicatedStorage.Shared.Modes)
+local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local DecorController = require(script.Parent.DecorController)
 local Habillage = require(script.Parent.Habillage)
 local PartieController = require(script.Parent.PartieController)
@@ -25,6 +27,7 @@ local C, P = Habillage.Couleurs, Habillage.Polices
 local LARGE, HAUT = 700, 386
 local GAUCHE, COLONNE = 20, 318 -- la colonne des modes
 local DROITE, LARGEUR = 354, 326 -- celle des robots, des arènes et du gros bouton
+local PORTAIL = 0.1 -- secondes entre deux regards sur le portail des modes
 local ouvert = false
 local mode = Modes.ParCle.Duel
 local niveau = 2
@@ -337,6 +340,32 @@ local function interface()
 	rafraichir()
 end
 
+-- Traverser le portail des modes ouvre le menu. Une fois fermé, il faut en ressortir pour qu'il s'ouvre encore.
+local function guetter()
+	local hangar = Liste.Cartes[Liste.Accueil]
+	local avant: Vector3? = nil
+	local dedans = false
+	while true do
+		task.wait(PORTAIL)
+		local personnage = Players.LocalPlayer.Character
+		local racine = if personnage then personnage:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if DecorController.arene() or not racine then
+			avant, dedans = nil, false
+			continue
+		end
+		local ici = racine.Position
+		local passe = false
+		for _, porte in hangar.Portes do
+			passe = passe or (not porte.Vers and Plan.traverse(porte, hangar.Centre, avant, ici))
+		end
+		avant = ici
+		if passe and not dedans and not PreferencesController.bloque() then
+			montrer(true)
+		end
+		dedans = passe and (dedans or ouvert)
+	end
+end
+
 function MenuController.demarrer()
 	for _, nom in Liste.Ordre do
 		if nom ~= Liste.Accueil then
@@ -377,6 +406,7 @@ function MenuController.demarrer()
 		return nil
 	end, nil, true)
 	PreferencesController.surChangement(rafraichir)
+	task.spawn(guetter)
 end
 
 return MenuController

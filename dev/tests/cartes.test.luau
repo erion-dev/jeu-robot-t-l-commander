@@ -107,7 +107,26 @@ for _, nom in Liste.Ordre do
 	end
 	for i, p in c.Portes do
 		atteint(p.Cadre.Position, `portail {i}`)
-		assert(Liste.Cartes[p.Vers], `portail vers {p.Vers} ?`)
+		assert(not p.Vers or Liste.Cartes[p.Vers], `portail vers {p.Vers} ?`)
+		-- On le traverse en marchant, et même d'un dash qui l'enjambe ; à côté, non.
+		local milieu = p.Cadre * Vector3.new(0, 3, 0)
+		assert(Plan.traverse(p, Vector3.zero, nil, milieu) and Plan.traverse(p, Vector3.zero, p.Cadre * Vector3.new(0, 3, 8), p.Cadre * Vector3.new(0, 3, -4)))
+		assert(not Plan.traverse(p, Vector3.zero, nil, p.Cadre * Vector3.new(0, 3, 6)) and not Plan.traverse(p, Vector3.zero, nil, p.Cadre * Vector3.new(9.2, 3, 0)))
+		-- Un portail n'entre pas dans son voisin.
+		local suivant = c.Portes[i + 1]
+		if suivant then
+			local bord = p.Cadre * Vector3.new(-13.6 * p.Taille, 0, 0)
+			local ecart = (bord - suivant.Cadre * Vector3.new(13.6 * suivant.Taille, 0, 0)).Magnitude
+			assert(ecart > 2, `portails {i} et {i + 1} l'un dans l'autre ({ecart})`)
+		end
+	end
+	if hangar then
+		local modes = 0
+		for i, p in c.Portes do
+			modes += if p.Vers then 0 else 1
+			assert(p.Vers or i == (#c.Portes + 1) / 2, "le portail des modes n'est pas au milieu")
+		end
+		assert(modes == 1 and #c.Portes == #Liste.Ordre, "il faut un portail par arène, et un seul pour les modes")
 	end
 	for i, p in c.Pilotes do
 		local h = relief:sol(math.round(p.X / PAS), math.round(p.Z / PAS), p.Y)

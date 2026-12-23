@@ -39,7 +39,7 @@ type Prete = {
 	Dossier: Folder,
 	Tubes: { Tube },
 	Animes: { Anime },
-	Ondes: { { Part: BasePart, Cadre: CFrame, Phase: number } },
+	Ondes: { { Part: BasePart, Cadre: CFrame, Haut: number, Phase: number } },
 	Panneaux: { Panneau },
 	Coulees: { { Texture: Texture, Vitesse: number, Travers: number? } }, -- motifs du métal en fusion ou de l'eau, qui défilent
 	Rais: { { Rayon: Beam, Phase: number } }, -- lumière qui descend de la surface
@@ -54,6 +54,7 @@ local actuelle: Prete?
 local numero = 0 -- voyage en cours : un plus récent l'annule
 local rideau: Frame
 local avantOuverture: ((Folder) -> ())? -- la cinématique, avant d'ouvrir le rideau la première fois
+local entrer: (() -> boolean)? -- l'entrée du robot dans une arène
 local premiere = true
 local impair = false
 
@@ -64,6 +65,16 @@ end
 -- Appelé une fois, écran noir, quand le joueur arrive au hangar en entrant dans le jeu. Le rideau s'ouvre quand `faire` a fini.
 function DecorController.surArrivee(faire: (Folder) -> ())
 	avantOuverture = faire
+end
+
+-- Appelé à chaque arrivée dans une arène, le décor prêt et l'écran noir. S'il rend vrai, il a montré l'arène et ouvert le rideau (`lever`).
+function DecorController.surEntree(faire: () -> boolean)
+	entrer = faire
+end
+
+-- Le rideau disparaît d'un coup : une scène met son propre noir devant.
+function DecorController.lever()
+	rideau.BackgroundTransparency = 1
 end
 
 -- Décor de la carte où l'on est ; nil : pas encore construit.
@@ -312,22 +323,27 @@ local function ecrire(dans: Instance, texte: string, place: UDim2, taille: UDim2
 	return t
 end
 
--- Portail : un voile de lumière à traverser, et au-dessus un panneau avec le nom de l'arène et le nombre de joueurs.
+-- Portail : un voile de lumière à traverser, et au-dessus un panneau. Pour une arène : son nom et le nombre de joueurs. Pour les modes
+-- de jeu, tout est bleu, et le panneau montre leurs icônes.
 local function ouvrir(porte: Plan.Porte, centre: Vector3, prete: Prete)
 	local cadre = porte.Cadre + centre
-	local but = Liste.Cartes[porte.Vers]
-	local voile = forme(Vector3.new(13.6, 13.4, 0.15), cadre * CFrame.new(0, 6.9, 0), Accent, Enum.Material.Neon, prete.Dossier)
+	local k = porte.Taille
+	local but = if porte.Vers then Liste.Cartes[porte.Vers] else nil
+	local couleur = if but then Accent else Plan.Bleu
+	local voile = forme(Vector3.new(13.6 * k, 13.4 * k, 0.15), cadre * CFrame.new(0, 6.9 * k, 0), couleur, Enum.Material.Neon, prete.Dossier)
 	voile.Name = "Voile"
 	voile.Transparency = 0.86
 	for i = 1, 3 do
-		local onde = forme(Vector3.new(13.6, 0.1, 0.2), cadre, Accent, Enum.Material.Neon, prete.Dossier)
+		local onde = forme(Vector3.new(13.6 * k, 0.1, 0.2), cadre, couleur, Enum.Material.Neon, prete.Dossier)
 		onde.Name = "Onde"
-		table.insert(prete.Ondes, { Part = onde, Cadre = cadre, Phase = i / 3 })
+		table.insert(prete.Ondes, { Part = onde, Cadre = cadre, Haut = 13.2 * k, Phase = i / 3 })
 	end
-	local panneau = forme(Vector3.new(19, 5.4, 0.6), cadre * CFrame.new(0, 25.6, 0.7), NOIR, Enum.Material.Metal, prete.Dossier)
+	local panneau = forme(Vector3.new(19 * k, 5.4 * k, 0.6), cadre * CFrame.new(0, 25.6 * k, 0.7), NOIR, Enum.Material.Metal, prete.Dossier)
+	panneau.Name = "Panneau"
 	panneau.CastShadow = true
-	forme(Vector3.new(19.6, 0.3, 0.8), cadre * CFrame.new(0, 28.4, 0.7), Accent, Enum.Material.Neon, prete.Dossier)
-	forme(Vector3.new(19.6, 0.3, 0.8), cadre * CFrame.new(0, 22.8, 0.7), Accent, Enum.Material.Neon, prete.Dossier)
+	for _, y in { 28.4, 22.8 } do
+		forme(Vector3.new(19.6 * k, 0.3, 0.8), cadre * CFrame.new(0, y * k, 0.7), couleur, Enum.Material.Neon, prete.Dossier)
+	end
 	-- L'avant d'un portail (-Z) donne sur le mur : le texte est sur l'autre face, côté salle.
 	local ecran = Instance.new("SurfaceGui")
 	ecran.Face = Enum.NormalId.Back
@@ -336,10 +352,17 @@ local function ouvrir(porte: Plan.Porte, centre: Vector3, prete: Prete)
 	ecran.LightInfluence = 0
 	ecran.Brightness = 1.4
 	ecran.Parent = panneau
+	Habillage.danger(ecran, UDim2.new(), UDim2.new(1, 0, 0, 12), couleur, 24)
+	if not but then
+		ecrire(ecran, "MODES DE JEU", UDim2.fromScale(0.04, 0.1), UDim2.fromScale(0.92, 0.48), couleur)
+		for i, mode in Modes.Liste do
+			Habillage.icone(ecran, mode.Cle, UDim2.fromScale(0.5 + (i - (#Modes.Liste + 1) / 2) * 0.115, 0.77), 58, BLANC)
+		end
+		return
+	end
 	ecrire(ecran, but.Titre, UDim2.fromScale(0.04, 0.1), UDim2.fromScale(0.92, 0.56), Accent)
 	local compte = ecrire(ecran, "", UDim2.fromScale(0.04, 0.66), UDim2.fromScale(0.92, 0.24), BLANC)
 	compte.FontFace = Habillage.Polices.Gras
-	Habillage.danger(ecran, UDim2.new(), UDim2.new(1, 0, 0, 12), Accent, 24)
 	table.insert(prete.Panneaux, { Carte = but.Nom, Texte = compte })
 end
 
@@ -550,6 +573,9 @@ local function voyager()
 	if film and numero == ici and c.Nom == Liste.Accueil and actuelle then
 		film(actuelle.Dossier)
 	end
+	if entrer and numero == ici and DecorController.arene() and entrer() then
+		return -- la scène a déjà dit où l'on est
+	end
 	if numero == ici then
 		TweenService:Create(rideau, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
 		Annonce.montrer(c.Titre, c.Texte)
@@ -650,7 +676,7 @@ local function animer()
 	end
 	for _, onde in prete.Ondes do
 		local haut = (t * 0.28 + onde.Phase) % 1
-		onde.Part.CFrame = onde.Cadre * CFrame.new(0, 0.2 + haut * 13.2, 0)
+		onde.Part.CFrame = onde.Cadre * CFrame.new(0, 0.2 + haut * onde.Haut, 0)
 		onde.Part.Transparency = 0.25 + 0.75 * math.abs(haut * 2 - 1) ^ 3
 	end
 end

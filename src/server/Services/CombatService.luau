@@ -5,7 +5,7 @@
 --   Chute, Prise (tenu ou tenant), Tient (sa pince tient une patte ennemie), Tend (pince tendue), Bloque, Protege, Detruit, Canon (Pret, Chauffe, Tir, Vide),
 --   Bouclier (0 à 100), BouclierCasse (brisé, pas encore revenu), Etourdi (sonné par son bouclier brisé),
 --   Eliminations (robots détruits sans l'être soi-même), Grenades (prêtes à lancer), Equipe (son camp dans une partie, voir Modes),
---   Gele (immobile avant le départ d'une partie).
+--   Gele (immobile avant le départ d'une partie, ou pendant la scène de son entrée).
 
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
@@ -33,6 +33,7 @@ type Robot = {
 	Joueur: Player?,
 	Equipe: number, -- 0 : seul contre tous
 	Gele: number, -- immobile jusqu'à cet instant
+	Compte: number, -- pareil, mais pour le départ d'une partie seulement
 	Tete: number,
 	Corps: number,
 	VeutBloquer: boolean,
@@ -1038,6 +1039,7 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Joueur = joueur,
 		Equipe = (modele:GetAttribute("Equipe") or 0) :: number,
 		Gele = 0,
+		Compte = 0,
 		Tete = Combat.Tete,
 		Corps = Combat.Corps,
 		VeutBloquer = false,
@@ -1095,10 +1097,31 @@ function CombatService.surDestruction(faire: (Model, Model?) -> ())
 end
 
 -- Immobile et intouchable pendant ce temps : avant le départ d'une partie. Il ne peut rien faire non plus.
-function CombatService.geler(modele: Model, duree: number)
+-- La scène de son entrée est finie : il peut bouger, avec la protection de celui qui vient d'arriver. Sauf si une partie va partir : il
+-- attend son départ, comme les autres.
+function CombatService.degeler(modele: Model)
+	local r = robots[modele]
+	local maintenant = os.clock()
+	if r and r.Compte > maintenant then
+		r.Gele = 0
+		CombatService.geler(modele, r.Compte - maintenant)
+	elseif r and r.Gele > 0 then
+		r.Gele = 0
+		r.Releve, r.Etourdi, r.Tir = maintenant, maintenant, math.min(r.Tir, maintenant)
+		r.Protege = maintenant + Combat.Protection
+		modele:SetAttribute("Gele", nil)
+	end
+end
+
+-- `entree` : pour la scène de son entrée, et non pour le départ d'une partie.
+function CombatService.geler(modele: Model, duree: number, entree: boolean?)
 	local r = robots[modele]
 	if r then
-		r.Gele = os.clock() + duree
+		local fin = os.clock() + duree
+		r.Gele = math.max(r.Gele, fin)
+		if not entree then
+			r.Compte = fin
+		end
 		r.Releve, r.Etourdi = r.Gele, r.Gele
 		r.Protege = r.Gele + 1
 		r.Tir = math.max(r.Tir, r.Gele)

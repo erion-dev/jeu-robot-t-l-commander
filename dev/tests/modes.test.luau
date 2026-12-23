@@ -7,6 +7,7 @@
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 local serde = require("@lune/serde")
+local task = require("@lune/task")
 local roblox = require("@lune/roblox")
 local ecran = require("./lib/ecran")
 
@@ -18,7 +19,10 @@ local function service(o: any, plus: any): any
 	return setmetatable(plus, { __index = o })
 end
 local moi = 42
-local joueur = ecran.creer("Folder", { Name = "Moi", UserId = moi })
+local personnage = ecran.creer("Model")
+local corps = ecran.creer("Part", { Name = "HumanoidRootPart" })
+corps.Parent = personnage
+local joueur = ecran.creer("Folder", { Name = "Moi", UserId = moi, Character = personnage })
 local dossier = ecran.creer("Folder")
 dossier.Name = "PlayerGui"
 dossier.Parent = joueur
@@ -97,6 +101,10 @@ Menu.demarrer()
 local guiMenu, guiPartie = dossier:WaitForChild("MenuRobot"), dossier:WaitForChild("Partie")
 local cadre, ouvrir = guiMenu:WaitForChild("Menu"), guiMenu:WaitForChild("Ouvrir")
 
+task.delay(15, function() -- le menu guette le portail sans fin : une erreur ne doit pas laisser le test ouvert
+	print("modes : bloqué")
+	process.exit(1)
+end)
 local function battre()
 	ecran.tirer(horloge, "Heartbeat", 0.1)
 end
@@ -302,4 +310,35 @@ assert(not guiPartie:WaitForChild("Barre").Visible and texte("Grand") == "")
 if process.args[1] then
 	fs.writeFile(process.args[1], serde.encode("json", vues))
 end
+
+-- Le portail du milieu, dans le hangar, ouvre ce menu quand on le traverse ; il faut en ressortir pour qu'il s'ouvre encore.
+table.clear(presents)
+table.insert(presents, joueur)
+aller(Liste.Accueil)
+local hangar = Liste.Cartes[Liste.Accueil]
+local porte: any = nil
+for _, x in hangar.Portes do
+	porte = if x.Vers then porte else x
+end
+local function marcher(z: number)
+	corps.Position = ((porte.Cadre + hangar.Centre) * roblox.CFrame.new(0, 3, z)).Position
+	task.wait(0.25)
+end
+marcher(30)
+assert(not cadre.Visible, "le menu s'ouvre loin du portail")
+marcher(1)
+assert(cadre.Visible, "traverser le portail n'ouvre pas le menu")
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+marcher(0.5)
+marcher(-0.5)
+assert(not cadre.Visible, "le menu fermé se rouvre tout seul")
+marcher(8)
+marcher(-8)
+assert(cadre.Visible, "un dash à travers le portail n'ouvre pas le menu")
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+aller("Arene")
+marcher(12)
+marcher(0)
+assert(not cadre.Visible, "le portail agit depuis une arène")
 print("modes : OK")
+process.exit(0) -- le menu guette le portail sans fin

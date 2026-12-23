@@ -170,7 +170,18 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if sol and not c.Turbo.Air then
 		ici = Vector3.new(ici.X, sol - lieu.Murs.Carte.Centre.Y, ici.Z) -- à terre, son corps est plus bas que ses pieds
 	end
-	local place = lieu.Murs:conduire(c.Bon, ici, Vector3.zero, dt, Murs.Robot)
+	local place = lieu.Murs:conduire(bon, ici, Vector3.zero, dt, Murs.Robot)
+	if bon and place.Y < bon.Y - 1e-3 then
+		local _, passe = lieu.Murs:degager(place, Murs.Robot)
+		local _, passait = lieu.Murs:degager(bon, Murs.Robot)
+		if passait and not passe then
+			-- Il retombe entre deux murs trop proches pour son corps : il reste posé dessus, et peut en repartir.
+			ici = Vector3.new(ici.X, bon.Y, ici.Z)
+			place = lieu.Murs:conduire(bon, ici, Vector3.zero, dt, Murs.Robot)
+			r.CFrame += Vector3.new(0, lieu.Murs.Carte.Centre.Y + bon.Y + Reglages.Racine.Hauteur - r.Position.Y, 0)
+			r.AssemblyLinearVelocity *= PLAT
+		end
+	end
 	c.Bon = place
 	if ((place - ici) * PLAT).Magnitude > 0.02 then
 		r.CFrame += (place - ici) * PLAT

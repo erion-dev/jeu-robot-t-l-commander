@@ -842,7 +842,7 @@ local function interface()
 			return `{x} %`
 		end)
 	end
-	bascule(son, "Film", "Cinématique au début")
+	bascule(son, "Film", "Cinématiques")
 	local f = ligne(son)
 	ecrire(f, "Revoir la cinématique", 17, UDim2.fromOffset(12, 0), UDim2.new(1, -120, 1, 0))
 	local voir = bouton(f, "VOIR", UDim2.new(1, -98, 0.5, -16), UDim2.fromOffset(84, 32), Accent, function()

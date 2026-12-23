@@ -469,6 +469,16 @@ local function jouer(p: Partie)
 	end
 end
 
+-- Quelqu'un regarde encore son robot entrer dans l'arène : la partie l'attend.
+local function entrent(carte: Plan.Carte): boolean
+	for _, j in presents(carte) do
+		if j:GetAttribute("Entree") then
+			return true
+		end
+	end
+	return false
+end
+
 local function avancer(p: Partie)
 	if #presents(p.Carte) == 0 then
 		fermer(p)
@@ -477,7 +487,7 @@ local function avancer(p: Partie)
 	if p.Etat == "Jeu" then
 		jouer(p)
 		return
-	elseif os.clock() < p.Fin then
+	elseif os.clock() < p.Fin or (p.Etat == "Attente" and entrent(p.Carte)) then
 		return
 	end
 	if p.Etat == "Attente" then
