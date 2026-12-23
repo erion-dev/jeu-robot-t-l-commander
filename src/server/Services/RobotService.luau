@@ -1,8 +1,9 @@
 --!strict
 -- Donne un robot à chaque joueur arrivé dans une arène. Le joueur contrôle les mouvements de la racine (conduite fluide) ;
 -- le serveur vérifie sa vitesse et sa position, et ramène le robot à la dernière bonne place.
--- La première fois qu'un joueur entre dans une arène, son écran joue l'entrée du robot (EntreeController) : l'attribut `Entree` du joueur
--- le dit, et le robot reste immobile et protégé jusqu'à ce que l'écran réponde, ou au plus `ENTREE` secondes.
+-- Chaque fois qu'un joueur entre dans une arène, son écran joue l'entrée du robot (EntreeController) : l'attribut `Entree` du joueur le dit,
+-- et le robot reste immobile et protégé jusqu'à ce que l'écran réponde, ou au plus `ENTREE` secondes. Un robot refait sur place (détruit,
+-- nouvelle manche) n'a pas de scène.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -36,7 +37,6 @@ local murs: { [string]: Murs.Murs } = {} -- par carte
 
 type Suivi = { Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
-local entrees: { [Player]: { [string]: boolean } } = {} -- arènes où chacun a déjà fait entrer son robot
 
 -- Partie en cours : son camp et sa place de départ.
 export type Ordre = { Equipe: number?, Depart: CFrame? }
@@ -322,20 +322,12 @@ function RobotService.demarrer()
 	entree.Parent = ReplicatedStorage
 
 	-- Un robot neuf dans chaque arène, aucun dans le hangar.
-	CarteService.surChangement(function(joueur, carte)
+	CarteService.surChangement(function(joueur)
 		retirer(joueur)
 		creer(joueur)
-		local vues = entrees[joueur] or {}
-		entrees[joueur] = vues
-		if suivis[joueur] and not vues[carte.Nom] then -- un spectateur la verra quand il aura son robot
-			vues[carte.Nom] = true
-			entrer(joueur)
-		end
+		entrer(joueur)
 	end)
-	Players.PlayerRemoving:Connect(function(joueur)
-		entrees[joueur] = nil
-		retirer(joueur)
-	end)
+	Players.PlayerRemoving:Connect(retirer)
 	task.spawn(function()
 		while true do
 			task.wait(CONTROLE)

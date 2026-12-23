@@ -1,5 +1,5 @@
 --!strict
--- Scénario de l'entrée du robot, la première fois qu'un joueur arrive dans une arène : il tombe du ciel, s'écrase à sa place de départ,
+-- Scénario de l'entrée du robot, chaque fois qu'un joueur arrive dans une arène : il tombe du ciel, s'écrase à sa place de départ,
 -- se rallume, claque des pinces, puis la caméra passe dans son dos et on joue. EntreeController le montre, sur l'écran de son pilote
 -- seulement. Calcul pur, testé hors de Roblox dans toutes les arènes (dev/tests/entree.test.luau).
 --

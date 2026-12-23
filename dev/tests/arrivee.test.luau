@@ -1,7 +1,7 @@
 --[[
-	La première arrivée d'un robot dans une arène, des deux côtés :
-	- sur le serveur, il est immobile et protégé tant que l'écran de son pilote montre la scène ; une partie l'attend ; la deuxième fois, il n'y
-	  a plus de scène ;
+	L'arrivée d'un robot dans une arène, des deux côtés :
+	- sur le serveur, il est immobile et protégé tant que l'écran de son pilote montre la scène ; une partie l'attend, mais
+	  pas pour toujours ; la scène revient à chaque arrivée, jamais quand un robot détruit est refait sur place ;
 	- sur l'écran, la vraie scène (EntreeController) se joue jusqu'au bout, ou s'abrège, et remet tout comme avant.
 	  lune run dev/tests/arrivee.test.luau [vues.json]    puis python3 tools/apercu_menu.py vues.json image.png 1 1280x720
 ]]
@@ -23,6 +23,7 @@ local function cote_serveur()
 	serveur.lancer()
 	serveur.repond = false
 	local Cartes = serveur.charger("src/server/Services/CarteService.luau")
+	local Combat = serveur.charger("src/server/Services/CombatService.luau")
 	local fiche = serveur.commun:FindFirstChild("Parties"):FindFirstChild("Arene")
 	local function mien(j: any): any
 		return serveur.monde:FindFirstChild("Robots"):FindFirstChild(`Robot_{j.UserId}`)
@@ -71,12 +72,61 @@ local function cote_serveur()
 	assert(not deux:GetAttribute("Entree") and not mien(deux):GetAttribute("Gele"), "il reste bloqué")
 	serveur.envoyer(un, "Partie", "Arreter")
 	serveur.avancer(1)
-	-- Aller et retour : plus de scène.
-	Cartes.aller(un, "Hangar")
+	-- Détruit, il revient sur place sans scène : en combat libre, puis en pleine partie.
+	local function detruire(quand: string)
+		serveur.avancer(6) -- la protection du départ passe
+		local avant = mien(un)
+		Combat.user(avant, 1e4)
+		assert(avant:GetAttribute("Detruit"), `{quand} : il devait être détruit`)
+		for _ = 1, 100 do
+			serveur.avancer(0.1)
+			assert(not un:GetAttribute("Entree"), `{quand} : une scène au retour`)
+		end
+		local apres = mien(un)
+		assert(apres and apres ~= avant and not apres:GetAttribute("Detruit") and not apres:GetAttribute("Gele"), `{quand} : il ne revient pas, ou reste gelé`)
+		sain(quand)
+	end
+	detruire("combat libre")
+	serveur.envoyer(un, "Partie", "Lancer", "Chacun", 1)
 	serveur.avancer(1)
-	Cartes.aller(un, "Arene")
-	serveur.avancer(0.5)
-	assert(mien(un) and not un:GetAttribute("Entree") and not mien(un):GetAttribute("Gele"), "la scène revient à chaque fois")
+	serveur.envoyer(un, "Partie", "Commencer")
+	serveur.avancer(5)
+	assert(fiche:GetAttribute("Etat") == "Jeu", fiche:GetAttribute("Etat"))
+	detruire("pendant une partie")
+	serveur.envoyer(un, "Partie", "Arreter")
+	serveur.avancer(1)
+	-- Aller et retour : la scène revient à chaque fois, dans la même arène.
+	for _ = 1, 3 do
+		Cartes.aller(un, "Hangar")
+		serveur.avancer(1)
+		assert(not un:GetAttribute("Entree") and not mien(un), "une scène au hangar")
+		Cartes.aller(un, "Arene")
+		serveur.avancer(0.5)
+		assert(mien(un) and un:GetAttribute("Entree") and mien(un):GetAttribute("Gele"), "pas de scène en revenant")
+		serveur.envoyer(un, "Entree")
+		assert(not un:GetAttribute("Entree") and not mien(un):GetAttribute("Gele"), "il reste bloqué")
+		serveur.avancer(1)
+	end
+	-- Deux joueurs se relaient, l'un entre toujours pendant que l'autre sort : la partie part quand même.
+	local relais = serveur.entrer("Max")
+	serveur.avancer(1)
+	Cartes.aller(relais, "Arene")
+	serveur.envoyer(un, "Partie", "Lancer", "Duel", 1)
+	local attente = 0
+	while fiche:GetAttribute("Etat") == "Attente" and attente < 90 do
+		for _, j in { deux, relais } do
+			Cartes.aller(j, "Hangar")
+			serveur.avancer(1)
+			Cartes.aller(j, "Arene")
+			serveur.avancer(1)
+			attente += 2
+		end
+	end
+	assert(attente > 15 and attente < 60, `la partie a attendu {attente} s`)
+	serveur.sortir(relais)
+	serveur.envoyer(un, "Partie", "Arreter")
+	serveur.avancer(1)
+	sain("allers et retours")
 	-- Partir pendant la scène ne laisse rien derrière.
 	local trois = serveur.entrer("Sam")
 	Cartes.aller(trois, "Arene")
@@ -168,7 +218,7 @@ local function images(secondes: number, chaque: (() -> ())?)
 	task.wait()
 end
 local modele: any, depart: any = nil, nil
-local function arriver(): any
+local function arriver(tard: boolean?): any
 	local c = Liste.Cartes[ici]
 	depart = c.Departs[1] + c.Centre + V(0, Arachnide.Racine.Hauteur, 0)
 	modele = ecran.creer("Model")
@@ -178,7 +228,7 @@ local function arriver(): any
 	modele.Parent = robots
 	camera.CFrame, camera.Focus = C(0, 0, 24), C(0, 0, 0)
 	camera.CameraType, camera.FieldOfView = Enum.CameraType.Custom, 70
-	joueur:SetAttribute("Entree", true)
+	joueur:SetAttribute("Entree", if tard then nil else true)
 	rideau, libre, place, films, dernier = false, nil, nil, 0, nil
 	table.clear(sons)
 	table.clear(ecran.envois)
@@ -271,7 +321,18 @@ local function cote_ecran()
 	images(0.2)
 	range(r)
 
-	-- 4. Le joueur n'en veut pas, ou ce n'est pas la première fois.
+	-- 4. L'annonce du serveur arrive juste après le voyage : la scène a lieu quand même.
+	r = arriver(true)
+	images(0.1)
+	assert(not r.Fini and not rideau)
+	joueur:SetAttribute("Entree", true)
+	images(0.3)
+	assert(rideau, "la scène est manquée")
+	touches("EntreePasser", Enum.UserInputState.Begin)
+	images(0.5)
+	range(r)
+
+	-- 5. Le joueur n'en veut pas, ou il n'a pas de robot.
 	Preferences.valeurs().Film = false
 	r = arriver()
 	task.wait()
@@ -279,7 +340,12 @@ local function cote_ecran()
 	modele:Destroy()
 	Preferences.valeurs().Film = true
 	joueur:SetAttribute("Entree", nil)
-	assert(arrivee() == false and not rideau)
+	local reponse: any = nil
+	task.spawn(function()
+		reponse = arrivee()
+	end)
+	images(0.5)
+	assert(reponse == false and not rideau)
 	if process.args[1] then
 		fs.writeFile(process.args[1], serde.encode("json", vues))
 	end

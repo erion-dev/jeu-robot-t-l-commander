@@ -26,6 +26,7 @@ local PartieService = {}
 local PAS = 0.1 -- secondes entre deux regards sur les parties
 local DELAI = 0.6 -- entre deux demandes d'un joueur
 local SEUL = 3 -- attente quand il n'y a personne d'autre sur le serveur
+local ENTREES = 20 -- secondes au plus à attendre ceux qui regardent leur robot entrer : d'autres peuvent arriver sans arrêt
 local USURE = 0.5 -- secondes entre deux dégâts hors de la zone
 local ARMES = { Debut = 5, Delai = 11, Maximum = 7 } -- battle royale : beaucoup d'armes
 local PRUDENCE = 34 -- battle royale : un robot IA n'attaque que ceux qui sont plus près ; sinon il cherche une arme
@@ -487,7 +488,7 @@ local function avancer(p: Partie)
 	if p.Etat == "Jeu" then
 		jouer(p)
 		return
-	elseif os.clock() < p.Fin or (p.Etat == "Attente" and entrent(p.Carte)) then
+	elseif os.clock() < p.Fin or (p.Etat == "Attente" and os.clock() < p.Fin + ENTREES and entrent(p.Carte)) then
 		return
 	end
 	if p.Etat == "Attente" then
@@ -730,7 +731,7 @@ function PartieService.demarrer()
 		if action == "Rejouer" and p.Etat == "Fin" then
 			preparer(joueur, carte, p.Mode, p.Niveau)
 		elseif action == "Commencer" and p.Etat == "Attente" and maitre then
-			p.Fin = 0
+			p.Fin = os.clock()
 		elseif action == "Arreter" and maitre then
 			fermer(p)
 		end

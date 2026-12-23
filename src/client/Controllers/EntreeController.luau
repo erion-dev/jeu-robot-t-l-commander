@@ -1,5 +1,5 @@
 --!strict
--- L'entrée du robot : la première fois qu'on arrive dans une arène, notre robot tombe du ciel, s'écrase, se réveille, et la caméra finit
+-- L'entrée du robot : chaque fois qu'on arrive dans une arène, notre robot tombe du ciel, s'écrase, se réveille, et la caméra finit
 -- dans son dos, là où l'on joue. Le scénario est dans shared/Film/Entree. Seul notre écran la montre : le vrai robot, lui, est déjà à sa
 -- place, immobile et protégé (RobotService, attribut `Entree`) jusqu'à ce que nous disions que c'est fini. PASSER, Espace, Entrée ou B
 -- l'abrègent ; sans « Cinématiques » dans les réglages, on joue tout de suite.
@@ -30,6 +30,7 @@ local MONTAGE = 5 -- secondes au plus, écran noir, le temps que le robot arrive
 local PASSE = 0.25 -- secondes de fondu quand on passe
 local SILENCE = 1 -- secondes pour que les bruits de la scène s'éteignent
 local OUVRE = 0.35 -- secondes pour sortir du noir
+local NOUVELLE = 0.3 -- secondes : dans une arène déjà construite, le voyage finit parfois avant que le serveur n'annonce la scène
 
 local joueur = Players.LocalPlayer
 
@@ -234,8 +235,12 @@ end
 
 -- Appelé quand le décor est là, rideau encore fermé. Rend vrai si la scène a eu lieu : le rideau est déjà ouvert.
 local function jouer(): boolean
+	local debut = os.clock()
+	while not joueur:GetAttribute("Entree") and os.clock() - debut < NOUVELLE do
+		task.wait()
+	end
 	if not joueur:GetAttribute("Entree") then
-		return false
+		return false -- on arrive pour regarder : pas de robot
 	end
 	local rendu = false
 	local function rendre()

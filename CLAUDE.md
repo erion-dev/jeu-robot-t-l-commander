@@ -101,9 +101,9 @@
 - Aperçu sans Studio : en-têtes de `tools/modeles/apercu_carte.py` (`--film`) et `tools/modeles/apercu_film.py` (vidéo muette).
 
 ## Entrée du robot dans une arène
-- La première fois qu'un joueur arrive dans chaque arène (à chaque visite du jeu), son robot tombe du ciel, s'écrase, se réveille, et la caméra finit sur la vue de jeu. Scénario pur :
+- Chaque fois qu'un joueur arrive dans une arène (jamais quand son robot est refait sur place : détruit, nouvelle manche), il tombe du ciel, s'écrase, se réveille, et la caméra finit sur la vue de jeu. Scénario pur :
   `src/shared/Film/Entree.luau` ; il cherche tout seul le côté et la distance où aucun mur ne gêne la caméra. `EntreeController` le montre, sur l'écran du pilote seulement.
-- Serveur : `RobotService.entrer` met l'attribut `Entree` sur le joueur et gèle son robot, protégé, jusqu'à l'événement `Entree` ou 20 s. Une partie en attente l'attend (`PartieService`).
+- Serveur : `RobotService.entrer` met l'attribut `Entree` sur le joueur et gèle son robot, protégé, jusqu'à l'événement `Entree` ou 20 s. Une partie en attente l'attend, 20 s au plus (`PartieService`).
 - L'image du robot suit une autre pièce pendant la scène (`AnimationController.detacher`) ; le vrai robot ne bouge pas. Réglage « Cinématiques » : non, pas de scène.
 - `Plateau` : ce que partagent les deux scènes filmées (écran, PASSER, tout cacher puis tout remettre, caméra qui tremble, projecteurs). Une nouvelle scène passe par `Plateau.jouer`.
 - Tests : `entree.test` (caméra, à chaque départ de chaque arène ; images pour `apercu_carte.py --film`), `arrivee.test` (vrai serveur et vrai écran, avec des doublures).
