@@ -8,8 +8,9 @@ local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local rad = math.rad
 local SOMBRE, ORANGE = Plan.Sombre, Plan.Orange
 local COTE = 116 -- demi-côté : faces intérieures des murs
-local PLAFOND = 64 -- le géant y tient debout, saute, et sa caméra passe au-dessus de lui
-local TUBES = 46 -- les tubes pendent au bout de câbles ; plus haut, il fait noir
+local PLAFOND = 64 -- combat de boss : le géant y tient debout, saute, et sa caméra passe au-dessus de lui
+local TUBES = 46 -- les tubes y pendent au bout de câbles ; plus haut, il fait noir
+local BAS = 35 -- le reste du temps
 local MAILLE = 37 -- entre deux piliers
 local K = MAILLE / 32 -- les cloisons et le stock suivent la grille
 local BETON, MUR = Color3.fromRGB(132, 131, 122), Color3.fromRGB(154, 152, 141)
@@ -21,11 +22,12 @@ local c = Plan.carte("Entrepot", "L'ENTREPÔT SANS FIN", "Premier sous-sol. Rien
 	Min = Vector2.new(-COTE + 0.6, -COTE + 0.6),
 	Max = Vector2.new(COTE - 0.6, COTE - 0.6),
 }, 168, 111)
-c.Plafond = PLAFOND
+c.Plafond, c.Toits = BAS, { Bas = BAS, Haut = PLAFOND }
 
 -- Sol et plafond continuent bien après l'enceinte.
 Plan.bloc(c, V(486, 4, 486), C(0, -2, 0), "Beton", Color3.fromRGB(118, 118, 112))
-Plan.bloc(c, V(486, 3, 486), C(0, PLAFOND + 1.5, 0), "Beton", Color3.fromRGB(84, 84, 78))
+Plan.bloc(c, V(486, 3, 486), C(0, PLAFOND + 1.5, 0), "Beton", Color3.fromRGB(84, 84, 78)).Toit = "Haut"
+Plan.bloc(c, V(486, 3, 486), C(0, BAS + 1.5, 0), "Beton", Color3.fromRGB(84, 84, 78)).Toit = "Bas"
 Plan.cylindre(c, 67, 0.4, C(0, -0.17, 0), "Pont", Color3.fromRGB(98, 100, 104), true)
 
 -- Allées peintes au sol, usées : des traits qui s'interrompent.
@@ -49,13 +51,13 @@ for i = -6, 5 do
 		local loin = math.max(math.abs(x), math.abs(z))
 		if loin < COTE and not ABSENTS[`{i},{k}`] then
 			Plan.bloc(c, V(5.2, PLAFOND, 5.2), C(x, PLAFOND / 2, z), "Beton", MUR)
-			Plan.bloc(c, V(6.4, 1.8, 6.4), C(x, PLAFOND - 0.8, z), "Beton", BETON, true)
+			Plan.bloc(c, V(6.4, 1.8, 6.4), C(x, PLAFOND - 0.8, z), "Beton", BETON, true).Toit = "Haut"
+			Plan.bloc(c, V(6.4, 1.8, 6.4), C(x, BAS - 0.8, z), "Beton", BETON, true).Toit = "Bas"
 			Plan.bloc(c, V(5.4, 1.7, 5.4), C(x, 6.6, z), "Beton", USE, true)
 			Plan.bloc(c, V(5.42, 0.6, 5.42), C(x, 8.6, z), "Beton", SOMBRE, true)
 			-- Colliers d'acier, là où le béton a été coulé en plusieurs fois.
-			for _, y in { 24, 43 } do
-				Plan.bloc(c, V(5.7, 0.9, 5.7), C(x, y, z), "Blindage", SOMBRE, true)
-			end
+			Plan.bloc(c, V(5.7, 0.9, 5.7), C(x, 24, z), "Blindage", SOMBRE, true)
+			Plan.bloc(c, V(5.7, 0.9, 5.7), C(x, 43, z), "Blindage", SOMBRE, true).Toit = "Haut"
 		elseif loin > COTE + 6 then
 			local noir = math.clamp((loin - COTE) / 95, 0, 1)
 			Plan.bloc(c, V(5.2, PLAFOND, 5.2), C(x, PLAFOND / 2, z), "Beton", MUR:Lerp(Color3.fromRGB(26, 28, 28), noir), true)
@@ -63,49 +65,63 @@ for i = -6, 5 do
 	end
 end
 
--- Poutres, gaines d'aération et tuyaux sous le plafond. Un second étage de poutres, plus bas, que rien ne porte plus.
-for _, x in { -2, 1 } do
-	Plan.bloc(c, V(1.4, 2.4, 440), C((x + 0.5) * MAILLE + 5, 52, 0), "Blindage", Color3.fromRGB(70, 72, 70), true)
-	Plan.bloc(c, V(2.6, 0.4, 440), C((x + 0.5) * MAILLE + 5, 50.7, 0), "Blindage", USE, true)
+-- Poutres, gaines d'aération et tuyaux sous chaque plafond. En haut, un second étage de poutres que rien ne porte plus.
+for toit: Plan.Toit, sous in { Haut = PLAFOND, Bas = BAS } :: any do
+	Plan.sous(c, toit, function()
+		for i = -5, 5 do
+			Plan.bloc(c, V(440, 1.8, 1.6), C(0, sous - 0.9, (i + 0.5) * MAILLE), "Beton", Color3.fromRGB(92, 92, 86), true)
+		end
+		for _, x in { -46, 65 } do
+			Plan.bloc(c, V(5, 2.6, 440), C(x, sous - 3.4, 0), "Tole", Color3.fromRGB(140, 140, 134), true)
+			for k = -5, 5 do
+				Plan.bloc(c, V(5.4, 3, 0.8), C(x, sous - 3.4, k * MAILLE), "Blindage", SOMBRE, true)
+			end
+		end
+		for i, x in { -83, -81.6, -80.4, 26, 27.2 } do
+			Plan.bloc(c, V(0.8, 0.8, 440), C(x, sous - 2.4 - i % 2 * 0.3, 0), "Blindage", if i % 2 == 0 then USE else Plan.Acier, true)
+		end
+	end)
 end
-for i = -5, 5 do
-	Plan.bloc(c, V(440, 1.8, 1.6), C(0, PLAFOND - 0.9, (i + 0.5) * MAILLE), "Beton", Color3.fromRGB(92, 92, 86), true)
-end
-for _, x in { -46, 65 } do
-	Plan.bloc(c, V(5, 2.6, 440), C(x, PLAFOND - 3.4, 0), "Tole", Color3.fromRGB(140, 140, 134), true)
-	for k = -5, 5 do
-		Plan.bloc(c, V(5.4, 3, 0.8), C(x, PLAFOND - 3.4, k * MAILLE), "Blindage", SOMBRE, true)
+Plan.sous(c, "Haut", function()
+	for _, x in { -2, 1 } do
+		Plan.bloc(c, V(1.4, 2.4, 440), C((x + 0.5) * MAILLE + 5, 52, 0), "Blindage", Color3.fromRGB(70, 72, 70), true)
+		Plan.bloc(c, V(2.6, 0.4, 440), C((x + 0.5) * MAILLE + 5, 50.7, 0), "Blindage", USE, true)
 	end
-end
-for i, x in { -83, -81.6, -80.4, 26, 27.2 } do
-	Plan.bloc(c, V(0.8, 0.8, 440), C(x, PLAFOND - 2.4 - i % 2 * 0.3, 0), "Blindage", if i % 2 == 0 then USE else Plan.Acier, true)
-end
+end)
 
 -- Tubes : un par case. Certains sont morts, trois grésillent ; seuls quelques-uns éclairent vraiment.
 local VRAIS = { ["0,0"] = 1, ["-2,-2"] = 1, ["2,2"] = 1, ["-2,1"] = 2, ["2,-1"] = 1, ["0,2"] = 1, ["0,-2"] = 2, ["1,0"] = 0, ["-2,-1"] = 0 }
-for i = -5, 5 do
-	for k = -5, 5 do
-		local x, z = i * MAILLE, k * MAILLE
-		local loin = math.max(math.abs(x), math.abs(z))
-		local vrai = VRAIS[`{i},{k}`]
-		local place = V(x, TUBES, z)
-		Plan.bloc(c, V(2.1, 0.5, 15), C(x, TUBES + 0.5, z), "Blindage", SOMBRE, true)
-		if loin <= COTE + MAILLE then
-			for _, bout in { -6, 6 } do
-				Plan.bloc(c, V(0.14, PLAFOND - TUBES - 0.7, 0.14), C(x, (PLAFOND + TUBES + 0.7) / 2, z + bout), "Blindage", SOMBRE, true)
+local function tubes(y: number, sous: number)
+	for i = -5, 5 do
+		for k = -5, 5 do
+			local x, z = i * MAILLE, k * MAILLE
+			local loin = math.max(math.abs(x), math.abs(z))
+			local vrai = VRAIS[`{i},{k}`]
+			local place = V(x, y, z)
+			Plan.bloc(c, V(2.1, 0.5, 15), C(x, y + 0.5, z), "Blindage", SOMBRE, true)
+			if loin <= COTE + MAILLE and sous - y > 4 then
+				for _, bout in { -6, 6 } do
+					Plan.bloc(c, V(0.14, sous - y - 0.7, 0.14), C(x, (sous + y + 0.7) / 2, z + bout), "Blindage", SOMBRE, true)
+				end
 			end
-		end
-		if vrai and vrai > 0 then
-			Plan.lampe(c, place, TUBE, 60, 4, { Vers = V(x, 0, z), Angle = 130, Tube = V(1.3, 0.4, 14), Clignote = vrai == 2, Ombre = x == 0 and z == 0 })
-		elseif loin <= COTE then
-			local mort = (i * 7 + k * 3) % 5 == 0
-			Plan.bloc(c, V(1.3, 0.4, 14), C(place), if mort then "SmoothPlastic" else "Neon", if mort then MORT else TUBE, true)
-		elseif (i * 5 + k * 3) % 4 == 0 then
-			local noir = math.clamp((loin - COTE) / 90, 0, 1)
-			Plan.bloc(c, V(1.3, 0.4, 14), C(place), "Neon", TUBE:Lerp(Color3.fromRGB(34, 36, 30), 0.35 + 0.6 * noir), true)
+			if vrai and vrai > 0 then
+				Plan.lampe(c, place, TUBE, 60, 4, { Vers = V(x, 0, z), Angle = 130, Tube = V(1.3, 0.4, 14), Clignote = vrai == 2, Ombre = x == 0 and z == 0 })
+			elseif loin <= COTE then
+				local mort = (i * 7 + k * 3) % 5 == 0
+				Plan.bloc(c, V(1.3, 0.4, 14), C(place), if mort then "SmoothPlastic" else "Neon", if mort then MORT else TUBE, true)
+			elseif (i * 5 + k * 3) % 4 == 0 then
+				local noir = math.clamp((loin - COTE) / 90, 0, 1)
+				Plan.bloc(c, V(1.3, 0.4, 14), C(place), "Neon", TUBE:Lerp(Color3.fromRGB(34, 36, 30), 0.35 + 0.6 * noir), true)
+			end
 		end
 	end
 end
+Plan.sous(c, "Haut", function()
+	tubes(TUBES, PLAFOND)
+end)
+Plan.sous(c, "Bas", function()
+	tubes(BAS - 2.6, BAS)
+end)
 Plan.lampe(c, V(-98, 9, -98), ORANGE, 40, 1.6)
 Plan.lampe(c, V(98, 9, 98), ORANGE, 40, 1.6)
 

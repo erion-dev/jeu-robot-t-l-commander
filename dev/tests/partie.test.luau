@@ -366,6 +366,7 @@ for _, mode in Modes.Liste do
 			assert((m:GetAttribute("Equipe") == 2) == geant and (not geant or m:GetAttribute("Pilote") ~= 0), "le géant est un joueur, seul dans son camp")
 			assert(not geant or (m:GetAttribute("Resistance") == Modes.resistance(attendus - 1) and fiche:GetAttribute("Boss") == m.Name), "résistance du géant")
 		end
+		assert(not carte.Toits or carte.Plafond == carte.Toits.Haut, "le plafond n'est pas monté")
 		assert(geants == 1 and fiche:GetAttribute("But") == Modes.butBoss(attendus - 1), `{geants} géants`)
 	end
 	-- Immobiles et intouchables avant le départ.
@@ -445,7 +446,7 @@ for _, mode in Modes.Liste do
 		assert(m:GetAttribute("Equipe") == 0 and not m:GetAttribute("Gele") and Taille.de(m) == 1, "un camp reste après la partie")
 	end
 	for _, b in carte.Blocs do
-		assert(not b.Casse, "le décor n'est pas réparé")
+		assert(b.Casse == (if b.Toit == "Haut" then true else nil), "le décor n'est pas réparé")
 	end
 	assert(serveur.monde:FindFirstChild("Arene"):FindFirstChild(nomCarte):GetAttribute("Casse") == nil, "les écrans voient encore le décor cassé")
 end

@@ -133,6 +133,7 @@ local faites: { [Plan.Carte]: { Element } } = {}
 local function ranger(c: Plan.Carte): { Element }
 	local liste: { Element } = {}
 	local fixes: { { Boite: Boite, Sol: boolean } } = {} -- ce qui tient toujours ; `Sol` : sol ou plafond
+	local haut = if c.Toits then c.Toits.Haut else c.Plafond
 	local rangPiece: { [Plan.Piece]: number }, rangRobot: { [Plan.Robot]: number } = {}, {}
 	for i, p in c.Pieces do
 		rangPiece[p] = i
@@ -183,8 +184,8 @@ local function ranger(c: Plan.Carte): { Element }
 	end
 	for i, b in c.Blocs do
 		local source = Plan.source(b)
-		if not b.Solide or b.Barriere or (source and source.Piece) then
-			continue
+		if not b.Solide or b.Barriere or b.Toit == "Bas" or (source and source.Piece) then
+			continue -- le plafond ordinaire n'est pas là pendant un combat de boss
 		end
 		local ici = boite(b.Cadre, b.Taille)
 		local s = Murs.solide(b)
@@ -211,7 +212,7 @@ local function ranger(c: Plan.Carte): { Element }
 			table.insert(e.Vue, ici)
 			continue
 		end
-		local plafond = c.Plafond ~= nil and s.Bas >= c.Plafond - 0.5
+		local plafond = haut ~= nil and s.Bas >= haut - 0.5
 		local sol = s.Haut <= SOL or (s.Haut <= TERRASSE and s.Bas <= 0.05 and math.min(b.Taille.X, b.Taille.Z) >= LARGE)
 		if sol or plafond or math.max(b.Taille.X, b.Taille.Z) > ETENDU or not dansArene(c, ici) then
 			table.insert(fixes, { Boite = ici, Sol = sol or plafond })
@@ -297,7 +298,7 @@ local function ranger(c: Plan.Carte): { Element }
 	end
 	for i, b in c.Blocs do
 		local ici = boite(b.Cadre, b.Taille)
-		if b.Solide or math.max(b.Taille.X, b.Taille.Y, b.Taille.Z) > ETENDU or not dansArene(c, ici) or b.Cadre.Position.Y + b.Taille.Y / 2 <= PEINTURE then
+		if b.Solide or b.Toit == "Bas" or math.max(b.Taille.X, b.Taille.Y, b.Taille.Z) > ETENDU or not dansArene(c, ici) or b.Cadre.Position.Y + b.Taille.Y / 2 <= PEINTURE then
 			continue
 		end
 		for _, e in hotes(ici, JOINT, b.Forme == "Cylindre" and b.Matiere == "Neon") do
@@ -310,7 +311,7 @@ local function ranger(c: Plan.Carte): { Element }
 		end
 	end
 	for i, l in c.Lampes do
-		if dedans(c, l.Place) > 0 and not (l.Tube or (c.Plafond and l.Place.Y > c.Plafond - 8)) then -- celles du plafond restent
+		if dedans(c, l.Place) > 0 and not (l.Tube or (haut and l.Place.Y > haut - 8)) then -- celles du plafond restent
 			for _, e in hotes(boite(C(l.Place), V(0.2, 0.2, 0.2)), AUTOUR) do
 				table.insert(e.Lampes, i)
 			end
@@ -492,7 +493,7 @@ end
 function Demolition.marquer(c: Plan.Carte, i: number, oui: boolean)
 	local e = Demolition.elements(c)[i]
 	for _, b in if e then e.Blocs else {} do
-		c.Blocs[b].Casse = if oui then true else nil
+		c.Blocs[b].Casse = if oui or not Plan.present(c, c.Blocs[b].Toit) then true else nil
 	end
 end
 

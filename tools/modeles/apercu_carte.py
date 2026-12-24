@@ -17,8 +17,12 @@ p = argparse.ArgumentParser()
 for x in ("cartes", "nom", "image"): p.add_argument(x)
 p.add_argument("--de", default="0,9,50"); p.add_argument("--vers", default="0,6,0"); p.add_argument("--film"); p.add_argument("--images"); p.add_argument("--part", default="0/1"); p.add_argument("--angle", type=float, default=70)
 p.add_argument("--res", type=int, default=960); p.add_argument("--qualite", type=int, default=24); p.add_argument("--contours", action="store_true")
+p.add_argument("--haut", action="store_true")  # avec le plafond du combat de boss
 a = p.parse_args()
 carte = json.load(open(a.cartes))[a.nom]
+la = lambda x: x.get("Toit") in (None, "Haut" if a.haut else "Bas")
+carte["Blocs"], carte["Lampes"] = [b for b in carte["Blocs"] if la(b)], [l for l in carte["Lampes"] if la(l)]
+if a.haut and carte.get("Toits"): carte["Plafond"] = carte["Toits"]["Haut"]
 amb = carte["Ambiance"]
 lin = lambda c: tuple((x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4) for x in c)
 

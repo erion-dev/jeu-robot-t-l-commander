@@ -188,6 +188,27 @@ for _, nom in Liste.Ordre do
 		end
 		print(`{nom} : le robot IA rejoint n'importe qui en {math.ceil(pire)} s au plus`)
 	end
+	-- Deux plafonds : l'ordinaire, puis celui du combat de boss, bien plus haut. Sous chacun, rien ne pend dans les jambes.
+	if c.Toits then
+		assert(c.Plafond == c.Toits.Bas and not c.Leve and c.Toits.Haut > c.Toits.Bas * 1.5, `{nom} : plafonds`)
+		for _, haut in { true, false } do
+			Plan.lever(c, haut)
+			local dalles, lampes = 0, 0
+			for _, b in c.Blocs do
+				local bas = b.Cadre.Y - b.Taille.Y / 2
+				if b.Solide and not b.Casse and b.Taille.X > 400 and bas > 20 then
+					dalles += 1
+					assert(math.abs(bas - c.Plafond) < 0.1, `{nom} : plafond à {bas} au lieu de {c.Plafond}`)
+				end
+				assert(b.Toit or not b.Casse, `{nom} : un bloc manque`)
+			end
+			for _, l in c.Lampes do
+				lampes += if l.Tube and Plan.present(c, l.Toit) then 1 else 0
+				assert(not l.Tube or not Plan.present(c, l.Toit) or (l.Place.Y < c.Plafond and l.Place.Y > c.Plafond * 0.6), `{nom} : un tube à {l.Place.Y}`)
+			end
+			assert(dalles == 1 and lampes >= 6, `{nom} : {dalles} plafonds, {lampes} tubes`)
+		end
+	end
 	-- Fermée : tout le tour et à toutes les hauteurs où l'on peut voler, un mur ou une barrière arrête un robot avant qu'il sorte.
 	do
 		local function plein(p: any): boolean
@@ -213,7 +234,7 @@ for _, nom in Liste.Ordre do
 				end
 				bord = vers * k
 			end
-			for _, y in { 1.5, 4.2, 9, 14, 22, (c.Plafond or 48) - 3 } do
+			for _, y in { 1.5, 4.2, 9, 14, 22, (if c.Toits then c.Toits.Haut else c.Plafond or 48) - 3 } do
 				local ferme = false
 				for pas = -2, 9, 0.5 do
 					ferme = ferme or plein(bord + vers * pas + Vector3.new(0, y, 0))

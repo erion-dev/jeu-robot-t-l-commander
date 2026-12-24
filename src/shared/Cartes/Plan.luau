@@ -11,6 +11,9 @@ local Cinematique = require(Robots.Cinematique)
 local Fiche = require(Robots.ArachnideFiche)
 local Visee = require(Robots.Visee)
 
+-- Une carte fermée peut avoir deux plafonds : l'ordinaire (« Bas ») et celui du combat de boss (« Haut »). Ce qui porte ce mot n'est là
+-- qu'avec le sien ; le reste, murs et piliers, va jusqu'en haut (Plan.lever).
+export type Toit = "Bas" | "Haut"
 export type Bloc = {
 	Forme: "Bloc" | "Cylindre" | "Coin", -- un cylindre est debout
 	Cadre: CFrame,
@@ -20,7 +23,8 @@ export type Bloc = {
 	Solide: boolean,
 	Contour: boolean?, -- contour d'une pièce du décor : caché dès que la pièce est dessinée
 	Barriere: boolean?, -- invisible ; arrête les robots et les joueurs, pas les tirs
-	Casse: boolean?, -- détruit par le boss (Demolition) : il n'arrête plus rien
+	Casse: boolean?, -- détruit par le boss (Demolition), ou d'un plafond qui n'est pas là (Toit) : il n'arrête plus rien
+	Toit: Toit?,
 	Reflet: number?, -- brillance, 0 à 1 (flaque)
 	Verre: number?, -- transparence, 0 à 1 (vitre, surface de l'eau)
 }
@@ -39,6 +43,7 @@ export type Lampe = {
 	Angle: number?,
 	Tube: Vector3?,
 	Clignote: boolean?,
+	Toit: Toit?,
 }
 export type Enclos = { Rayon: number } | { Min: Vector2, Max: Vector2 } -- rond, ou rectangle (X, Z)
 -- `Vers` : l'arène où il mène. Sans elle, c'est le portail des modes de jeu : on reste au hangar, et le menu s'ouvre (MenuController).
@@ -68,7 +73,9 @@ export type Carte = {
 	Largages: { Vector3 }, -- où tombent les armes
 	Zone: Vector3, -- milieu de la zone à tenir (mode Roi de la zone) : dégagé sur 14 studs autour
 	Ambiance: any,
-	Plafond: number?, -- hauteur du plafond ; nil : à ciel ouvert
+	Plafond: number?, -- hauteur du plafond en ce moment ; nil : à ciel ouvert
+	Toits: { Bas: number, Haut: number }?, -- ses deux hauteurs, s'il en a deux
+	Leve: boolean?, -- le plafond haut est là
 	Eau: boolean?, -- sous l'eau : on retombe lentement (Turbo)
 }
 
@@ -252,12 +259,44 @@ function Plan.chute(c: Carte, haut: Vector3, bas: number, large: number, couleur
 	table.insert(c.Gerbes, { Place = haut - V(0, long, 0), Large = large, Force = 1 })
 end
 
-type OptionsLampe = { Vers: Vector3?, Ombre: boolean?, Angle: number?, Tube: Vector3?, Clignote: boolean? }
+type OptionsLampe = { Vers: Vector3?, Ombre: boolean?, Angle: number?, Tube: Vector3?, Clignote: boolean?, Toit: Toit? }
 function Plan.lampe(c: Carte, place: Vector3, couleur: Color3, portee: number, force: number, options: OptionsLampe?)
 	local o: OptionsLampe = options or {}
 	table.insert(c.Lampes, {
-		Place = place, Couleur = couleur, Portee = portee, Force = force, Vers = o.Vers, Ombre = o.Ombre, Angle = o.Angle, Tube = o.Tube, Clignote = o.Clignote,
+		Place = place, Couleur = couleur, Portee = portee, Force = force, Vers = o.Vers, Ombre = o.Ombre, Angle = o.Angle, Tube = o.Tube, Clignote = o.Clignote, Toit = o.Toit,
 	})
+end
+
+-- Tout ce que `faire` ajoute à la carte n'est là qu'avec ce plafond.
+function Plan.sous(c: Carte, toit: Toit, faire: () -> ())
+	local blocs, lampes = #c.Blocs, #c.Lampes
+	faire()
+	for i = blocs + 1, #c.Blocs do
+		c.Blocs[i].Toit = toit
+	end
+	for i = lampes + 1, #c.Lampes do
+		c.Lampes[i].Toit = toit
+	end
+end
+
+-- Ce plafond est-il en place ? `toit` nil : toujours.
+function Plan.present(c: Carte, toit: Toit?): boolean
+	return toit == nil or (toit == "Haut") == (c.Leve == true)
+end
+
+-- Met le plafond haut (combat de boss) ou l'ordinaire. Le serveur et chaque écran le font chacun sur sa copie de la carte.
+function Plan.lever(c: Carte, haut: boolean)
+	local toits = c.Toits
+	if not toits then
+		return
+	end
+	c.Leve = haut
+	c.Plafond = if haut then toits.Haut else toits.Bas
+	for _, b in c.Blocs do
+		if b.Toit then
+			b.Casse = if Plan.present(c, b.Toit) then nil else true
+		end
+	end
 end
 
 -- Angle en degrés autour du centre : 0 vers +Z. Renvoie une place à cette distance, tournée vers le centre.
@@ -472,6 +511,11 @@ function Plan.agrandir(c: Carte, k: number, hautes: number?, seuil: number?): Ca
 	c.Enclos = if e.Rayon then { Rayon = e.Rayon * k } else { Min = e.Min * k, Max = e.Max * k }
 	c.Zone, c.Limite, c.Bord = place(c.Zone), c.Limite * k, c.Bord * k
 	c.Plafond = if c.Plafond then monter(c.Plafond) else nil
+	local toits = c.Toits
+	if toits then
+		c.Toits = { Bas = monter(toits.Bas), Haut = monter(toits.Haut) }
+		Plan.lever(c, false)
+	end
 	c.Ambiance.Air.Densite *= 0.7 -- on doit encore se voir d'un bout à l'autre
 	return c
 end

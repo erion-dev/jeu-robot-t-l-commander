@@ -207,6 +207,12 @@ local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube }, rangs: 
 		lampe.Parent = p
 		local tube = if l.Tube then forme(l.Tube, CFrame.new(place), l.Couleur, Enum.Material.Neon, dossier) else nil
 		rangs[i] = { p, tube :: BasePart }
+		if not Plan.present(c, l.Toit) then
+			lampe.Enabled = false
+			if tube then
+				tube.Transparency = 1
+			end
+		end
 		if l.Clignote then
 			table.insert(tubes, { Lumiere = lampe, Force = l.Force, Part = tube, Couleur = l.Couleur, Phase = i * 7.3 })
 		end
@@ -438,6 +444,26 @@ local function garage(g: { Cadre: CFrame, Zone: CFrame }, centre: Vector3, prete
 		Habillage.danger(ecran, UDim2.new(), UDim2.new(1, 0, 0, 12), Accent, 24)
 		Habillage.icone(ecran, "Garage", UDim2.fromScale(0.17, 0.54), 92, Accent)
 		ecrire(ecran, "GARAGE", UDim2.fromScale(0.3, 0.2), UDim2.fromScale(0.64, 0.66), Accent)
+	end
+end
+
+-- Le plafond d'une carte monte ou redescend (CarteService.lever) : ses blocs suivent le serveur, ses lampes changent ici.
+local function lever(nom: string, haut: boolean)
+	local c = Liste.Cartes[nom]
+	Plan.lever(c, haut)
+	local prete = pretes[nom]
+	for i, l in if prete then c.Lampes else {} do
+		if l.Toit then
+			local la = Plan.present(c, l.Toit)
+			for _, p in prete.Rangs.Lampes[i] or {} do
+				local lampe = p:FindFirstChildWhichIsA("Light")
+				if lampe then
+					lampe.Enabled = la
+				else
+					p.Transparency = if la then 0 else 1
+				end
+			end
+		end
 	end
 end
 
@@ -824,6 +850,21 @@ function DecorController.demarrer()
 		voyager()
 	end)
 	RunService.RenderStepped:Connect(animer)
+	-- Le plafond monte pour un combat de boss.
+	task.spawn(function()
+		local arene = workspace:WaitForChild("Arene")
+		for nom, c in Liste.Cartes do
+			if c.Toits then
+				task.spawn(function()
+					local source = arene:WaitForChild(nom)
+					source:GetAttributeChangedSignal("Leve"):Connect(function()
+						lever(nom, source:GetAttribute("Leve") == true)
+					end)
+					lever(nom, source:GetAttribute("Leve") == true)
+				end)
+			end
+		end
+	end)
 	task.spawn(function()
 		while true do
 			task.wait(1)

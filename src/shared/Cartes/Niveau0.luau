@@ -8,8 +8,9 @@ local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local rad = math.rad
 local CASE = 29 -- côté d'une case ; les cloisons suivent la grille
 local COTE = CASE * 4 -- demi-côté : faces intérieures des murs
-local PLAFOND = 46 -- le géant y tient debout, saute, et sa caméra passe au-dessus de lui
-local LINTEAU = 29 -- hauteur sous les passages : les cornes du géant y tiennent
+local PLAFOND = 46 -- combat de boss : le géant y tient debout, saute, et sa caméra passe au-dessus de lui
+local LINTEAU = 29 -- hauteur sous les passages, au même moment : les cornes du géant y tiennent
+local BAS, PASSAGE = 26, 16 -- le reste du temps
 local EPAIS = 2.2
 local PAPIER, SALE = Color3.fromRGB(226, 206, 112), Color3.fromRGB(202, 180, 92)
 local MOQUETTE = Color3.fromRGB(176, 156, 92)
@@ -22,10 +23,11 @@ local c = Plan.carte("Niveau0", "LE NIVEAU ZÉRO", "Tu n'aurais pas dû traverse
 	Min = Vector2.new(-COTE + 0.6, -COTE + 0.6),
 	Max = Vector2.new(COTE - 0.6, COTE - 0.6),
 }, 168, 111)
-c.Plafond = PLAFOND
+c.Plafond, c.Toits = BAS, { Bas = BAS, Haut = PLAFOND }
 
 Plan.bloc(c, V(486, 4, 486), C(0, -2, 0), "Moquette", MOQUETTE)
-Plan.bloc(c, V(486, 3, 486), C(0, PLAFOND + 1.5, 0), "Dalle", DALLE)
+Plan.bloc(c, V(486, 3, 486), C(0, PLAFOND + 1.5, 0), "Dalle", DALLE).Toit = "Haut"
+Plan.bloc(c, V(486, 3, 486), C(0, BAS + 1.5, 0), "Dalle", DALLE).Toit = "Bas"
 
 -- Un pan de mur le long de X, avec ses plinthes. `bas` et `haut` : ses hauteurs.
 local function pan(cadre: CFrame, long: number, bas: number, haut: number, leger: boolean?)
@@ -34,9 +36,10 @@ local function pan(cadre: CFrame, long: number, bas: number, haut: number, leger
 		Plan.bloc(c, V(long + 0.24, 1, EPAIS + 0.24), cadre * C(0, 0.5, 0), "SmoothPlastic", PLINTHE, true)
 	end
 	if haut == PLAFOND then
-		Plan.bloc(c, V(long + 0.2, 0.5, EPAIS + 0.2), cadre * C(0, PLAFOND - 0.25, 0), "SmoothPlastic", SALE, true)
+		Plan.bloc(c, V(long + 0.2, 0.5, EPAIS + 0.2), cadre * C(0, PLAFOND - 0.25, 0), "SmoothPlastic", SALE, true).Toit = "Haut"
+		Plan.bloc(c, V(long + 0.2, 0.5, EPAIS + 0.2), cadre * C(0, BAS - 0.25, 0), "SmoothPlastic", SALE, true).Toit = "Bas"
 		-- Une moulure à la hauteur des passages : sans elle, on ne sent pas combien le mur est haut.
-		Plan.bloc(c, V(long + 0.22, 0.7, EPAIS + 0.22), cadre * C(0, LINTEAU + 0.36, 0), "SmoothPlastic", SALE, true)
+		Plan.bloc(c, V(long + 0.22, 0.7, EPAIS + 0.22), cadre * C(0, LINTEAU + 0.36, 0), "SmoothPlastic", SALE, true).Toit = "Haut"
 	else
 		Plan.bloc(c, V(long + 0.3, 0.4, EPAIS + 0.3), cadre * C(0, haut + 0.05, 0), "SmoothPlastic", PLINTHE, true)
 	end
@@ -53,6 +56,10 @@ local function cloison(cadre: CFrame, genre: string, k: number, leger: boolean?)
 		pan(cadre * C(-CASE / 2 + g / 2 - EPAIS / 4, 0, 0), g + EPAIS / 2, 0, PLAFOND, leger)
 		pan(cadre * C(CASE / 2 - d / 2 + EPAIS / 4, 0, 0), d + EPAIS / 2, 0, PLAFOND, leger)
 		pan(cadre * C(x, 0, 0), 16, LINTEAU, PLAFOND, leger)
+		Plan.sous(c, "Bas", function()
+			Plan.bloc(c, V(16, LINTEAU - PASSAGE, EPAIS), cadre * C(x, (LINTEAU + PASSAGE) / 2, 0), "Papier", PAPIER, leger)
+			Plan.bloc(c, V(16.2, 0.5, EPAIS + 0.2), cadre * C(x, BAS - 0.25, 0), "SmoothPlastic", SALE, true)
+		end)
 	elseif genre == "D" then
 		local s = if k % 2 == 0 then 1 else -1
 		pan(cadre * C(s * CASE / 4, 0, 0), CASE / 2 + EPAIS / 2, 0, PLAFOND, leger)
@@ -85,31 +92,39 @@ end
 
 -- Néons encastrés : deux par case. Certains sont morts, quelques-uns éclairent vraiment.
 local VRAIS = { ["0,0"] = 1, ["-3,-3"] = 1, ["2,2"] = 1, ["-3,2"] = 2, ["2,-3"] = 1, ["-1,-3"] = 1, ["0,2"] = 1, ["-3,0"] = 0, ["2,-1"] = 2 }
-for i = -7, 6 do
-	for k = -7, 6 do
-		local x, z = (i + 0.5) * CASE, (k + 0.5) * CASE
-		local loin = math.max(math.abs(x), math.abs(z))
-		local vrai = VRAIS[`{i},{k}`]
-		local place = V(x, PLAFOND - 0.12, z)
-		local mort = (i * 7 + k * 3) % 6 == 0 and not vrai
-		if vrai and vrai > 0 then
-			Plan.lampe(c, place - V(0, 0.1, 0), NEON, 48, 2.2, { Vers = V(x, 0, z), Angle = 150, Tube = V(5.4, 0.3, 11), Clignote = vrai == 2 })
-		elseif loin < COTE or (i + k) % 2 == 0 then
-			local noir = math.clamp((loin - COTE) / 95, 0, 1)
-			Plan.bloc(c, V(5.4, 0.3, 11), C(place), if mort then "SmoothPlastic" else "Neon", if mort then MORT else NEON:Lerp(Color3.fromRGB(120, 104, 54), noir), true)
-		end
-		if loin < COTE then
-			for _, cote in { -1, 1 } do
-				Plan.bloc(c, V(0.4, 0.5, 11.8), C(x + cote * 2.9, PLAFOND - 0.2, z), "SmoothPlastic", DALLE, true)
-				Plan.bloc(c, V(6.2, 0.5, 0.4), C(x, PLAFOND - 0.2, z + cote * 5.7), "SmoothPlastic", DALLE, true)
+local function neons(sous: number)
+	for i = -7, 6 do
+		for k = -7, 6 do
+			local x, z = (i + 0.5) * CASE, (k + 0.5) * CASE
+			local loin = math.max(math.abs(x), math.abs(z))
+			local vrai = VRAIS[`{i},{k}`]
+			local place = V(x, sous - 0.12, z)
+			local mort = (i * 7 + k * 3) % 6 == 0 and not vrai
+			if vrai and vrai > 0 then
+				Plan.lampe(c, place - V(0, 0.1, 0), NEON, 48, 2.2, { Vers = V(x, 0, z), Angle = 150, Tube = V(5.4, 0.3, 11), Clignote = vrai == 2 })
+			elseif loin < COTE or (i + k) % 2 == 0 then
+				local noir = math.clamp((loin - COTE) / 95, 0, 1)
+				Plan.bloc(c, V(5.4, 0.3, 11), C(place), if mort then "SmoothPlastic" else "Neon", if mort then MORT else NEON:Lerp(Color3.fromRGB(120, 104, 54), noir), true)
 			end
-			-- Une bouche d'aération par-ci par-là.
-			if (i * 3 + k * 5) % 4 == 1 then
-				Plan.bloc(c, V(4, 0.3, 4), C(x + 9, PLAFOND - 0.1, z + 4), "Grille", SALE, true)
+			if loin < COTE then
+				for _, cote in { -1, 1 } do
+					Plan.bloc(c, V(0.4, 0.5, 11.8), C(x + cote * 2.9, sous - 0.2, z), "SmoothPlastic", DALLE, true)
+					Plan.bloc(c, V(6.2, 0.5, 0.4), C(x, sous - 0.2, z + cote * 5.7), "SmoothPlastic", DALLE, true)
+				end
+				-- Une bouche d'aération par-ci par-là.
+				if (i * 3 + k * 5) % 4 == 1 then
+					Plan.bloc(c, V(4, 0.3, 4), C(x + 9, sous - 0.1, z + 4), "Grille", SALE, true)
+				end
 			end
 		end
 	end
 end
+Plan.sous(c, "Haut", function()
+	neons(PLAFOND)
+end)
+Plan.sous(c, "Bas", function()
+	neons(BAS)
+end)
 
 -- Enceinte : un mur, une ouverture, et derrière la galerie du public. Au-delà, les pièces continuent.
 for i = 0, 3 do

@@ -41,7 +41,7 @@ local function montrer(carte: Plan.Carte, i: number, debout: boolean)
 	Demolition.marquer(carte, i, not debout)
 	local parts = CarteService.blocs(carte.Nom)
 	for _, k in if parts then Demolition.elements(carte)[i].Blocs else {} do
-		CarteService.afficher(parts[k], carte.Blocs[k], debout)
+		CarteService.afficher(parts[k], carte.Blocs[k], not carte.Blocs[k].Casse)
 	end
 end
 
@@ -95,6 +95,7 @@ end
 -- Un combat de boss commence sur cette carte : à partir de maintenant, elle se casse.
 function DemolitionService.armer(carte: Plan.Carte)
 	DemolitionService.reparer(carte)
+	CarteService.lever(carte, true)
 	etats[carte.Nom] = { Casses = {}, Nombre = 0, Attente = {}, Tombe = 0, Sens = Vector3.zero }
 end
 
@@ -102,6 +103,7 @@ end
 function DemolitionService.reparer(carte: Plan.Carte)
 	local etat = etats[carte.Nom]
 	etats[carte.Nom] = nil
+	CarteService.lever(carte, false)
 	if not etat or etat.Nombre == 0 then
 		return
 	end

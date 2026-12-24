@@ -72,7 +72,7 @@ local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 			p.MaterialVariant = b.Matiere
 		end
 		p.CanTouch = false
-		CarteService.afficher(p, b, true)
+		CarteService.afficher(p, b, not b.Casse)
 		p.Reflectance = b.Reflet or 0
 		if element[i] then
 			p:SetAttribute("Element", element[i])
@@ -98,6 +98,21 @@ local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 	end
 	dossier.Parent = parent
 	invisibles.Parent = barrieres
+end
+
+-- Le plafond monte pour un combat de boss, et redescend après. Les écrans lisent l'attribut `Leve` de workspace.Arene.<carte>.
+function CarteService.lever(c: Plan.Carte, haut: boolean)
+	if not c.Toits or (c.Leve == true) == haut then
+		return
+	end
+	Plan.lever(c, haut)
+	local liste = parts[c.Nom]
+	for i, b in c.Blocs do
+		if b.Toit and liste then
+			CarteService.afficher(liste[i], b, not b.Casse)
+		end
+	end
+	((workspace:FindFirstChild("Arene") :: Instance):FindFirstChild(c.Nom) :: Instance):SetAttribute("Leve", if haut then true else nil)
 end
 
 -- Les blocs posés de cette carte, dans l'ordre de `Blocs`.

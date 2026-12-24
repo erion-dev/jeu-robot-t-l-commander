@@ -38,6 +38,7 @@ for _, nom in Liste.Ordre do
 		continue
 	end
 	local liste = Demolition.elements(c)
+	Plan.lever(c, true)
 	-- Ce qui est entre deux points : comparé à un point qui suit le trait.
 	for _ = 1, 30 do
 		local a = Vector3.new(math.random(-150, 150), math.random(3, 60), math.random(-150, 150))
