@@ -95,7 +95,7 @@ local Plan = {
 	Marche = 2.6,
 	Couvert = 4.6,
 	-- Nos matières et celle de Roblox qu'elles remplacent (tools/envoyer_modele.py).
-	Matieres = { Pont = "Metal", Blindage = "Metal", Beton = "Concrete", Grille = "Metal", Terre = "Ground", Tole = "CorrodedMetal", Sable = "Sand", Papier = "Fabric", Moquette = "Fabric", Dalle = "Concrete" } :: { [string]: string },
+	Matieres = { Pont = "Metal", Blindage = "Metal", Beton = "Concrete", Grille = "Metal", Terre = "Ground", Tole = "CorrodedMetal", Sable = "Sand", Papier = "Fabric", Moquette = "Fabric", Dalle = "Concrete", Glacier = "Ice", Neige = "Snow", Carreau = "CeramicTiles", Faience = "CeramicTiles" } :: { [string]: string },
 }
 
 local V, C = Vector3.new, CFrame.new
@@ -159,6 +159,29 @@ local CONTOURS: { [string]: { { any } } } = {
 	Corail = {},
 	Eventail = {},
 	Algue = {},
+	-- Pièces de la banquise (tools/modeles/banquise.py).
+	Falaise = { { "Bloc", V(16, 13, 3.4), V(0, 6.5, 0.3) } },
+	Pic = { { "Cylindre", V(6.4, 7, 6.4), V(0, 3.5, 0) }, { "Cylindre", V(3.6, 13, 3.6), V(0, 6.5, 0) } },
+	Serac = { { "Bloc", V(12, 5.6, 4.8), V(0, 2.8, 0) } },
+	Congere = {},
+	Etrave = { { "Bloc", V(23.4, 20, 26), V(0, 10, 33) }, { "Bloc", V(19, 20, 9), V(0, 10, 16) }, { "Bloc", V(13, 20, 7), V(0, 10, 9) }, { "Bloc", V(6, 20, 5), V(0, 10, 4) }, { "Bloc", V(20, 14, 16), V(0, 26, 38) } },
+	Radar = { { "Cylindre", V(10, 21, 10), V(0, 10.5, 0) } },
+	Parabole = {},
+	Abri = { { "Bloc", V(10.2, 9, 20.6), V(0, 4.5, 0) } },
+	Chenille = { { "Bloc", V(8.4, 4.9, 12.4), V(0, 2.45, 0) }, { "Bloc", V(5.4, 7.4, 4.8), V(0, 3.7, 0.2) } },
+	-- Pièces de la gare (tools/modeles/gare.py).
+	Motrice = {},
+	Voiture = { { "Bloc", V(7.6, 9, 32), V(0, 4.5, 0) } },
+	Colonne = { { "Bloc", V(4.4, 24, 4.4), V(0, 12, 0) } },
+	Arche = {},
+	Tunnel = {},
+	Feu = { { "Bloc", V(2.2, 9, 2.2), V(0, 4.5, 0) } },
+	Portillons = { { "Bloc", V(12, 4.8, 2.6), V(0, 2.4, 0) } },
+	Distributeur = { { "Bloc", V(5, 7, 3.4), V(0, 3.5, 0) } },
+	Banc = {},
+	Horloge = {},
+	Kiosque = { { "Cylindre", V(12, 11, 12), V(0, 5.5, 0) } },
+	Tableau = {},
 }
 
 -- D'où vient chaque contour, pour le refaire quand la carte grandit : une pièce et son rang dans CONTOURS, ou un robot et laquelle de ses

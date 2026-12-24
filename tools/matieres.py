@@ -194,7 +194,61 @@ def dalle():
     ecrire("Dalle", clair, 5 * rail - 3 * trou - 4 * creux + .6 * f, .92 - .3 * rail, np.zeros_like(u), .7, .1 * tache)
 
 
-MATIERES = {"Sable": sable, "Papier": papier, "Moquette": moquette, "Dalle": dalle, "Pont": pont, "Blindage": blindage, "Beton": beton, "Grille": grille, "Terre": terre, "Tole": tole}
+def glacier():
+    """Lac gelé : glace sombre et lisse, longues fractures blanches, bulles prises dedans. 30 studs."""
+    n, f, g = nuage(3, 1010), nuage(12, 1020), nuage(90, 1030)
+    tord = lambda gr: (nuage(4, gr) - .5) * .5 + (nuage(16, gr + 9) - .5) * .06
+    fente = np.zeros_like(u)
+    for i, (a, b, d, l) in enumerate(((1, 1, .1, .004), (2, -1, .4, .003), (-1, 2, .7, .003), (1, 3, .2, .0022), (3, 1, .55, .0022), (0, 2, .85, .002))):
+        x = a * u + b * v + d + tord(1040 + 7 * i)
+        fente = np.maximum(fente, bord(x, l * (1 + 1.4 * n)) * (.5 + .5 * pas(.35, .6, nuage(5, 1090 + i))))
+    voile = np.exp(-((nuage(4, 1100) - .5) / .05) ** 2) * .5
+    bulle = pas(.88, .93, bruit(110, 1110)) * pas(.52, .66, bruit(5, 1111))
+    clair = .40 + .16 * (n - .5) + .10 * (f - .5) + .05 * (g - .5) + .42 * fente + .10 * voile + .16 * bulle
+    ecrire("Glacier", clair, .8 * f - 2.2 * fente + .4 * g, .13 + .10 * n + .45 * fente + .1 * bulle, np.zeros_like(u), .5, None, (.86, .97, 1.06))
+
+
+def neige():
+    """Neige soufflée par le vent : petites vagues, grains qui brillent. 26 studs."""
+    n, f, g = nuage(3, 1210), nuage(16, 1220), nuage(120, 1230)
+    w = u * 7 + v * 3 + 1.6 * (nuage(4, 1240) - .5) * 2
+    vague = (.5 + .5 * np.sin(2 * np.pi * w)) ** 2.2 * pas(.35, .6, nuage(4, 1250))
+    grain = pas(.93, .97, np.random.default_rng(1260).random((N, N), np.float32))
+    clair = .70 + .07 * (n - .5) + .06 * (f - .5) + .07 * (g - .5) + .05 * vague + .04 * grain
+    ecrire("Neige", clair, 7 * vague + 4 * f + 1.6 * g, .88 - .4 * grain, np.zeros_like(u), .7, None, (.96, .99, 1.04))
+
+
+def carreau():
+    """Sol de gare : grands carreaux et cabochons, joints noircis, traces de pas. 18 studs."""
+    k = 6
+    x, y = (u * k) % 1, (v * k) % 1
+    joint = np.maximum(bord(u * k, .022), bord(v * k, .022))
+    coin = pas(.17, .155, np.abs(x - np.round(x)) + np.abs(y - np.round(y)))  # un petit losange sombre à chaque croisement
+    filet = coin - pas(.15, .135, np.abs(x - np.round(x)) + np.abs(y - np.round(y)))
+    ton = np.random.default_rng(1310).random((k, k))[np.floor(v * k).astype(int) % k, np.floor(u * k).astype(int) % k]
+    n, f, g = nuage(3, 1320), nuage(14, 1330), nuage(80, 1340)
+    sale = pas(.48, .72, nuage(4, 1350))
+    creux = np.maximum(joint * (1 - coin), filet)
+    clair = .62 + .10 * (ton - .5) + .06 * (n - .5) + .06 * (f - .5) + .03 * (g - .5) - .34 * coin - .36 * creux - .10 * sale
+    ecrire("Carreau", clair, -4 * creux + .3 * g, .26 + .34 * sale + .4 * creux + .1 * f, np.zeros_like(u), .6, None, (1, .99, .95))
+
+
+def faience():
+    """Mur de gare : carreaux de métro biseautés, posés en décalé. 10 studs."""
+    kx, ky = 5, 12
+    rang = np.floor(v * ky)
+    x, y = u * kx + .5 * (rang % 2), v * ky
+    dx, dy = np.abs(x - np.round(x)) * (N / kx), np.abs(y - np.round(y)) * (N / ky)
+    d = np.minimum(dx, dy)
+    joint, biseau = 1 - pas(2.2, 4.2, d), pas(3, 13, d)
+    ton = np.random.default_rng(1410).random((ky, kx))[rang.astype(int) % ky, np.floor(x).astype(int) % kx]
+    n, f = nuage(3, 1420), nuage(20, 1430)
+    coule = pas(.55, .8, bruit(40, 1440, 3)) * pas(.4, .7, n)
+    clair = .70 + .07 * (ton - .5) + .05 * (n - .5) + .03 * (f - .5) - .44 * joint - .09 * coule
+    ecrire("Faience", clair, 9 * biseau - 3 * joint, .12 + .10 * f + .6 * joint + .25 * coule, np.zeros_like(u), .8, None, (1, 1, .97))
+
+
+MATIERES = {"Glacier": glacier, "Neige": neige, "Carreau": carreau, "Faience": faience, "Sable": sable, "Papier": papier, "Moquette": moquette, "Dalle": dalle, "Pont": pont, "Blindage": blindage, "Beton": beton, "Grille": grille, "Terre": terre, "Tole": tole}
 if __name__ == "__main__":
     for nom in sys.argv[1:] or MATIERES:
         MATIERES[nom]()

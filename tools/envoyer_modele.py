@@ -34,7 +34,8 @@ def requete(methode, url, corps=None, entetes=None):
 
 # Matière de Roblox remplacée, et taille du motif en studs. La première est aussi dans src/shared/Cartes/Plan.luau.
 MATIERES = {"Pont": ("Metal", 16), "Blindage": ("Metal", 22), "Beton": ("Concrete", 24), "Grille": ("Metal", 8), "Terre": ("Ground", 28), "Tole": ("CorrodedMetal", 10),
-            "Sable": ("Sand", 26), "Papier": ("Fabric", 12), "Moquette": ("Fabric", 14), "Dalle": ("Concrete", 16)}
+            "Sable": ("Sand", 26), "Papier": ("Fabric", 12), "Moquette": ("Fabric", 14), "Dalle": ("Concrete", 16),
+            "Glacier": ("Ice", 30), "Neige": ("Snow", 26), "Carreau": ("CeramicTiles", 18), "Faience": ("CeramicTiles", 10)}
 CARTES = {"Couleur": "ColorMap", "Relief": "NormalMap", "Rugosite": "RoughnessMap", "Metal": "MetalnessMap"}
 
 

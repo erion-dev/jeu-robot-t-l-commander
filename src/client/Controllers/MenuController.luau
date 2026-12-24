@@ -27,9 +27,9 @@ local VoteController = require(script.Parent.VoteController)
 local MenuController = {}
 
 local C, P = Habillage.Couleurs, Habillage.Polices
-local LARGE, HAUT = 700, 416
+local LARGE, HAUT = 780, 416
 local GAUCHE, COLONNE = 20, 318 -- la colonne des modes
-local DROITE, LARGEUR = 354, 326 -- celle des robots, des arènes et du gros bouton
+local DROITE, LARGEUR = 354, 406 -- celle des robots, des arènes et du gros bouton
 local PORTAIL = 0.1 -- secondes entre deux regards sur le portail des modes
 local APPROCHE = 34 -- studs : si près du portail d'une arène, on prépare déjà son décor
 local RESULTAT = 5 -- secondes pour lire le résultat d'une partie avant que le vote suivant s'affiche
@@ -287,7 +287,7 @@ local function remplir()
 	-- À droite : des robots IA ou non, l'arène, où en est le vote, et le bouton qui fait tout.
 	ecrire(cadre, "ROBOTS IA", 16, P.Titre, DROITE, 57, LARGEUR, 18, C.Accent)
 	local x = DROITE
-	for i, large in { 52, 57, 65, 72, 64 } do
+	for i, large in { 68, 73, 81, 88, 80 } do
 		local force = i - 1
 		local nom = if force == 0 then "Sans" else Difficultes[force].Nom
 		local b = choix(nom, nom, x, 78, large, 40, nil, function()
@@ -316,8 +316,8 @@ local function remplir()
 	end
 	ecrire(cadre, "ARÈNE", 16, P.Titre, DROITE, 124, LARGEUR, 18, C.Accent)
 	for i, nom in arenes do
-		local large = (LARGEUR - 16) / 3
-		local b = choix(nom, " ", DROITE + (i - 1) % 3 * (large + 8), 145 + (i - 1) // 3 * 66, large, 60, nil, function()
+		local large = (LARGEUR - 18) / 4
+		local b = choix(nom, " ", DROITE + (i - 1) % 4 * (large + 6), 145 + (i - 1) // 4 * 66, large, 60, nil, function()
 			arene = nom
 		end)
 		-- La photo remplit le bouton ; son nom est écrit sur le bas, déjà assombri.

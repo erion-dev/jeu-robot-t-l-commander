@@ -4,7 +4,7 @@
 local Plan = require(script.Parent.Plan)
 
 local Liste = {
-	Ordre = { "Hangar", "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0" },
+	Ordre = { "Hangar", "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare" },
 	Accueil = "Hangar",
 }
 
@@ -16,6 +16,8 @@ Liste.Cartes = {
 	Entrepot = require(script.Parent.Entrepot),
 	Abysses = require(script.Parent.Abysses),
 	Niveau0 = require(script.Parent.Niveau0),
+	Banquise = require(script.Parent.Banquise),
+	Gare = require(script.Parent.Gare),
 } :: { [string]: Plan.Carte }
 
 -- Carte où se trouve ce point du monde.

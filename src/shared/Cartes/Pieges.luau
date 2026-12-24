@@ -30,6 +30,20 @@ function Pieges.lave(c: Plan.Carte, p: Vector3): boolean
 	return false
 end
 
+-- Par où en sortir au plus court (vers le bord où il allait, s'il allait franchement d'un côté) ; nil : il n'est pas dedans.
+function Pieges.bord(c: Plan.Carte, p: Vector3, voulu: Vector3): Vector3?
+	for _, l in c.Laves do
+		if Pieges.lave(c, p) and math.abs(l.Cadre:PointToObjectSpace(p).Z) < l.Long / 2 then
+			local q = l.Cadre:PointToObjectSpace(p)
+			if math.abs(q.X) < l.Large / 2 then
+				local cote = voulu:Dot(l.Cadre.RightVector)
+				return l.Cadre.RightVector * (if math.abs(cote) > 0.5 then math.sign(cote) elseif q.X >= 0 then 1 else -1)
+			end
+		end
+	end
+	return nil
+end
+
 -- Le tremplin sur lequel on vient de poser le pied.
 function Pieges.tremplin(c: Plan.Carte, p: Vector3): number?
 	for i, t in c.Tremplins do

@@ -22,6 +22,7 @@ from canon import tour
 ROOT = A.ROOT
 # Matière de chaque face : coque peinte, mécanique noire, orange, rayures de danger, acier nu, caoutchouc, roche, vivant (corail, algue).
 C, N, O, H, S, K, R, V = range(8)
+G, W, T = 8, 9, 10  # glace, neige, carrelage
 
 
 # ---- Formes : (sommets, faces)
@@ -522,17 +523,38 @@ def peindre(r, noms, plaque=1.0, suie=0.0):
         vif = 0.5 + 0.35 * P.pas(-1, 1, r["nor"][..., 2]) + 0.35 * (P.nuage(p, 1.6, 53) - 0.5) + 0.25 * P.pas(0.68, 0.76, P.bruit(p, 3.2, 54))
         couleur[m] = (np.array([0.62, 0.6, 0.58]) * vif[..., None])[m]
         metal[m], rugo[m] = 0, 0.6
+    glace, neige, carreau = classe == G, classe == W, classe == T
+    if glace.any():
+        # Bleu profond dans les creux, presque blanc sur les arêtes et le haut ; veines claires.
+        veine = 1 - P.pas(0.0, 0.05, np.abs(P.nuage(p * np.array([1, 1, 0.5], np.float32), 0.42, 61) - 0.5))
+        clair = np.clip(0.25 + 0.5 * P.nuage(p, 0.5, 62) + 0.3 * veine + 0.35 * P.pas(0, 1, r["nor"][..., 2]) + 0.8 * np.clip(r["arete"][..., 0] * 4, 0, 1), 0, 1)[..., None]
+        couleur[glace] = (np.array([0.10, 0.27, 0.40]) * (1 - clair) + np.array([0.62, 0.80, 0.90]) * clair)[glace]
+        metal[glace], rugo[glace] = 0, (0.14 + 0.2 * P.nuage(p, 1.3, 63))[glace]
+    if neige.any():
+        doux = (0.86 + 0.2 * (P.nuage(p, 0.7, 64) - 0.5) + 0.08 * (P.bruit(p, 9.0, 65) - 0.5))[..., None]
+        couleur[neige] = (np.array([0.70, 0.76, 0.84]) * doux)[neige]
+        metal[neige], rugo[neige] = 0, 0.94
+    if carreau.any():
+        # Petits carreaux de métro, posés en décalé ; quelques-uns ternis.
+        rang = np.floor(v / 0.62)
+        cu, cv = u / 1.24 + 0.5 * (rang % 2), v / 0.62
+        ton = P.bruit(np.stack([np.floor(cu), rang, numero.astype(np.float32)], -1) + 0.5, 1.0, 66)
+        jo = np.maximum(P.joints(cu - 0.5, 0.05), P.joints(cv, 0.1))
+        couleur[carreau] = ((np.array([0.60, 0.61, 0.57]) * (0.78 + 0.3 * ton)[..., None]) * (1 - 0.75 * jo[..., None]))[carreau]
+        joint = np.where(carreau, jo, joint).astype(np.float32)
+        metal[carreau], rugo[carreau] = 0, (0.16 + 0.55 * jo)[carreau]
     ombre = (0.5 + 0.5 * np.clip(r["ao"][..., 0], 0, 1)) * (1 - 0.3 * P.pas(0.15, -0.75, r["nor"][..., 2]))
     # Le bas des pièces est plus sale : poussière et éclaboussures.
     sale = P.pas(2.6, 0, z)[..., None] * 0.4 * (0.4 + 0.9 * P.nuage(p, 0.9, 41))[..., None]
     couleur = couleur * ombre[..., None]
+    sale[glace | neige] = 0
     couleur = couleur * (1 - sale) + np.array([0.13, 0.11, 0.09]) * sale
     if suie:
         noir = suie * P.pas(0.42, 0.72, P.nuage(p * np.array([1, 1, 0.22], np.float32), 0.5, 77))[..., None]
         couleur = couleur * (1 - noir) + np.array([0.02, 0.018, 0.018]) * noir
         rugo = rugo + 0.25 * noir[..., 0]
     s = dict(r, pos=p * ECHELLE / plaque ** 0.5)
-    return P.finir(s, couleur, metal, rugo, haut, joint, coque | (classe == O) | (classe == H), usure=0.8)
+    return P.finir(s, couleur, metal, rugo, haut, joint, coque | (classe == O) | (classe == H), usure=np.where(glace | neige | carreau, 0.0, 0.8), propre=glace | neige)
 
 
 def texturer(pieces, nom, plaque=1.0, suie=0.0):
@@ -568,7 +590,7 @@ def formes(pieces, chemin, pas=32, haut=6):
         b.inputs["Base Color"].default_value = (*c, 1); b.inputs["Roughness"].default_value = rough; b.inputs["Metallic"].default_value = met
         b.inputs["Emission Color"].default_value = (*c, 1); b.inputs["Emission Strength"].default_value = emit
         return m
-    mats = [mat(tuple(P.BLANC)), mat((.05, .055, .07), .4, .5), mat(tuple(P.ORANGE)), mat((.35, .09, .01)), mat((.3, .3, .32), .35, .9), mat((.02, .02, .02)), mat((.2, .21, .22), .9), mat((.8, .3, .35))]
+    mats = [mat(tuple(P.BLANC)), mat((.05, .055, .07), .4, .5), mat(tuple(P.ORANGE)), mat((.35, .09, .01)), mat((.3, .3, .32), .35, .9), mat((.02, .02, .02)), mat((.2, .21, .22), .9), mat((.8, .3, .35)), mat((.3, .55, .7), .2), mat((.8, .85, .92), .95), mat((.6, .62, .58), .2)]
     lum = mat((1, .25, .03), emit=2.5)
     noms = []
     for nom, segment, ob in pieces:

@@ -1,0 +1,11 @@
+{
+  "ClassName": "MaterialVariant",
+  "Properties": {
+    "BaseMaterial": "Ice",
+    "StudsPerTile": 30,
+    "ColorMap": "rbxassetid://122974310172513",
+    "MetalnessMap": "rbxassetid://112146157290798",
+    "NormalMap": "rbxassetid://79788587149502",
+    "RoughnessMap": "rbxassetid://139532800714520"
+  }
+}

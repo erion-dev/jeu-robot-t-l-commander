@@ -150,6 +150,26 @@
         "NormalMap": "rbxassetid://140119497218775",
         "RoughnessMap": "rbxassetid://89728461198004"
       }
+    },
+    {
+      "Name": "Banquise_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://121229043576790",
+        "MetalnessMap": "rbxassetid://115788605401620",
+        "NormalMap": "rbxassetid://138268584836255",
+        "RoughnessMap": "rbxassetid://82764051628685"
+      }
+    },
+    {
+      "Name": "Gare_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://87530706134170",
+        "MetalnessMap": "rbxassetid://104247053568448",
+        "NormalMap": "rbxassetid://111657771701532",
+        "RoughnessMap": "rbxassetid://90459967942257"
+      }
     }
   ]
 }

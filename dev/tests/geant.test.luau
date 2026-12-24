@@ -134,7 +134,7 @@ dossiers.Parent, robots.Parent = monde, monde
 
 -- Les modèles, comme ModeleService les range.
 local modeles = ecran.creer("Folder", { Name = "ModelesRobots" })
-for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche" } do
+for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche" } do
 	local dossier = ecran.creer("Folder", { Name = nom })
 	for _, x in ecran.charger(`src/shared/{chemin}.luau`).Pieces do
 		local p = ecran.creer("Part")

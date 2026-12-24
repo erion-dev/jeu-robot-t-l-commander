@@ -1,0 +1,11 @@
+{
+  "ClassName": "MaterialVariant",
+  "Properties": {
+    "BaseMaterial": "Snow",
+    "StudsPerTile": 26,
+    "ColorMap": "rbxassetid://91987666264462",
+    "MetalnessMap": "rbxassetid://118569055097764",
+    "NormalMap": "rbxassetid://98132478834886",
+    "RoughnessMap": "rbxassetid://74287277662721"
+  }
+}

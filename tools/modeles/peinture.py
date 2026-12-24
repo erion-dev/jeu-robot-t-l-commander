@@ -201,7 +201,7 @@ def peindre(r, noms, disque):
     return finir(r, couleur * ombre[..., None], metal, rugo, haut, joint, coque, brule)
 
 
-def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0):
+def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0, propre=None):
     """Saleté, usure, rayures et relief, communs au robot et aux armes. `coque` : surfaces peintes."""
     p, ao, numero = r["pos"], r["ao"][..., 0], np.round(r["id"][..., 0]).astype(int)
     arete = np.clip(r["arete"][..., 0] * 5, 0, 1)
@@ -210,6 +210,8 @@ def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0):
     # Saleté : creux, joints et grandes traces.
     creux = np.clip((1 - ao) * 1.5, 0, 1)
     sale = np.clip(creux * (0.55 + 0.6 * gros) + pas(0.56, 0.8, gros) * 0.32 + joint * 0.6, 0, 0.92)[..., None]
+    if propre is not None:
+        sale = np.where(propre[..., None], sale * 0.15, sale)
     couleur = couleur * (1 - sale) + couleur * np.array([0.23, 0.19, 0.15]) * sale
     rugo = rugo + 0.3 * sale[..., 0] + (fin - 0.5) * 0.16
     # Usure : peinture partie sur les arêtes, éclats et rayures, le métal apparaît.

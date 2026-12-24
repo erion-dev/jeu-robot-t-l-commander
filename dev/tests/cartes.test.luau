@@ -17,12 +17,14 @@ local Plan = load("src/shared/Cartes/Plan.luau")
 local Fiche = load("src/shared/Cartes/DecorFiche.luau")
 local Forge = load("src/shared/Cartes/ForgeFiche.luau")
 local Abysse = load("src/shared/Cartes/AbysseFiche.luau")
+local Banquise = load("src/shared/Cartes/BanquiseFiche.luau")
+local Gare = load("src/shared/Cartes/GareFiche.luau")
 local Cerveau = load("src/shared/Robots/Cerveau.luau")
 local Relief = load("src/shared/Cartes/Relief.luau")
 local Nage = load("src/shared/Cartes/Nage.luau")
 
 local connues, triangles = {}, {}
-for _, fiche in { Fiche, Forge, Abysse } do
+for _, fiche in { Fiche, Forge, Abysse, Banquise, Gare } do
 	for _, p in fiche.Pieces do
 		connues[p.Segment] = true
 		triangles[p.Segment] = (triangles[p.Segment] or 0) + p.Triangles

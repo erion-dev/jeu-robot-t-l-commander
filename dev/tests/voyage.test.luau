@@ -89,7 +89,7 @@ local ok, erreur = xpcall(function()
 		task.wait()
 	end
 	assert(ouvert() and os.clock() - debut < 4, "le jeu démarre dans le noir")
-	for _, nom in { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Hangar", "Arene" } do
+	for _, nom in { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare", "Hangar", "Arene" } do
 		local c = Liste.Cartes[nom]
 		local pire = 0
 		for i, place in c.Pilotes do

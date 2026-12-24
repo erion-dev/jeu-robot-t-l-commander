@@ -47,7 +47,7 @@ local ICONES = {
 	"Fermer", "Aide", "Choisi", "Retour", "Emote", "Garage", "Peinture", "Pince", "Marteau", "Scie", "Foreuse", "Poing", "Fourche", "Main", "Musique", "Coupe",
 	"Tour", "Haltere", "Colere", "Dodo", "Montrer", "Assis", "Flocon", "Plume", "Pointes", "Verin", "Boss",
 }
-local ARENES = { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0" }
+local ARENES = { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare" }
 
 local function adresse(nom: string): string
 	return `rbxassetid://{(Images :: any)[nom]}`

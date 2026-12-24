@@ -11,9 +11,11 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Assets = require(Shared.Assets)
 local AbysseFiche = require(Shared.Cartes.AbysseFiche)
+local BanquiseFiche = require(Shared.Cartes.BanquiseFiche)
 local Demolition = require(Shared.Cartes.Demolition)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
+local GareFiche = require(Shared.Cartes.GareFiche)
 local Liste = require(Shared.Cartes.Liste)
 local Modes = require(Shared.Modes)
 local Nage = require(Shared.Cartes.Nage)
@@ -46,6 +48,9 @@ type Prete = {
 	Panneaux: { Panneau },
 	Coulees: { { Texture: Texture, Vitesse: number, Travers: number? } }, -- motifs du métal en fusion ou de l'eau, qui défilent
 	Rais: { { Rayon: Beam, Phase: number } }, -- lumière qui descend de la surface
+	Aurore: { { Rayon: Beam, Phase: number, Force: number } }, -- les voiles du ciel polaire
+	Voile: number, -- le dernier voile mis à jour
+	Air: BasePart?, -- poussière ou neige : elle suit la caméra, on n'en dessine que là où on regarde
 	Coups: { { Place: Vector3, Jet: ParticleEmitter } }, -- étincelles des marteaux-pilons
 	Bruits: { SonController.Boucle }, -- fond de la carte, métal qui coule
 	-- Ce qui montre chaque chose de la carte, dans l'ordre de sa fiche ; les robots : leur numéro, puis celui du segment.
@@ -331,8 +336,52 @@ local function noyer(c: Plan.Carte, prete: Prete)
 	end
 end
 
--- Poussière qui flotte, bulles ou braises qui montent, dans toute la carte.
-local function flotter(c: Plan.Carte, dossier: Folder)
+-- Aurore : trois rideaux de lumière très haut, faits de voiles debout qui se recouvrent ; verts en bas, violets en haut.
+local VOILES = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(70, 255, 176)),
+	ColorSequenceKeypoint.new(0.35, Color3.fromRGB(60, 226, 214)),
+	ColorSequenceKeypoint.new(0.7, Color3.fromRGB(116, 120, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(214, 90, 236)),
+})
+local function voiler(c: Plan.Carte, prete: Prete)
+	if not c.Ambiance.Aurore then
+		return
+	end
+	local support = forme(Vector3.one, CFrame.new(c.Centre), BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
+	support.Name = "Aurore"
+	support.Transparency = 1
+	local n = if LEGER then 9 else 18
+	for rideau, r in { { 205, 520, 150, 170 }, { 20, 610, 210, 230 }, { 110, 700, 250, 200 } } do
+		for i = 1, n do
+			local u = (i - 0.5) / n
+			local a = math.rad(r[1] + (u - 0.5) * 118)
+			local loin = r[2] + math.sin(u * 9 + rideau) * 60
+			local bas = Vector3.new(math.sin(a) * loin, r[3] + math.sin(u * 6 + rideau * 2) * 26, math.cos(a) * loin)
+			local pied, tete = Instance.new("Attachment"), Instance.new("Attachment")
+			pied.Position, tete.Position = bas, bas * Vector3.new(1.06, 1, 1.06) + Vector3.new(0, r[4] * (0.8 + 0.3 * math.sin(i * 1.9)), 0)
+			pied.Parent, tete.Parent = support, support
+			local b = Instance.new("Beam")
+			b.Attachment0, b.Attachment1 = pied, tete
+			b.Texture = `rbxassetid://{Assets.Effets.Faisceau}`
+			b.TextureMode = Enum.TextureMode.Stretch
+			b.Width0 = 2.3 * loin * math.rad(118) / n
+			b.Width1 = b.Width0 * 1.1
+			b.Color = VOILES
+			b.Transparency = NumberSequence.new(1)
+			b.LightEmission, b.LightInfluence = 1, 0
+			b.FaceCamera = true
+			b.Segments = 1
+			b.Parent = support
+			-- Le rideau s'efface à ses deux bouts.
+			table.insert(prete.Aurore, { Rayon = b, Phase = i * 0.7 + rideau * 2.6, Force = math.sin(u * math.pi) ^ 0.7 })
+		end
+	end
+end
+
+-- Poussière ou neige qui flotte autour de la caméra ; bulles ou braises qui montent dans toute la carte.
+local PRES = 130
+local function flotter(c: Plan.Carte, prete: Prete)
+	local dossier = prete.Dossier
 	local genre = c.Ambiance.Poussiere
 	if not genre then
 		return
@@ -343,9 +392,9 @@ local function flotter(c: Plan.Carte, dossier: Folder)
 		fond.Transparency = 1
 		bulle(fond, 26, 0.55)
 	end
-	local braises = genre == "Braises"
-	local large = c.Bord * 2
-	local p = forme(Vector3.new(large, if braises then 1 else 24, large), CFrame.new(c.Centre + Vector3.new(0, if braises then 1 else 12, 0)), BLANC, Enum.Material.SmoothPlastic, dossier)
+	local braises, neige = genre == "Braises", genre == "Neige"
+	local large = if braises then c.Bord * 2 else PRES
+	local p = forme(Vector3.new(large, if braises then 1 elseif neige then 2 else 40, large), CFrame.new(c.Centre + Vector3.new(0, if braises then 1 else 12, 0)), BLANC, Enum.Material.SmoothPlastic, dossier)
 	p.Name = "Air"
 	p.Transparency = 1
 	local e = Instance.new("ParticleEmitter")
@@ -367,7 +416,20 @@ local function flotter(c: Plan.Carte, dossier: Folder)
 	})
 	e.Drag = 0.3
 	e.Acceleration = if braises then Vector3.new(0.4, 0.3, 0) else Vector3.zero
+	if neige then
+		-- Des flocons fins, poussés par le vent.
+		e.Rate = if LEGER then 60 else 150
+		e.EmissionDirection = Enum.NormalId.Bottom
+		e.SpreadAngle = Vector2.new(24, 24)
+		e.Speed, e.Lifetime = NumberRange.new(7, 11), NumberRange.new(5, 7)
+		e.Acceleration, e.Drag = Vector3.new(2.2, -0.4, 1), 0.1
+		e.Color, e.LightEmission, e.LightInfluence = ColorSequence.new(Color3.fromRGB(232, 242, 255)), 0.4, 0.6
+		e.Size = NumberSequence.new(0.15, 0.2)
+	end
 	e.Parent = p
+	if not braises then
+		prete.Air = p
+	end
 end
 
 -- Métal en fusion : une croûte sombre qui dérive sur le néon, des filets brillants sur ce qui tombe, et des étincelles.
@@ -520,7 +582,7 @@ end
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
-	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Coups = {}, Bruits = {}, Train = {}, Feux = {}, Casses = {}, Rangs = { Pieces = {}, Robots = {}, Lampes = {}, Coulees = {}, Gerbes = {} } }
+	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Aurore = {}, Voile = 0, Air = nil :: BasePart?, Coups = {}, Bruits = {}, Train = {}, Feux = {}, Casses = {}, Rangs = { Pieces = {}, Robots = {}, Lampes = {}, Coulees = {}, Gerbes = {} } }
 	local rangs = prete.Rangs
 	local faites = 0
 	local function souffler()
@@ -533,7 +595,7 @@ local function construire(c: Plan.Carte): Prete
 	if source then
 		-- Les grandes pièces de la fonderie et des abysses ont leur modèle : on ne l'attend que pour y aller.
 		local sources = { source }
-		for nom, fiche in { Forge = ForgeFiche, Abysse = AbysseFiche } :: { [string]: any } do
+		for nom, fiche in { Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche } :: { [string]: any } do
 			local utile = false
 			for _, x in fiche.Pieces do
 				for _, p in c.Pieces do
@@ -623,7 +685,8 @@ local function construire(c: Plan.Carte): Prete
 	if c.Ambiance.Son then
 		table.insert(prete.Bruits, SonController.boucle(c.Ambiance.Son, dossier))
 	end
-	flotter(c, dossier)
+	flotter(c, prete)
+	voiler(c, prete)
 	noyer(c, prete)
 	fondre(c, prete)
 	for _, porte in c.Portes do
@@ -839,6 +902,8 @@ local function animer()
 		end
 		if a.Genre == "Tourne" then
 			tour = CFrame.Angles(0, 0, t * 1.6 + a.Phase)
+		elseif a.Genre == "Radar" then
+			tour = CFrame.Angles(0, t * 0.7, 0)
 		elseif a.Genre == "Engrenage" or a.Genre == "Contraire" then
 			tour = CFrame.Angles(0, 0, t * (if a.Genre == "Engrenage" then 0.22 else -0.22))
 		elseif a.Genre == "Frappe" then
@@ -883,6 +948,28 @@ local function animer()
 	for _, r in prete.Rais do
 		local force = 0.5 + 0.5 * math.sin(t * 0.33 + r.Phase)
 		r.Rayon.Transparency = NumberSequence.new(0.94 - 0.2 * force, 1)
+	end
+	-- Deux voiles par image suffisent : ils changent lentement.
+	local voiles = #prete.Aurore
+	if voiles > 0 then
+		for _ = 1, 2 do
+			prete.Voile = prete.Voile % voiles + 1
+			local v = prete.Aurore[prete.Voile]
+			local force = v.Force * (0.3 + 0.7 * math.noise(t * 0.12 + v.Phase, v.Phase * 0.37, 0.5) ^ 2 * 4 + 0.25 * math.sin(t * 0.5 + v.Phase))
+			force = math.clamp(force, 0, 1)
+			v.Rayon.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.12, 1 - 0.5 * force),
+				NumberSequenceKeypoint.new(0.4, 1 - 0.28 * force),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+		end
+	end
+	local camera = workspace.CurrentCamera
+	if prete.Air and camera then
+		local vue = camera.CFrame
+		local devant = vue.Position + vue.LookVector * Vector3.new(1, 0, 1) * (PRES * 0.3)
+		prete.Air.CFrame = CFrame.new(devant + Vector3.new(0, if DecorController.carte().Ambiance.Poussiere == "Neige" then 26 else 6, 0))
 	end
 	for _, onde in prete.Ondes do
 		local haut = (t * 0.28 + onde.Phase) % 1

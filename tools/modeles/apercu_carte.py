@@ -12,7 +12,7 @@ from mathutils import Matrix, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # Roblox -> Blender
-STUDS = {"Pont": 16, "Blindage": 22, "Beton": 24, "Grille": 8, "Terre": 28, "Tole": 10, "Sable": 26, "Papier": 12, "Moquette": 14, "Dalle": 16}
+STUDS = {"Pont": 16, "Blindage": 22, "Beton": 24, "Grille": 8, "Terre": 28, "Tole": 10, "Sable": 26, "Papier": 12, "Moquette": 14, "Dalle": 16, "Glacier": 30, "Neige": 26, "Carreau": 18, "Faience": 10}
 p = argparse.ArgumentParser()
 for x in ("cartes", "nom", "image"): p.add_argument(x)
 p.add_argument("--de", default="0,9,50"); p.add_argument("--vers", default="0,6,0"); p.add_argument("--film"); p.add_argument("--images"); p.add_argument("--part", default="0/1"); p.add_argument("--angle", type=float, default=70)
@@ -81,6 +81,9 @@ def lire(glb, fiche, prefixe=""):
 decor = lire("Decor.glb", "src/shared/Cartes/DecorFiche.luau")
 forge = lire("Forge.glb", "src/shared/Cartes/ForgeFiche.luau"); decor |= forge
 abysse = lire("Abysse.glb", "src/shared/Cartes/AbysseFiche.luau"); decor |= abysse
+paquets = {n: "Forge_Tout" for n in forge} | {n: "Abysse_Tout" for n in abysse}
+for x in ("Banquise", "Gare"):
+    lot = lire(f"{x}.glb", f"src/shared/Cartes/{x}Fiche.luau"); decor |= lot; paquets |= {n: f"{x}_Tout" for n in lot}
 robot = lire("Arachnide.glb", "src/shared/Robots/ArachnideFiche.luau")
 txt = open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read()
 K_TETE, K_PINCE = float(re.search(r"ECHELLE_TETE = ([\d.]+)", txt)[1]), float(re.search(r"EchellePince = ([\d.]+)", txt)[1])
@@ -132,7 +135,7 @@ if not a.contours:
     for q in carte["Pieces"]:
         k = Matrix.Diagonal((q["Taille"][0], q["Taille"][2], q["Taille"][1], 1))
         for nom, data, c in decor[q["Nom"]]:
-            m = neon(q.get("Lueur") or ORANGE, rang=rangee(q["Cadre"][2])) if nom.endswith("Lumiere") else texture(os.path.join(T, "Forge_Tout" if q["Nom"] in forge else "Abysse_Tout" if q["Nom"] in abysse else "Decor_Tout"), q.get("Teinte") or (1, 1, 1))
+            m = neon(q.get("Lueur") or ORANGE, rang=rangee(q["Cadre"][2])) if nom.endswith("Lumiere") else texture(os.path.join(T, paquets.get(q["Nom"], "Decor_Tout")), q.get("Teinte") or (1, 1, 1))
             pose(data, cf(q["Cadre"]) @ k @ B @ Matrix.Translation(c) @ B.inverted(), m)
     for r in carte["Robots"]:
         for x in r["Segments"]:
