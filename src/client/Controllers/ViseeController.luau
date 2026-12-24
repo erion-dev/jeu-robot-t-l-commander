@@ -42,6 +42,7 @@ local marque: Frame -- croix qui s'ouvre quand un de nos coups porte
 local barres: { Frame } = {}
 local recul = 0 -- le viseur s'écarte d'un coup au tir, puis revient
 local ouverture = 0
+local vise = false -- un adversaire est au bout du viseur
 local pretAvant = true -- le canon était prêt à l'image d'avant
 local grandeur: UIScale
 local rayon = RaycastParams.new()
@@ -78,6 +79,21 @@ local function filtrer()
 	elseif arene then
 		murs.FilterDescendantsInstances = { arene }
 	end
+end
+
+-- Ce que touche le viseur est-il un robot adverse encore debout ?
+local function adverse(objet: Instance?): boolean
+	local robots = workspace:FindFirstChild("Robots")
+	local m = objet
+	while m and m.Parent ~= robots do
+		m = m.Parent
+	end
+	local mien = if racine then racine.Parent else nil
+	if not (m and mien) or m:GetAttribute("Detruit") then
+		return false
+	end
+	local camp = m:GetAttribute("Equipe") or 0
+	return camp == 0 or camp ~= mien:GetAttribute("Equipe")
 end
 
 -- Robot piloté et position de son canon ; nil quand on ne pilote pas.
@@ -143,9 +159,10 @@ function ViseeController.etat(charge: number)
 	local pret = charge >= 1
 	Habillage.remplir(jaugeTir, charge)
 	jaugeTir.Fond.Visible = not pret
-	reticule.Peindre(pret)
+	reticule.Peindre(pret, vise)
 	if pretAvant and not pret then
 		recul = 1
+		reticule.Tirer()
 	end
 	pretAvant = pret
 end
@@ -301,6 +318,7 @@ function ViseeController.suivre(r: BasePart, nouveauCanon: CFrame, corps: CFrame
 	local point = if touche then touche.Position else bouche + nouveauCanon.LookVector * PORTEE
 	local ecran, visible = camera:WorldToViewportPoint(point)
 	viseur.Visible = visible
+	vise = touche ~= nil and adverse(touche.Instance)
 	viseur.Position = UDim2.fromOffset(ecran.X, ecran.Y)
 	-- S'il le veut, le viseur du joueur s'écarte quand son robot court et quand il tire.
 	recul *= math.exp(-4.5 * dt)
@@ -357,8 +375,17 @@ function ViseeController.demarrer()
 		local t = v.ViseurToucheTaille / 100
 		marque.Visible = v.ViseurTouche
 		marque.Size = UDim2.fromOffset(large + 22 * t, large + 22 * t)
+		local forme = v.ViseurToucheForme
+		marque.Rotation = if forme == 1 or forme == 3 then 45 else 0
 		for i, b in barres do
-			b.Size = if i % 2 == 1 then UDim2.fromOffset(14 * t, 4 * t) else UDim2.fromOffset(4 * t, 14 * t)
+			local long, fin = 14 * t, 4 * t
+			if forme == 4 then
+				long, fin = 7 * t, 7 * t
+			elseif forme == 3 then
+				long, fin = fin, long
+			end
+			b.Size = if i % 2 == 1 then UDim2.fromOffset(long, fin) else UDim2.fromOffset(fin, long)
+			b.Rotation = if forme == 4 then 45 else 0
 		end
 	end)
 	gui.Parent = joueur:WaitForChild("PlayerGui")

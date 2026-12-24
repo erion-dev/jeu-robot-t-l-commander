@@ -26,7 +26,7 @@ assert(avec({ ViseurContour = true }).ViseurContour == 1 and avec({ ViseurContou
 
 local montres = {}
 for _, forme in Preferences.Formes do
-	for _, extra in { {}, { ViseurTaille = 300, ViseurEcart = 40, ViseurTrait = 10, ViseurLongueur = 30 }, { ViseurTaille = 50, ViseurEcart = 0, ViseurTrait = 1, ViseurLongueur = 2 }, { ViseurRotation = 35, ViseurPoint = 4 } } do
+	for _, extra in { {}, { ViseurTaille = 300, ViseurEcart = 40, ViseurTrait = 10, ViseurLongueur = 30 }, { ViseurTaille = 50, ViseurEcart = 0, ViseurTrait = 1, ViseurLongueur = 2 }, { ViseurRotation = 35, ViseurPoint = 4 }, { ViseurHauteur = 150, ViseurRotation = 20 }, { ViseurHauteur = 50 } } do
 		local x = table.clone(extra) :: any
 		x.ViseurForme = forme
 		local v = avec(x)
@@ -56,7 +56,7 @@ for _, forme in Preferences.Formes do
 			-- En s'écartant, un trait ne passe jamais par le centre.
 			assert(n < 1e-6 or p.X * p.VX + p.Y * p.VY > -1e-6, `{forme} : une pièce rentre au lieu de sortir`)
 		end
-		if forme ~= "Te" and forme ~= "Chevron" then
+		if forme ~= "Te" and forme ~= "Chevron" and forme ~= "DoubleChevron" then
 			assert(math.abs(sx) + math.abs(sy) < 1e-3 * #trace.Pieces * 100, `{forme} : pas centré ({sx}, {sy})`)
 		end
 	end
@@ -69,7 +69,7 @@ assert(image.ViseurAvecImage and Viseur.tracer(image).Image == 48 and #Viseur.tr
 local grande = avec({ ViseurAvecImage = true, ViseurImage = 4048495272, ViseurImageTaille = 1000, ViseurTaille = 300, ViseurPoint = 4 })
 assert(Viseur.tracer(grande).Image == 480 and Viseur.tracer(grande).Pieces[1].Large == 4)
 for _, forme in Preferences.Formes do
-	local vignette = Viseur.tracer(image, forme, 0.8)
+	local vignette = Viseur.tracer(Viseur.depart(image), forme, 0.8)
 	assert(vignette.Image == nil and #vignette.Pieces > 0 and vignette.Rayon <= 20, `{forme} : vignette de {vignette.Rayon}`)
 end
 for _, mauvaise in { 0, -5, 1.5, 0 / 0, math.huge, "123", 1e18, {} } :: { any } do
@@ -95,7 +95,7 @@ for i = 1, 400 do
 		end)())
 	end
 	local code = Viseur.code(v)
-	assert(#code < 110, `code trop long : {code}`)
+	assert(#code < 140, `code trop long : {code}`)
 	local lu = Viseur.lire(moi, "  " .. code:lower() .. " \n")
 	assert(lu, `illisible : {code}`)
 	for _, cle in Viseur.Cles do
@@ -113,6 +113,23 @@ assert(Viseur.lire(moi, "MR1.2.3.0").ViseurTaille == 100)
 for _, faux in { "", "MR1", "MR1.", "MR1.a.b.c", "MR2.1.1.1", "bonjour", "MR1.1.1", "MR1." .. ("9"):rep(400) } do
 	assert(Viseur.lire(moi, faux) == nil, `code accepté : {faux}`)
 end
+-- Étiré : un cercle devient plus haut que large, une branche s'allonge, rien ne s'écarte du centre.
+t = Viseur.tracer(avec({ ViseurForme = "Croix", ViseurHauteur = 150 }))
+assert(math.abs(t.Pieces[1].Large - 9) < 1e-6 and math.abs(t.Pieces[2].Large - 13.5) < 1e-6 and math.abs(t.Pieces[2].Y - 9.5 * 1.5) < 1e-6)
+t = Viseur.tracer(avec({ ViseurForme = "Cercle", ViseurHauteur = 50 }))
+assert(t.Pieces[1].Large == 26 and t.Pieces[1].Haut == 13)
+-- Viseurs tout faits : tous valables tels quels, et rien d'autre ne change.
+for i, m in Viseur.Modeles do
+	local v = Viseur.modele(moi, i)
+	assert(v.Souris == 2 and #Viseur.tracer(v).Pieces > 0)
+	for cle, x in m.Valeurs do
+		assert(v[cle] == x, `{m.Nom} : {cle} vaut {v[cle]}`)
+	end
+	table.insert(montres, { Nom = m.Nom, Trace = Viseur.tracer(v), Couleur = { Preferences.couleur(v) } })
+end
+-- Viseurs gardés : seulement des codes, et toujours trois places.
+local gardes = avec({ ViseursGardes = { Viseur.code(moi), "bonjour", 5, "MR1.1.2" } }).ViseursGardes
+assert(#gardes == 3 and gardes[1] == Viseur.code(moi) and gardes[2] == "" and gardes[3] == "" and #avec(nil).ViseursGardes == 3)
 assert(Viseur.lire(moi, "MR1.99.99.99.-5.1000.0.0").ViseurForme == "Rond")
 
 -- Couleur « Perso ».

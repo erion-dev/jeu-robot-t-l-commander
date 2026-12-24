@@ -32,7 +32,8 @@ local ICONES = { "Touches", "Camera", "Viseur", "Son" }
 local FORMES: { [string]: string } = {
 	Rond = "Rond", Croix = "Croix", CroixPoint = "Croix + point", Point = "Point", Cercle = "Cercle", Chevron = "Chevron", Te = "T",
 	Diagonale = "Diagonale", Lunette = "Lunette", Radar = "Radar", Hexagone = "Hexagone", Losange = "Losange", Triangle = "Triangle",
-	Crochets = "Crochets", Fleches = "Flèches",
+	Crochets = "Crochets", Fleches = "Flèches", Carre = "Carré", Cible = "Cible", Etoile = "Étoile", Arcs = "Arcs", Trident = "Trident",
+	Graduee = "Graduée", Points = "Points", DoubleChevron = "Chevrons", Helice = "Hélice", Arachnide = "Arachnide",
 }
 local GALERIE = {
 	"ViseurAraignee", "ViseurGriffes", "ViseurEngrenage", "ViseurNoyau", "ViseurPilote", "ViseurCible", "ViseurPrecision", "ViseurLames",
@@ -415,8 +416,8 @@ local function mettreImage(texte: string, teintee: boolean)
 	dire(`Image mise : {fiche.Name}`)
 end
 
--- Une ligne de pastilles de couleur. `pareil` : la première case garde la couleur du viseur.
-local function palette(page: ScrollingFrame, cle: string, texte: string, pareil: boolean)
+-- Une ligne de pastilles de couleur. `pareil` : la première case ne change rien.
+local function palette(page: ScrollingFrame, cle: string, texte: string, pareil: boolean, utile: (() -> boolean)?)
 	local f = ligne(page, 74)
 	ecrire(f, texte, 17, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 22))
 	local cases: { string } = if pareil then { Preferences.Pareil } else {}
@@ -424,11 +425,16 @@ local function palette(page: ScrollingFrame, cle: string, texte: string, pareil:
 		table.insert(cases, c.Nom)
 	end
 	local pas = 464 / #cases
+	if utile then
+		table.insert(relire, function()
+			f.Visible = utile()
+		end)
+	end
 	for i, nom in cases do
 		-- Une couleur se montre telle quelle : un carré uni, sans relief.
 		local b = Instance.new("TextButton")
 		b.Name = nom
-		b.Position, b.Size = UDim2.fromOffset(12 + (i - 1) * pas, 33), UDim2.fromOffset(32, 32)
+		b.Position, b.Size = UDim2.fromOffset(12 + (i - 1) * pas, 34), UDim2.fromOffset(28, 30)
 		b.BackgroundColor3 = if nom == Preferences.Pareil then GRIS else BLANC
 		b.BorderSizePixel = 0
 		b.FontFace, b.TextSize = P.Choc, 22
@@ -530,6 +536,60 @@ local function viseur(page: ScrollingFrame)
 		return b.Objet, b.Choisi
 	end
 
+	intertitre(page, "TOUT FAITS")
+	local faits = ligne(page, 10 + math.ceil(#Viseur.Modeles / 5) * 64 + 4)
+	for i, modele in Viseur.Modeles do
+		local b = case(faits, i, function()
+			prendre(Viseur.modele(PreferencesController.valeurs(), i))
+		end)
+		local dessin = Instance.new("Frame")
+		dessin.BackgroundTransparency = 1
+		dessin.Size = UDim2.new(1, 0, 1, -18)
+		dessin.Parent = b
+		Habillage.centrer(ecrire(b, modele.Nom, 14, UDim2.new(0, 0, 1, -21), UDim2.new(1, 0, 0, 16)))
+		Reticule.dessiner(dessin, Viseur.modele(PreferencesController.valeurs(), i), nil, 0.66)
+	end
+
+	intertitre(page, "MES VISEURS")
+	for i = 1, Preferences.Gardes do
+		local f = ligne(page, 52)
+		local vue = Instance.new("Frame")
+		vue.Position, vue.Size = UDim2.fromOffset(8, 5), UDim2.fromOffset(72, 42)
+		vue.BackgroundColor3 = C.Noir
+		vue.BorderSizePixel = 0
+		vue.ClipsDescendants = true
+		vue.Parent = f
+		local nom = ecrire(f, "", 17, UDim2.fromOffset(92, 0), UDim2.new(1, -300, 1, 0))
+		local utiliser = bouton(f, "REPRENDRE", UDim2.new(1, -204, 0.5, -16), UDim2.fromOffset(96, 32), Accent, function()
+			local neuf = Viseur.lire(PreferencesController.valeurs(), v().ViseursGardes[i])
+			if neuf then
+				prendre(neuf)
+			end
+		end)
+		bouton(f, "GARDER", UDim2.new(1, -102, 0.5, -16), UDim2.fromOffset(88, 32), GRIS, function()
+			v().ViseursGardes[i] = Viseur.code(PreferencesController.valeurs())
+			PreferencesController.changer()
+			rafraichir()
+			dire(`Viseur gardé à la place {i}.`)
+		end)
+		local peint: string? = nil
+		table.insert(relire, function()
+			local code = v().ViseursGardes[i]
+			if code == peint then
+				return
+			end
+			peint = code
+			local garde = if code ~= "" then Viseur.lire(PreferencesController.valeurs(), code) else nil
+			nom.Text = if garde then `Viseur {i}` else `Place {i} : libre`
+			nom.TextColor3 = if garde then BLANC else PALE
+			utiliser.Objet.Visible = garde ~= nil
+			vue.Visible = garde ~= nil
+			if garde then
+				Reticule.dessiner(vue, garde, nil, 0.7)
+			end
+		end)
+	end
+
 	intertitre(page, "FORME")
 	local formes = ligne(page, 10 + math.ceil(#Preferences.Formes / 5) * 64 + 4)
 	for i, forme in Preferences.Formes do
@@ -619,8 +679,12 @@ local function viseur(page: ScrollingFrame)
 	intertitre(page, "COULEUR")
 	palette(page, "ViseurCouleur", "Couleur du viseur", false)
 	palette(page, "ViseurPointCouleur", "Couleur du point au centre", true)
+	palette(page, "ViseurEnnemi", "Couleur quand je vise un robot", true)
+	palette(page, "ViseurContourCouleur", "Couleur du contour", true, function()
+		return v().ViseurContour > 0 and not image()
+	end)
 	local function perso(): boolean
-		return v().ViseurCouleur == "Perso" or v().ViseurPointCouleur == "Perso"
+		return v().ViseurCouleur == "Perso" or v().ViseurPointCouleur == "Perso" or v().ViseurEnnemi == "Perso" or v().ViseurContourCouleur == "Perso"
 	end
 	curseur(page, "ViseurTeinte", "Ma couleur", function(x)
 		return `{x}°`
@@ -657,20 +721,34 @@ local function viseur(page: ScrollingFrame)
 	curseur(page, "ViseurContour", "Contour", rien, function()
 		return not image()
 	end)
+	curseur(page, "ViseurHauteur", "Hauteur", pour, forme)
+	curseur(page, "ViseurHalo", "Halo lumineux", function(x)
+		return if x == 0 then "NON" else `{x} %`
+	end, function()
+		return not image()
+	end)
 
 	intertitre(page, "MOUVEMENT")
 	curseur(page, "ViseurRotation", "Inclinaison", function(x)
 		return `{x}°`
 	end)
 	curseur(page, "ViseurTourne", "Tourne tout seul", rien)
-	curseur(page, "ViseurBouge", "S'écarte en action", function(x)
+	local part = function(x: number)
 		return if x == 0 then "NON" else `{x} %`
-	end)
+	end
+	curseur(page, "ViseurBouge", "S'écarte en action", part)
+	curseur(page, "ViseurRecul", "Saute quand je tire", part)
+	curseur(page, "ViseurBat", "Bat comme un cœur", part)
 
 	intertitre(page, "EN COMBAT")
 	bascule(page, "ViseurGris", "Devient gris pendant la recharge")
-	bascule(page, "ViseurTouche", "Croix quand un de mes coups touche")
-	curseur(page, "ViseurToucheTaille", "Taille de cette croix", pour, function()
+	bascule(page, "ViseurTouche", "Marque quand un de mes coups touche")
+	curseur(page, "ViseurToucheForme", "Sa forme", function(x)
+		return Viseur.Touches[x]
+	end, function()
+		return v().ViseurTouche
+	end)
+	curseur(page, "ViseurToucheTaille", "Sa taille", pour, function()
 		return v().ViseurTouche
 	end)
 end

@@ -188,6 +188,18 @@ for id, bonne in { [4048495272] = true, [777777] = false, [Assets.Viseurs.Viseur
 	ecran.actif(code, false)
 	assert(v().ViseurForme == "Radar" and v().ViseurAvecImage == bonne and v().ViseurImageCouleur, `code avec l'image {id}`)
 end
+-- Un viseur gardé revient tel quel, et « Viseur de départ » ne l'efface pas.
+do
+	v().ViseursGardes = { "", "", "" }
+	appuyer(cadre, "Au hasard")
+	appuyer(ligneDe("Place 2 : libre"), "GARDER")
+	local mien = Viseur.code(v())
+	assert(v().ViseursGardes[2] == mien and v().ViseursGardes[1] == "")
+	appuyer(cadre, "Viseur de départ")
+	assert(Viseur.code(v()) ~= mien)
+	appuyer(ligneDe("Viseur 2"), "REPRENDRE")
+	assert(Viseur.code(v()) == mien)
+end
 appuyer(cadre, "Au hasard")
 assert(avis():find("s'applique", 1, true), "l'alerte reste alors que tout va bien")
 photo("Au hasard", 0)
@@ -197,9 +209,11 @@ for _, x in { { ViseurAvecImage = true, ViseurImage = Assets.Viseurs.ViseurGriff
 		v()[cle] = valeur
 	end
 	vraies.changer()
-	photo("Images", 260)
-	photo("Couleur", 550)
-	photo("Traits", 960)
+	photo("Faits", 0)
+	photo("Formes", 420)
+	photo("Images", 800)
+	photo("Couleur", 1090)
+	photo("Traits", 1600)
 	photo("Combat", 5000)
 	v().ViseurAvecImage = false
 end

@@ -40,6 +40,14 @@ export type Valeurs = {
 	ViseurGris: boolean,
 	ViseurTouche: boolean,
 	ViseurToucheTaille: number,
+	ViseurToucheForme: number, -- 1 à 4 : Viseur.Touches
+	ViseurContourCouleur: string, -- « Pareil » : noir, ou blanc sous un viseur sombre
+	ViseurEnnemi: string, -- couleur quand on vise un robot ; « Pareil » : ne change pas
+	ViseurHalo: number,
+	ViseurBat: number, -- il grossit et rétrécit doucement
+	ViseurRecul: number, -- il saute quand on tire
+	ViseurHauteur: number, -- étiré : plus haut que large, ou l'inverse
+	ViseursGardes: { string }, -- codes des trois viseurs que le joueur garde ; "" : place libre
 	Volume: number,
 	ListeTouches: boolean,
 	BoutonsTactiles: number,
@@ -71,7 +79,7 @@ Preferences.Actions = {
 -- Formes et couleurs : toujours ajouter à la fin, un code de viseur (`Viseur.code`) les donne par leur rang.
 Preferences.Formes = {
 	"Rond", "Croix", "CroixPoint", "Point", "Cercle", "Chevron", "Te", "Diagonale", "Lunette", "Radar", "Hexagone", "Losange", "Triangle",
-	"Crochets", "Fleches",
+	"Crochets", "Fleches", "Carre", "Cible", "Etoile", "Arcs", "Trident", "Graduee", "Points", "DoubleChevron", "Helice", "Arachnide",
 }
 -- Couleurs du viseur : nom gardé, couleur montrée. « Perso » vient de ViseurTeinte, ViseurVif et ViseurClair ; « ArcEnCiel » change sans arrêt.
 Preferences.Couleurs = {
@@ -86,8 +94,14 @@ Preferences.Couleurs = {
 	{ Nom = "Violet", R = 160, V = 90, B = 255 },
 	{ Nom = "Perso", R = 255, V = 255, B = 255 },
 	{ Nom = "ArcEnCiel", R = 255, V = 70, B = 70 },
+	{ Nom = "Or", R = 255, V = 196, B = 64 },
+	{ Nom = "Menthe", R = 120, V = 255, B = 205 },
+	{ Nom = "Bleu", R = 60, V = 110, B = 255 },
 }
 Preferences.Pareil = "Pareil" -- le point central garde la couleur du viseur
+-- Les couleurs qui peuvent rester « pareilles ».
+Preferences.Secondes = { "ViseurPointCouleur", "ViseurContourCouleur", "ViseurEnnemi" }
+Preferences.Gardes = 3 -- viseurs qu'un joueur peut garder
 
 Preferences.ImageMax = 1e15 -- un identifiant Roblox reste bien en dessous
 
@@ -113,6 +127,11 @@ Preferences.Nombres = {
 	ViseurBouge = { Defaut = 0, Min = 0, Max = 100, Pas = 10 },
 	ViseurToucheTaille = { Defaut = 100, Min = 50, Max = 200, Pas = 10 },
 	ViseurOpacite = { Defaut = 100, Min = 20, Max = 100, Pas = 5 },
+	ViseurToucheForme = { Defaut = 1, Min = 1, Max = 4, Pas = 1 },
+	ViseurHalo = { Defaut = 0, Min = 0, Max = 100, Pas = 10 },
+	ViseurBat = { Defaut = 0, Min = 0, Max = 100, Pas = 10 },
+	ViseurRecul = { Defaut = 0, Min = 0, Max = 100, Pas = 10 },
+	ViseurHauteur = { Defaut = 100, Min = 50, Max = 150, Pas = 5 },
 	Volume = { Defaut = 100, Min = 0, Max = 100, Pas = 5 },
 	BoutonsTactiles = { Defaut = 100, Min = 70, Max = 140, Pas = 5 },
 } :: { [string]: { Defaut: number, Min: number, Max: number, Pas: number } }
@@ -204,14 +223,25 @@ function Preferences.valider(x: any): Valeurs
 		v[cle] = if type(source[cle]) == "boolean" then source[cle] else defaut
 	end
 	v.ViseurForme = if table.find(Preferences.Formes, source.ViseurForme) then source.ViseurForme else Preferences.Formes[1]
-	v.ViseurCouleur, v.ViseurPointCouleur = Preferences.Couleurs[1].Nom, Preferences.Pareil
+	v.ViseurCouleur = Preferences.Couleurs[1].Nom
+	for _, cle in Preferences.Secondes do
+		v[cle] = Preferences.Pareil
+	end
 	for _, c in Preferences.Couleurs do
 		if c.Nom == source.ViseurCouleur then
 			v.ViseurCouleur = c.Nom
 		end
-		if c.Nom == source.ViseurPointCouleur then
-			v.ViseurPointCouleur = c.Nom
+		for _, cle in Preferences.Secondes do
+			if c.Nom == source[cle] then
+				v[cle] = c.Nom
+			end
 		end
+	end
+	local gardes: any = if type(source.ViseursGardes) == "table" then source.ViseursGardes else {}
+	v.ViseursGardes = {}
+	for i = 1, Preferences.Gardes do
+		local code = tostring(gardes[i])
+		v.ViseursGardes[i] = if #code <= 200 and code:match("^MR1%.[%d%.%-]+$") then code else ""
 	end
 	local image = source.ViseurImage
 	v.ViseurImage = if type(image) == "number" and image >= 1 and image < Preferences.ImageMax and image % 1 == 0 then image else 0

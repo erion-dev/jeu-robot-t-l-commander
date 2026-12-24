@@ -74,7 +74,7 @@ Modifs.Canons = {
 	},
 	Pompe = {
 		Nom = "Canon à pompe", Plus = "3 décharges terribles de près", Moins = "Presque rien de loin, pas de rayon", Balles = true, Vitesse = 520,
-		Coups = 3, Ecart = 0.42, Plombs = 8, Gerbe = 0.055, Loin = { 22, 62, 0.3 }, Force = 0.31, Rayon = 1, Poussee = 0.75, Recharge = 6.5, Gros = 0.6,
+		Coups = 3, Ecart = 0.42, Plombs = 8, Gerbe = 0.055, Loin = { 20, 58, 0.3 }, Force = 0.25, Rayon = 1, Poussee = 0.75, Recharge = 6.5, Gros = 0.6,
 	},
 	Precision = {
 		Nom = "Canon de précision", Plus = "Une balle énorme qui perce la garde", Moins = "Un seul tir, pas de rayon", Balles = true, Vitesse = 1100,
