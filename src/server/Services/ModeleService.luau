@@ -24,18 +24,22 @@ local TelecommandeFiche = require(Shared.Film.TelecommandeFiche)
 
 local ModeleService = {}
 
-local ESSAIS = 3
+local ESSAIS = 3 -- avant de dire aux écrans de faire sans
+local DOUTE = 20 -- secondes entre deux essais ensuite
+
+-- Dans l'ordre où l'on en a besoin : le hangar et les robots d'abord.
+local ORDRE = { "Arachnide", "Decor", "Chassis", "Modifs", "Telecommande", "Armes", "Forge", "Abysse", "Banquise", "Gare", "Boss" }
+local FICHES: { [string]: any } = {
+	Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche,
+	Gare = GareFiche, Telecommande = TelecommandeFiche, Modifs = ModifsFiche, Boss = BossFiche, Chassis = ChassisFiche,
+}
 
 local function telecharger(nom: string, id: number): Instance?
-	for essai = 1, ESSAIS do
-		local ok, resultat = pcall(InsertService.LoadAsset, InsertService, id)
-		if ok then
-			return resultat
-		end
-		warn(`[ModeleService] {nom} ({id}), essai {essai} : {resultat}`)
-		task.wait(essai * 2)
+	local ok, resultat = pcall(InsertService.LoadAsset, InsertService, id)
+	if not ok then
+		warn(`[ModeleService] {nom} ({id}) : {resultat}`)
 	end
-	return nil
+	return if ok then resultat else nil
 end
 
 local function habiller(piece: MeshPart, nom: string, couleurs: any)
@@ -53,13 +57,35 @@ local function habiller(piece: MeshPart, nom: string, couleurs: any)
 end
 
 local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: any): Folder?
-	local importees = {}
+	local parts: { MeshPart } = {}
+	local vues = {}
 	for _, d in contenu:GetDescendants() do
 		if d:IsA("MeshPart") then
-			importees[d.Name] = d
+			table.insert(parts, d)
+			table.insert(vues, { Nom = d.Name, CFrame = d.CFrame, Size = d.Size })
 		end
 	end
-	local ok, pieces, erreur = pcall(Assemblage.normaliser, fiche.Pieces, importees :: any)
+	-- Une pièce mal nommée est retrouvée par sa place ; une pièce introuvable manque, mais les autres se montrent.
+	local importees: { [string]: MeshPart } = {}
+	local presentes = {}
+	local numeros = Assemblage.apparier(fiche.Pieces, vues)
+	for _, fichePiece in fiche.Pieces do
+		local i = numeros[fichePiece.Nom]
+		if i then
+			importees[fichePiece.Nom] = parts[i]
+			table.insert(presentes, fichePiece)
+			if parts[i].Name ~= fichePiece.Nom then
+				warn(`[ModeleService] {nom} : {fichePiece.Nom} s'appelait {parts[i].Name}`)
+				parts[i].Name = fichePiece.Nom
+			end
+		else
+			warn(`[ModeleService] {nom} : {fichePiece.Nom} est introuvable`)
+		end
+	end
+	if #presentes < 3 then
+		return nil
+	end
+	local ok, pieces, erreur = pcall(Assemblage.normaliser, presentes, importees :: any)
 	if not ok then
 		warn(`[ModeleService] {nom} : {pieces}`)
 		return nil
@@ -69,8 +95,9 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 	end
 	local dossier = Instance.new("Folder")
 	dossier.Name = nom
-	for _, fichePiece in fiche.Pieces do
-		local piece = importees[fichePiece.Nom] :: MeshPart
+	dossier:SetAttribute("Pieces", #presentes) -- les écrans savent quand tout est arrivé
+	for _, fichePiece in presentes do
+		local piece = importees[fichePiece.Nom]
 		piece:ClearAllChildren()
 		piece.Anchored = true
 		piece.CanCollide = false
@@ -123,18 +150,26 @@ function ModeleService.charger()
 		end
 	end
 	peintures.Parent = ReplicatedStorage
-	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche, Telecommande = TelecommandeFiche, Modifs = ModifsFiche, Boss = BossFiche, Chassis = ChassisFiche } :: { [string]: any } do
+	for _, nom in ORDRE do
 		task.spawn(function()
-			local contenu = telecharger(nom, (Assets.Modeles :: any)[nom])
-			if not contenu then
-				warn(`[ModeleService] {nom} restera invisible : modèle introuvable`)
-				return
+			local essai = 0
+			while true do
+				essai += 1
+				local contenu = telecharger(nom, (Assets.Modeles :: any)[nom])
+				local modele = if contenu then preparer(nom, contenu, FICHES[nom], Arachnide.Couleurs) else nil
+				if contenu then
+					contenu:Destroy()
+				end
+				if modele then
+					dossier:SetAttribute(nom, nil)
+					modele.Parent = dossier
+					return
+				end
+				if essai == ESSAIS then
+					dossier:SetAttribute(nom, "Absent") -- personne ne l'attend plus ; s'il arrive, il se montrera
+				end
+				task.wait(if essai < ESSAIS then essai else DOUTE)
 			end
-			local modele = preparer(nom, contenu, fiche, Arachnide.Couleurs)
-			if modele then
-				modele.Parent = dossier
-			end
-			contenu:Destroy()
 		end)
 	end
 end

@@ -15,7 +15,7 @@ Les textures assets/textures/<Nom>_<Jeu>_<Genre>.png donnent assets/Surfaces.mod
 
 CreatorUserId : tools/roblox.json. Clé : variable ROBLOX_API_KEY, jamais affichée.
 """
-import json, os, re, sys, time, urllib.error, urllib.request, uuid
+import json, os, re, struct, sys, time, urllib.error, urllib.request, uuid
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -77,6 +77,31 @@ def images(dossier, motif):
     return jeux
 
 
+def noms_justes(chemin):
+    """Dans un GLB, chaque forme doit porter le nom de sa pièce : Roblox nomme parfois une pièce d'après sa forme, et le jeu ne la reconnaît plus."""
+    with open(chemin, "rb") as f:
+        b = f.read()
+    n = struct.unpack("<I", b[12:16])[0]
+    arbre = json.loads(b[20:20 + n])
+    porteurs = {}
+    for x in arbre["nodes"]:
+        if "mesh" in x:
+            if x["mesh"] in porteurs:
+                sys.exit(f"{x['name']} et {porteurs[x['mesh']]} partagent la même forme : il en faut une chacune.")
+            porteurs[x["mesh"]] = x["name"]
+    faux = [i for i, nom in porteurs.items() if re.sub(r"\.\d+$", "", arbre["meshes"][i].get("name", "")) != nom]
+    if not faux:
+        return
+    for i in faux:
+        print(f"forme {arbre['meshes'][i].get('name')} renommée {porteurs[i]}")
+        arbre["meshes"][i]["name"] = f"{porteurs[i]}.001"
+    texte = json.dumps(arbre, separators=(",", ":")).encode()
+    texte += b" " * (-len(texte) % 4)
+    reste = b[20 + n:]
+    with open(chemin, "wb") as f:
+        f.write(b[:4] + struct.pack("<II", 2, 20 + len(texte) + len(reste)) + struct.pack("<I", len(texte)) + b[16:20] + texte + reste)
+
+
 def matieres(choisies):
     variantes = os.path.join(ROOT, "assets", "variantes")
     os.makedirs(variantes, exist_ok=True)
@@ -86,8 +111,26 @@ def matieres(choisies):
             json.dump({"ClassName": "MaterialVariant", "Properties": {"BaseMaterial": base, "StudsPerTile": studs, **cartes}}, f, indent=2)
 
 
+# Les seules peintures en 2048 points : ce qu'on voit en grand ou de tout près. Le reste, et tous les reliefs, en 1024 : quatre fois moins
+# à télécharger avant de voir le jeu, sans différence à l'écran.
+GRANDES = re.compile(r"^(Arachnide_Pattes|Arachnide_Tronc|Decor_Tout|Forge_Tout|Abysse_Tout|Banquise_Tout|Gare_Tout)_Couleur\.png$")
+
+
+def alleger(dossier, motif):
+    from PIL import Image
+    for nom in sorted(os.listdir(dossier)):
+        if not re.fullmatch(rf"(?:{motif})_(Couleur|Relief)\.png", nom) or GRANDES.match(nom):
+            continue
+        chemin = os.path.join(dossier, nom)
+        image = Image.open(chemin)
+        if image.width > 1024:
+            image.convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS if nom.endswith("Couleur.png") else Image.Resampling.BOX).save(chemin, optimize=True)
+            print(f"{nom} : 1024 points")
+
+
 def textures(motif):
     dossier = os.path.join(ROOT, "assets", "textures")
+    alleger(dossier, motif)
     jeux = images(dossier, motif)
     surfaces = os.path.join(ROOT, "assets", "Surfaces.model.json")
     with open(surfaces, encoding="utf-8") as f:
@@ -141,6 +184,7 @@ def main():
         texte = f.read()
     if not re.search(rf"\b{nom} = \d+", texte):
         sys.exit(f"{nom} n'est pas dans Assets.luau.")
+    noms_justes(os.path.join(ROOT, "assets", "models", f"{nom}.glb"))
     numero = envoyer(os.path.join(ROOT, "assets", "models", f"{nom}.glb"), "Model", f"Robot {nom}", "model/gltf-binary")
     with open(assets, "w", encoding="utf-8") as f:
         f.write(re.sub(rf"\b{nom} = \d+", f"{nom} = {numero}", texte))

@@ -63,7 +63,7 @@ function Plateau.isoler(gui: ScreenGui, apres: Apres)
 	end)
 	local eteints: { ScreenGui } = {}
 	for _, g in joueur:WaitForChild("PlayerGui"):GetChildren() do
-		if g:IsA("ScreenGui") and g ~= gui and g.Name ~= "TouchGui" and g.Enabled then
+		if g:IsA("ScreenGui") and g ~= gui and g.Name ~= "TouchGui" and g.Name ~= "Chargement" and g.Enabled then
 			g.Enabled = false
 			table.insert(eteints, g)
 		end

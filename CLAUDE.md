@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau`, `surchauffe.test.luau`, `demolition.test.luau`, `geant.test.luau`, `chasse.test.luau`, `pieges.test.luau`, `capacites.test.luau`, `equilibre.test.luau`, `effets.test.luau` et `appareil.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau`, `surchauffe.test.luau`, `demolition.test.luau`, `geant.test.luau`, `chasse.test.luau`, `pieges.test.luau`, `capacites.test.luau`, `equilibre.test.luau`, `effets.test.luau`, `modeles.test.luau` et `appareil.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -62,7 +62,18 @@
 - `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
   du joueur et des robots ; portails, événement `RetourHangar`). Un robot n'existe que dans une arène. Les pièces du décor y sont des boîtes
   invisibles (`Contour`) ; `DecorController` pose les vraies formes, lampes, ciel et portails sur chaque écran, seulement pour la carte où l'on est.
-- Écran noir du voyage : court (0,1 s au plus, `voyage.test`). `DecorController` construit le décor d'avance et par petits paquets (`preparer` : dès qu'on lance une partie ou qu'on approche d'un
+- Chargement (l'utilisateur a vu deux robots mélangés, des customisations très lentes et des cartes réduites à leur sol : la version 0.34.0 attendait 15 s, à chaque robot et à
+  chaque décor, un modèle qui n'arrivait pas). Règles :
+  - Personne n'attend un modèle 3D avec `WaitForChild` : toujours `Modeles` (client). `Modeles.la` n'attend jamais ; `attendre` compte une seule fois pour toute la partie ; `guetter`
+    refait le robot ou le décor quand le modèle arrive en retard ; `telecharger` va chercher formes et peintures d'avance (le garage dès que le hangar est ouvert, une carte dès le vote).
+  - `AnimationController.rhabiller` : l'ancien robot reste entier jusqu'à ce que le neuf soit prêt, puis l'un remplace l'autre dans la même image ; seul le dernier clic compte.
+  - `ModeleService` charge en premier, réessaie toujours, annonce `Absent` après trois échecs, et retrouve par sa place une pièce mal nommée (`Assemblage.apparier`). Dans un GLB, chaque
+    forme porte le nom de sa pièce (`envoyer_modele.py` y veille).
+  - On n'ouvre une carte qu'une fois son décor téléchargé, derrière l'écran de chargement (`src/premier/Ecran`, dans ReplicatedFirst : montré avant tout le reste ; ses mots n'apparaissent
+    qu'après 0,35 s) ; 25 s au plus au lancement, 12 s en voyage.
+  - Peintures : 2048 points seulement pour l'arachnide et les décors, 1024 ailleurs et pour tous les reliefs (`envoyer_modele.py` les réduit).
+  - Tests : `modeles.test` (noms changés, pièce perdue, pannes), `voyage.test` (modèle en retard, absent, lent), `geant.test echange` (changer de robot : une seule image à chaque instant).
+- Écran du voyage : court (0,6 s au plus quand tout est là, `voyage.test`). `DecorController` construit le décor d'avance et par petits paquets (`preparer` : dès qu'on lance une partie ou qu'on approche d'un
   portail), et l'écran se rouvre dès qu'on est arrivé (`Liste.dessus`, qui suit la taille de la carte : jamais de distance écrite en dur). Un décor en panne ne laisse jamais l'écran noir.
 - `Relief` (pur) : où l'on peut marcher et par où passer ; le robot IA s'en sert (un par arène, `Niveau_<carte>`), le test aussi.
 - Décor : `python3 tools/modeles/decor.py` (`--formes image.png` : sans textures, rapide) puis `envoyer_modele.py Decor`. Les géants de la fonderie : `tools/modeles/forge.py`, puis

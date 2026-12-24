@@ -11,6 +11,7 @@ local Fiche = require(Robots.ArachnideFiche)
 local Membre = require(Robots.Membre)
 local Taille = require(Robots.Taille)
 local EffetsController = require(script.Parent.EffetsController)
+local Modeles = require(script.Parent.Modeles)
 local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
 
@@ -133,7 +134,7 @@ local function dessiner(fiche: Instance)
 		pieces = montees
 	else
 		local cote = fiche:GetAttribute("Cote") :: string?
-		local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild(if cote then "Arachnide" else "Armes", 120)
+		local source = if cote then RobotPieces.source("Arachnide") else Modeles.attendre("Armes", 120)
 		if not (source and fiche.Parent) then
 			return
 		end

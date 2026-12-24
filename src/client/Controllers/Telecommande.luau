@@ -10,6 +10,7 @@ local Ouverture = require(Shared.Film.Ouverture)
 local Posture = require(Shared.Film.Posture)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
 local Habillage = require(script.Parent.Habillage)
+local Modeles = require(script.Parent.Modeles)
 local RobotPieces = require(script.Parent.RobotPieces)
 
 local Telecommande = {}
@@ -68,7 +69,7 @@ end
 
 -- Copie de la télécommande, `k` fois sa taille ; nil si le modèle n'arrive pas.
 function Telecommande.prendre(k: number): Tele?
-	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild("Telecommande", 6)
+	local source = Modeles.attendre("Telecommande", 6)
 	if not source then
 		return nil
 	end
@@ -76,12 +77,9 @@ function Telecommande.prendre(k: number): Tele?
 	modele.Name = "Telecommande"
 	local morceaux: { Morceau } = {}
 	for _, fiche in Fiche.Pieces do
-		local piece = source:WaitForChild(fiche.Nom, 4) :: BasePart?
+		local piece = source:FindFirstChild(fiche.Nom) :: BasePart?
 		if not piece then
 			return nil
-		end
-		if piece:GetAttribute("Texturee") then
-			piece:WaitForChild("Surface", 4)
 		end
 		local place = piece:GetAttribute("Place") :: CFrame
 		for _, cote in if fiche.Segment == "Manche" then { 1, -1 } else { 0 } do

@@ -4,6 +4,7 @@
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -23,14 +24,18 @@ local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
 local Annonce = require(script.Parent.Annonce)
 local Appareil = require(script.Parent.Appareil)
 local Habillage = require(script.Parent.Habillage)
+local Modeles = require(script.Parent.Modeles)
 local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
-local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
+local Ecran = require(ReplicatedFirst.Premier.Ecran)
 
 local DecorController = {}
 
-local ATTENTE = 5 -- secondes d'écran noir au plus, le temps que le décor arrive
+local ATTENTE = { Debut = 25, Voyage = 12 } -- secondes au plus derrière l'écran de chargement, le temps que tout se télécharge
+local MODELES = { Debut = 20, Voyage = 8 } -- dont, au plus, à attendre les modèles du serveur : après, le décor se monte sans, puis se refait
+local PEINDRE = 0.2 -- secondes laissées à l'écran pour dessiner un décor neuf avant de le montrer
+local MOTS = 0.35 -- secondes avant d'y écrire quelque chose : plus court, on ne voit qu'un fondu
 local LEGER = Appareil.leger()
 Appareil.suivre(function(x: boolean)
 	LEGER = x
@@ -60,6 +65,8 @@ type Prete = {
 	Rangs: { Pieces: Rang, Robots: { [number]: Rang }, Lampes: Rang, Coulees: Rang, Gerbes: Rang },
 	Train: { { Part: BasePart, Place: CFrame } },
 	Feux: { BasePart },
+	Vue: boolean?, -- déjà montré une fois
+	Manque: string?, -- un modèle que le serveur n'a pas encore : le décor sera refait quand il arrivera
 	Casses: { [number]: boolean }, -- pièces que le boss a cassées : elles ne bougent plus toutes seules
 }
 type Rang = { [number]: { BasePart } }
@@ -97,6 +104,7 @@ end
 -- Le rideau disparaît d'un coup : une scène met son propre noir devant.
 function DecorController.lever()
 	rideau.BackgroundTransparency = 1
+	Ecran.cacher(0.25)
 end
 
 -- Décor de la carte où l'on est ; nil : pas encore construit.
@@ -192,19 +200,51 @@ function DecorController.arene(): boolean
 	return DecorController.carte().Nom ~= Liste.Accueil
 end
 
--- Un modèle du décor, toutes ses pièces arrivées ; nil : introuvable.
-local function charger(nom: string, pieces: { any }): Instance?
-	local modeles = ReplicatedStorage:WaitForChild("ModelesRobots")
-	local source = modeles:WaitForChild(nom, 60)
-	if source then
-		for _, fiche in pieces do
-			local piece = source:WaitForChild(fiche.Nom, 30)
-			if piece and piece:GetAttribute("Texturee") then
-				piece:WaitForChild("Surface", 30)
+-- Les modèles 3D dont cette carte a besoin : le décor commun, les grandes pièces de certaines arènes, les robots géants.
+local modeles: { [string]: { string } } = {}
+local function modelesDe(c: Plan.Carte): { string }
+	local liste = modeles[c.Nom]
+	if not liste then
+		liste = { "Decor" }
+		local voulus: { [string]: boolean } = {}
+		for _, p in c.Pieces do
+			voulus[p.Nom] = true
+		end
+		for nom, fiche in { Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche } :: { [string]: any } do
+			for _, x in fiche.Pieces do
+				if voulus[x.Segment] then
+					table.insert(liste, nom)
+					break
+				end
 			end
 		end
+		if #c.Robots > 0 then
+			table.insert(liste, "Arachnide")
+		end
+		modeles[c.Nom] = liste
 	end
-	return source
+	return liste
+end
+
+-- Ce qu'il faut avoir téléchargé avant de montrer cette carte : son décor, et les robots qu'on y croise.
+local function contenu(c: Plan.Carte): { string }
+	local liste = table.clone(modelesDe(c))
+	for _, nom in if c.Nom == Liste.Accueil then { "Arachnide" } else { "Arachnide", "Chassis", "Modifs" } do
+		if not table.find(liste, nom) then
+			table.insert(liste, nom)
+		end
+	end
+	return liste
+end
+
+-- Part de cette carte déjà téléchargée, de 0 à 1. Ce que le serveur n'a pas n'empêche pas d'ouvrir.
+local function telechargee(c: Plan.Carte): number
+	local fait, liste = 0, contenu(c)
+	for _, nom in liste do
+		Modeles.telecharger(nom, true)
+		fait += if Modeles.perdu(nom) then 1 else Modeles.part(nom)
+	end
+	return fait / #liste
 end
 
 -- Copie d'une pièce, agrandie de `k` dans le repère `cadre`.
@@ -593,22 +633,17 @@ local function construire(c: Plan.Carte): Prete
 			task.wait()
 		end
 	end
-	local source = charger("Decor", DecorFiche.Pieces)
-	if source then
-		-- Les grandes pièces de la fonderie et des abysses ont leur modèle : on ne l'attend que pour y aller.
-		local sources = { source }
-		for nom, fiche in { Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche } :: { [string]: any } do
-			local utile = false
-			for _, x in fiche.Pieces do
-				for _, p in c.Pieces do
-					utile = utile or p.Nom == x.Segment
-				end
-			end
-			local modele = if utile then charger(nom, fiche.Pieces) else nil
-			if modele then
-				table.insert(sources, modele)
-			end
+	local sources: { Instance } = {}
+	Modeles.attendreTous(modelesDe(c), if premiere then MODELES.Debut else MODELES.Voyage)
+	for _, nom in modelesDe(c) do
+		local modele = Modeles.la(nom)
+		if not modele then
+			prete.Manque = nom
+		elseif nom ~= "Arachnide" then
+			table.insert(sources, modele)
 		end
+	end
+	if #sources > 0 then
 		local parNom: { [string]: { Instance } } = {}
 		for _, modele in sources do
 			for _, piece in modele:GetChildren() do
@@ -664,7 +699,7 @@ local function construire(c: Plan.Carte): Prete
 			end
 		end
 	end
-	local robot = if #c.Robots > 0 then RobotPieces.source("Arachnide") else nil
+	local robot = if #c.Robots > 0 then Modeles.la("Arachnide") else nil
 	if robot then
 		for n, r in c.Robots do
 			local k = Vector3.one * r.Echelle
@@ -774,6 +809,8 @@ local function sonner(prete: Prete, oui: boolean)
 	end
 end
 
+local refaire: (Plan.Carte) -> ()
+
 -- Le décor de cette carte, monté une seule fois même si on le demande deux fois en même temps.
 local function monter(c: Plan.Carte): Prete
 	while chantiers[c.Nom] do
@@ -792,9 +829,40 @@ local function monter(c: Plan.Carte): Prete
 		for _, faire in suites do
 			faire(c.Nom)
 		end
+		if prete.Manque then
+			Modeles.guetter(prete.Manque, function()
+				refaire(c)
+			end)
+		end
 	end
 	return prete
 end
+
+-- Le modèle qui manquait est arrivé : le décor est remonté en entier, sans écran noir.
+function refaire(c: Plan.Carte)
+	local vieux = pretes[c.Nom]
+	pretes[c.Nom] = nil
+	local ok, prete = pcall(monter, c)
+	if not ok then
+		warn(`[DecorController] {prete}`)
+		pretes[c.Nom] = vieux
+		return
+	end
+	for _, p in workspace:WaitForChild("Arene"):WaitForChild(c.Nom):GetChildren() do
+		if p:IsA("BasePart") and p.Name == "Contour" then
+			p.Transparency = 1 -- montrées faute de décor
+		end
+	end
+	if actuelle == vieux then
+		sonner(vieux, false)
+		prete.Dossier.Parent = parent
+		actuelle = prete
+		sonner(prete, true)
+	end
+	vieux.Dossier:Destroy()
+end
+
+local annoncees: { [string]: boolean } = {} -- dont on a déjà demandé les modèles
 
 -- On va sans doute partir pour cette carte : son décor se monte d'avance, l'écran noir dure d'autant moins.
 function DecorController.preparer(nom: string)
@@ -802,6 +870,34 @@ function DecorController.preparer(nom: string)
 	if c and not pretes[nom] and not chantiers[nom] then
 		tranquille[nom] = true
 		task.spawn(monter, c)
+	end
+	if c and not annoncees[nom] then
+		annoncees[nom] = true
+		for _, x in contenu(c) do
+			Modeles.quand(x, function()
+				Modeles.telecharger(x, true)
+			end)
+		end
+	end
+end
+
+-- Le hangar est ouvert : le reste se télécharge pendant qu'on s'y promène. D'abord ce que montre le garage.
+local function devancer()
+	local liste = { "Modifs", "Chassis", Modeles.Peintures, "Armes" }
+	if not LEGER then
+		for _, nom in { "Forge", "Abysse", "Banquise", "Gare", "Boss" } do
+			table.insert(liste, nom)
+		end
+	end
+	task.spawn(Modeles.attendreTous, { "Modifs", "Chassis" }, MODELES.Voyage)
+	for _, nom in liste do
+		if nom == Modeles.Peintures then
+			Modeles.telecharger(nom)
+		else
+			Modeles.quand(nom, function()
+				Modeles.telecharger(nom)
+			end)
+		end
 	end
 end
 
@@ -813,6 +909,10 @@ local function voyager()
 	rideau.BackgroundTransparency = 0
 	Annonce.cacher()
 	local debut = os.clock()
+	if not premiere then -- au début du jeu, il est déjà là (premier/Debut)
+		Ecran.montrer(c.Titre, c.Texte, MOTS)
+	end
+	local attente = if premiere then ATTENTE.Debut else ATTENTE.Voyage
 	ciel(c.Ambiance)
 	cacher(c.Nom)
 	if actuelle then
@@ -820,6 +920,8 @@ local function voyager()
 		actuelle.Dossier.Parent = nil
 		actuelle = nil
 	end
+	-- Le compte à rebours de ce qui manque part maintenant, si personne ne l'avait encore demandé.
+	task.spawn(Modeles.attendreTous, contenu(c), if premiere then MODELES.Debut else MODELES.Voyage)
 	local fini = false
 	tranquille[c.Nom] = nil -- s'il se montait sans se presser, il finit tout de suite
 	task.spawn(function()
@@ -835,20 +937,33 @@ local function voyager()
 		end
 		fini = true
 	end)
-	-- On ouvre quand le décor est là et que le personnage est arrivé.
-	while numero == ici and os.clock() - debut < ATTENTE do
+	-- On ouvre quand le décor est monté et téléchargé, et que le personnage est arrivé.
+	while numero == ici and os.clock() - debut < attente do
 		local personnage = joueur.Character
 		local racine = if personnage then personnage:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		if fini and racine and Liste.dessus(c, racine.Position) then
+		local part = telechargee(c)
+		if fini and racine and Liste.dessus(c, racine.Position) and part >= 1 then
 			break
 		end
+		Ecran.avancer(0.08 + 0.12 * (if fini then 1 else 0) + 0.75 * part)
 		task.wait()
+	end
+	if numero ~= ici then
+		return
+	end
+	if actuelle and not actuelle.Vue then
+		actuelle.Vue = true
+		task.wait(PEINDRE)
 	end
 	-- Le reste du jeu finit peut-être de démarrer.
 	while premiere and not avantOuverture and os.clock() - debut < 3 do
 		task.wait()
 	end
-	premiere = false
+	Ecran.avancer(0.96)
+	if premiere then
+		premiere = false
+		task.spawn(devancer)
+	end
 	local film = avantOuverture
 	avantOuverture = nil
 	if film and numero == ici and c.Nom == Liste.Accueil and actuelle then
@@ -858,6 +973,7 @@ local function voyager()
 		return -- la scène a déjà dit où l'on est
 	end
 	if numero == ici then
+		Ecran.cacher(0.5)
 		TweenService:Create(rideau, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
 		Annonce.montrer(c.Titre, c.Texte)
 	end

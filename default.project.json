@@ -2,6 +2,7 @@
   "name": "Robots",
   "tree": {
     "$className": "DataModel",
+    "ReplicatedFirst": { "Premier": { "$path": "src/premier" } },
     "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
     "MaterialService": { "$className": "MaterialService", "$path": "assets/variantes" },
     "ServerStorage": { "Surfaces": { "$path": "assets/Surfaces.model.json" } },

@@ -6,11 +6,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Robots = ReplicatedStorage.Shared.Robots
 local Modifs = require(Robots.Modifs)
-local BossFiche = require(Robots.BossFiche)
 local ChassisFiche = require(Robots.ChassisFiche)
 local ModifsFiche = require(Robots.ModifsFiche)
 local Pilote = require(Robots.Pilote)
 local Taille = require(Robots.Taille)
+local Modeles = require(script.Parent.Modeles)
 
 local TYPES = {
 	Arachnide = { Reglages = require(Robots.Arachnide), Fiche = require(Robots.ArachnideFiche) },
@@ -57,34 +57,17 @@ function RobotPieces.habit(x: Instance): Habit
 	return { Geant = Taille.de(x) > 1, Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true, Vitre = (x:GetAttribute("Vitre") or 100) :: number, Pattes = pattes }
 end
 
--- Modèle envoyé par le serveur, une fois toutes ses pièces arrivées ; nil : il n'existe pas.
-local function arrivee(nom: string, pieces: { any }, attente: number): Instance?
-	local source = ReplicatedStorage:WaitForChild("ModelesRobots"):WaitForChild(nom, attente)
-	if not source then
-		return nil
-	end
-	-- Les pièces d'un dossier déjà arrivé peuvent encore être en route.
-	for _, fiche in pieces do
-		local piece = source:WaitForChild(fiche.Nom, 30)
-		if piece and piece:GetAttribute("Texturee") then
-			piece:WaitForChild("Surface", 30)
-		end
-	end
-	return source
-end
+local ATTENTE = 5 -- secondes au plus, en tout et pas à chaque robot, pour ce dont un robot peut se passer
 
--- `geant` : attend aussi l'armure du géant.
+-- Modèle de ce robot, une fois tout arrivé ; nil : il n'existe pas. `geant` : attend aussi l'armure du géant.
 function RobotPieces.source(nom: string, geant: boolean?): Instance?
 	local genre = RobotPieces.genre(nom)
 	if not genre then
 		return nil
 	end
-	arrivee("Modifs", ModifsFiche.Pieces, 15) -- sans elles, le robot se montre quand même, sans ses modifications
-	arrivee("Chassis", ChassisFiche.Pieces, 15) -- sans elles, tous sont des arachnides
-	if geant then
-		arrivee("Boss", BossFiche.Pieces, 15)
-	end
-	return arrivee(nom, genre.Fiche.Pieces, 120)
+	-- Sans les modifications, le robot se montre sans elles ; sans les châssis, tous sont des arachnides.
+	Modeles.attendreTous(if geant then { "Modifs", "Chassis", "Boss" } else { "Modifs", "Chassis" }, ATTENTE)
+	return Modeles.attendre(nom, 120)
 end
 
 -- Teinte une pièce selon sa zone. La peinture d'origine a déjà sa couleur : une autre se pose sur une version claire et sans couleur,
@@ -173,7 +156,7 @@ end
 
 -- Monte une modification (nom de tools/modeles/modifs.py) sur ce segment.
 local function monterModif(parent: Instance, nom: string, segment: string, patte: number?, habit: Habit, liste: { Piece })
-	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild(if nom:match("^Boss") then "Boss" else "Modifs")
+	local source = Modeles.la(if nom:match("^Boss") then "Boss" else "Modifs")
 	local axe = (ModifsFiche.Axes :: { [string]: Vector3 })[nom]
 	for _, piece in if source then source:GetChildren() else {} do
 		if piece:GetAttribute("Segment") ~= nom then
@@ -200,7 +183,7 @@ end
 
 -- Pièces d'un autre robot que l'arachnide (tools/modeles/chassis.py), posées sur ce segment. Les volets et les queues vont par plusieurs.
 local function monterChassis(parent: Instance, nom: string, segment: string, patte: number?, habit: Habit, liste: { Piece })
-	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild("Chassis")
+	local source = Modeles.la("Chassis")
 	local axes = ChassisFiche.Axes :: { [string]: Vector3 }
 	for _, piece in if source then source:GetChildren() else {} do
 		if piece:GetAttribute("Segment") ~= nom then
@@ -251,7 +234,7 @@ end
 
 -- Ce robot est-il autre chose qu'une arachnide, et ses pièces sont-elles arrivées ?
 local function chassis(nom: string?): any
-	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild("Chassis")
+	local source = Modeles.la("Chassis")
 	return if source and nom then Modifs.PiecesChassis[nom] else nil
 end
 

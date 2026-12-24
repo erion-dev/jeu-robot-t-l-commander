@@ -7,7 +7,7 @@
       "Properties": {
         "ColorMap": "rbxassetid://109655206718918",
         "MetalnessMap": "rbxassetid://124614281645865",
-        "NormalMap": "rbxassetid://126529571001241",
+        "NormalMap": "rbxassetid://109526122449881",
         "RoughnessMap": "rbxassetid://82050109182901"
       }
     },
@@ -17,7 +17,7 @@
       "Properties": {
         "ColorMap": "rbxassetid://101094067678323",
         "MetalnessMap": "rbxassetid://103214762982993",
-        "NormalMap": "rbxassetid://86359133330252",
+        "NormalMap": "rbxassetid://129958069686508",
         "RoughnessMap": "rbxassetid://102397759294628"
       }
     },
@@ -25,9 +25,9 @@
       "Name": "Armes_Tout",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://77531012134166",
+        "ColorMap": "rbxassetid://137579170273414",
         "MetalnessMap": "rbxassetid://96484905141731",
-        "NormalMap": "rbxassetid://77575221426310",
+        "NormalMap": "rbxassetid://85544211145132",
         "RoughnessMap": "rbxassetid://137168555004523"
       }
     },
@@ -37,7 +37,7 @@
       "Properties": {
         "ColorMap": "rbxassetid://120472142463696",
         "MetalnessMap": "rbxassetid://123294027709095",
-        "NormalMap": "rbxassetid://140545359378830",
+        "NormalMap": "rbxassetid://131408984503713",
         "RoughnessMap": "rbxassetid://124449672879006"
       }
     },
@@ -45,9 +45,9 @@
       "Name": "Telecommande_Tout",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://98779908889599",
+        "ColorMap": "rbxassetid://127859677273663",
         "MetalnessMap": "rbxassetid://97874957508760",
-        "NormalMap": "rbxassetid://72437143605773",
+        "NormalMap": "rbxassetid://89136182969089",
         "RoughnessMap": "rbxassetid://112676291233765"
       }
     },
@@ -57,7 +57,7 @@
       "Properties": {
         "ColorMap": "rbxassetid://108732307846978",
         "MetalnessMap": "rbxassetid://98525162184997",
-        "NormalMap": "rbxassetid://120832632885169",
+        "NormalMap": "rbxassetid://111946475504982",
         "RoughnessMap": "rbxassetid://93318991940277"
       }
     },
@@ -67,7 +67,7 @@
       "Properties": {
         "ColorMap": "rbxassetid://116699388201086",
         "MetalnessMap": "rbxassetid://84023668502645",
-        "NormalMap": "rbxassetid://105445636782746",
+        "NormalMap": "rbxassetid://73258716182387",
         "RoughnessMap": "rbxassetid://89554650530768"
       }
     },
@@ -75,9 +75,9 @@
       "Name": "Boss_Tout",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://136251394925551",
+        "ColorMap": "rbxassetid://96055828574526",
         "MetalnessMap": "rbxassetid://114299460926213",
-        "NormalMap": "rbxassetid://140119497218775",
+        "NormalMap": "rbxassetid://79445258720148",
         "RoughnessMap": "rbxassetid://89728461198004"
       }
     },
@@ -87,7 +87,7 @@
       "Properties": {
         "ColorMap": "rbxassetid://121229043576790",
         "MetalnessMap": "rbxassetid://115788605401620",
-        "NormalMap": "rbxassetid://138268584836255",
+        "NormalMap": "rbxassetid://82070499397813",
         "RoughnessMap": "rbxassetid://82764051628685"
       }
     },
@@ -97,7 +97,7 @@
       "Properties": {
         "ColorMap": "rbxassetid://87530706134170",
         "MetalnessMap": "rbxassetid://104247053568448",
-        "NormalMap": "rbxassetid://111657771701532",
+        "NormalMap": "rbxassetid://83971193396286",
         "RoughnessMap": "rbxassetid://90459967942257"
       }
     },
@@ -105,9 +105,9 @@
       "Name": "Chassis_Tout",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://123507038682279",
+        "ColorMap": "rbxassetid://90765876297750",
         "MetalnessMap": "rbxassetid://110247976293358",
-        "NormalMap": "rbxassetid://137178670472183",
+        "NormalMap": "rbxassetid://118205161502389",
         "RoughnessMap": "rbxassetid://84640120968014"
       }
     },
@@ -115,9 +115,9 @@
       "Name": "Modifs_Tout",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://100062211096619",
+        "ColorMap": "rbxassetid://74952424129879",
         "MetalnessMap": "rbxassetid://76624694670745",
-        "NormalMap": "rbxassetid://119885011845838",
+        "NormalMap": "rbxassetid://89992823888011",
         "RoughnessMap": "rbxassetid://124245734495600"
       }
     },
@@ -125,9 +125,9 @@
       "Name": "Arachnide_Pattes_Nue",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://112924063571650",
+        "ColorMap": "rbxassetid://111919050780606",
         "MetalnessMap": "rbxassetid://124614281645865",
-        "NormalMap": "rbxassetid://126529571001241",
+        "NormalMap": "rbxassetid://109526122449881",
         "RoughnessMap": "rbxassetid://82050109182901"
       }
     },
@@ -135,9 +135,9 @@
       "Name": "Arachnide_Tronc_Nue",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://121887203827767",
+        "ColorMap": "rbxassetid://96014826129935",
         "MetalnessMap": "rbxassetid://103214762982993",
-        "NormalMap": "rbxassetid://86359133330252",
+        "NormalMap": "rbxassetid://129958069686508",
         "RoughnessMap": "rbxassetid://102397759294628"
       }
     },
@@ -145,9 +145,9 @@
       "Name": "Chassis_Tout_Nue",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://101535639848906",
+        "ColorMap": "rbxassetid://86474605745054",
         "MetalnessMap": "rbxassetid://110247976293358",
-        "NormalMap": "rbxassetid://137178670472183",
+        "NormalMap": "rbxassetid://118205161502389",
         "RoughnessMap": "rbxassetid://84640120968014"
       }
     },
@@ -155,9 +155,9 @@
       "Name": "Modifs_Tout_Nue",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://86977290518120",
+        "ColorMap": "rbxassetid://128780459642091",
         "MetalnessMap": "rbxassetid://76624694670745",
-        "NormalMap": "rbxassetid://119885011845838",
+        "NormalMap": "rbxassetid://89992823888011",
         "RoughnessMap": "rbxassetid://124245734495600"
       }
     },
@@ -165,9 +165,9 @@
       "Name": "Arachnide_Pattes_Chrome",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://108617335109960",
+        "ColorMap": "rbxassetid://106523508120315",
         "MetalnessMap": "rbxassetid://103582227390252",
-        "NormalMap": "rbxassetid://126529571001241",
+        "NormalMap": "rbxassetid://109526122449881",
         "RoughnessMap": "rbxassetid://115043027116701"
       }
     },
@@ -175,9 +175,9 @@
       "Name": "Arachnide_Tronc_Chrome",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://71992822389353",
+        "ColorMap": "rbxassetid://76373396543818",
         "MetalnessMap": "rbxassetid://112208629477187",
-        "NormalMap": "rbxassetid://86359133330252",
+        "NormalMap": "rbxassetid://129958069686508",
         "RoughnessMap": "rbxassetid://86551770303047"
       }
     },
@@ -185,9 +185,9 @@
       "Name": "Chassis_Tout_Chrome",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://133246952561993",
+        "ColorMap": "rbxassetid://128057977235655",
         "MetalnessMap": "rbxassetid://118946777797994",
-        "NormalMap": "rbxassetid://137178670472183",
+        "NormalMap": "rbxassetid://118205161502389",
         "RoughnessMap": "rbxassetid://93721082092308"
       }
     },
@@ -195,9 +195,9 @@
       "Name": "Modifs_Tout_Chrome",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://109601777605511",
+        "ColorMap": "rbxassetid://138254599047398",
         "MetalnessMap": "rbxassetid://82145729314777",
-        "NormalMap": "rbxassetid://119885011845838",
+        "NormalMap": "rbxassetid://89992823888011",
         "RoughnessMap": "rbxassetid://127724984673616"
       }
     }

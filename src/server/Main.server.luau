@@ -16,9 +16,9 @@ local ViseeService = require(Services.ViseeService)
 local VoteService = require(Services.VoteService)
 
 print(`Robots : serveur démarré, version {require(ReplicatedStorage.Shared.Version)}`)
+ModeleService.charger() -- en premier : tout le monde attend les modèles
 CarteService.construire()
 PreferencesService.demarrer()
-ModeleService.charger()
 DemolitionService.demarrer()
 CombatService.demarrer()
 PiloteService.demarrer()

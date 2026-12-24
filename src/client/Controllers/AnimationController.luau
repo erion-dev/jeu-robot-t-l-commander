@@ -24,6 +24,7 @@ local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
 local PartieController = require(script.Parent.PartieController)
 local MembreController = require(script.Parent.MembreController)
+local Modeles = require(script.Parent.Modeles)
 local OmbreController = require(script.Parent.OmbreController)
 local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
@@ -56,6 +57,7 @@ type Visuel = {
 	Habit: RobotPieces.Habit, -- modifications et couleurs
 	Couleurs: { Accent: Color3, Noyau: Color3 },
 	Dossier: Folder,
+	Liens: { RBXScriptConnection }, -- à couper avec son image
 	Ombres: OmbreController.Ombres,
 	Poussiere: { ParticleEmitter },
 	Sol: string?, -- le son du sol sous ses pas (`Sons.Sol…`) ; nil : du dur
@@ -269,11 +271,25 @@ local BRAISE = Color3.fromRGB(150, 52, 8)
 local VOYANTS = RobotPieces.Voyants
 local TURBOS = RobotPieces.Turbos
 
+local TELECHARGE = 3 -- secondes au plus, une seule fois, avant de montrer un robot changé dont les formes arrivent encore
+
 local eteindre: (Model) -> ()
 
 -- Seuls les robots de la carte où l'on est ont une image.
 local function ici(modele: Model): boolean
 	return modele:GetAttribute("Carte") == Players.LocalPlayer:GetAttribute("Carte")
+end
+
+-- Retire l'image de ce robot et tout ce qui la suivait.
+local function demonter(modele: Model)
+	local v = visuels[modele]
+	if v then
+		visuels[modele] = nil
+		for _, lien in v.Liens do
+			lien:Disconnect()
+		end
+		v.Dossier:Destroy()
+	end
 end
 
 local nombreVisuels = 0
@@ -312,7 +328,7 @@ local function monter(modele: Model)
 		end
 	end
 	fumer()
-	modele:GetAttributeChangedSignal("Carcasse"):Connect(fumer)
+	local liens = { modele:GetAttributeChangedSignal("Carcasse"):Connect(fumer) }
 	-- Une patte est remise : elle glisse de la pince (ou du sol) jusqu'à sa hanche.
 	local function remettre(v: Visuel, i: number)
 		v.Habit = RobotPieces.habit(modele) -- cette patte vient avec son outil, son blindage et ses couleurs
@@ -387,6 +403,7 @@ local function monter(modele: Model)
 		Habit = habit,
 		Couleurs = { Accent = Modifs.couleur(habit.Equipement, "Lumiere"), Noyau = Modifs.couleur(habit.Equipement, "Noyau") },
 		Dossier = dossier,
+		Liens = liens,
 		Ombres = OmbreController.creer(dossier, #genre.Reglages.Pattes, k),
 		Poussiere = poussiere,
 		Sol = if sol then `Sol{sol}` else nil,
@@ -472,8 +489,7 @@ local function monter(modele: Model)
 		Rang = nombreVisuels,
 	}
 	if not modele:IsDescendantOf(workspace) or modele:GetAttribute("Detruit") then
-		visuels[modele] = nil
-		dossier:Destroy()
+		demonter(modele)
 		return
 	end
 	if not modele:GetAttribute("Film") then
@@ -490,7 +506,7 @@ local function monter(modele: Model)
 	end
 	-- La vitre du pilote se fend, puis éclate.
 	local vitre = habit.Vitre
-	modele:GetAttributeChangedSignal("Vitre"):Connect(function()
+	table.insert(liens, modele:GetAttributeChangedSignal("Vitre"):Connect(function()
 		local reste = (modele:GetAttribute("Vitre") or 100) :: number
 		local v = visuels[modele]
 		if v and reste <= 0 and vitre > 0 and v.Dernier then
@@ -498,10 +514,10 @@ local function monter(modele: Model)
 		end
 		vitre = reste
 		RobotPieces.vitrer(pieces, reste)
-	end)
-	modele:GetAttributeChangedSignal("Detruit"):Connect(function()
+	end))
+	table.insert(liens, modele:GetAttributeChangedSignal("Detruit"):Connect(function()
 		eteindre(modele)
-	end)
+	end))
 end
 
 local function versDehors(v: Visuel, i: number): Vector3
@@ -539,7 +555,6 @@ function eteindre(modele: Model)
 	if not v then
 		return
 	end
-	visuels[modele] = nil
 	local s, vise = v.Dernier, v.Vise
 	if s and vise then
 		local reperes: { [string]: CFrame } = { Corps = s.Corps, Tete = s.Tete, Tourelle = vise.Tourelle, Canon = vise.Canon, Bras = vise.Bras }
@@ -552,7 +567,7 @@ function eteindre(modele: Model)
 		MembreController.quitter(modele.Name, reperes)
 	end
 	EffetsController.extinction(v.Vraie.Position + Vector3.new(0, 1.5 * v.K, 0), v.K)
-	v.Dossier:Destroy()
+	demonter(modele)
 end
 
 -- Recul du canon à chaque coup d'une rafale.
@@ -1685,13 +1700,17 @@ function AnimationController.prise(modele: Model): CFrame?
 	return if v and v.Dernier and v.BrasCaptif then grand(v, v.Dernier.Pattes[v.BrasCaptif].Pince * CFrame.new(0, -1.25, 0)) else nil
 end
 
--- Ses pièces ou ses couleurs ont changé : on le remonte (garage).
+-- Ses pièces ou ses couleurs ont changé : on le remonte (garage). L'ancien reste là, et bouge, tant que le neuf n'est pas prêt à se montrer ;
+-- puis l'un remplace l'autre d'un coup. Seul le dernier changement demandé compte : jamais deux robots l'un dans l'autre.
+local tours: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
 function AnimationController.rhabiller(modele: Model)
-	local v = visuels[modele]
-	visuels[modele] = nil
-	monter(modele)
-	if v then
-		v.Dossier:Destroy()
+	local tour = (tours[modele] or 0) + 1
+	tours[modele] = tour
+	RobotPieces.source(modele:GetAttribute("Robot") :: string, Taille.de(modele) > 1)
+	Modeles.patienter({ "Chassis", "Modifs", Modeles.Peintures }, TELECHARGE)
+	if tours[modele] == tour then
+		demonter(modele)
+		monter(modele)
 	end
 end
 
@@ -1728,22 +1747,25 @@ function AnimationController.demarrer()
 			monter(modele :: Model)
 		end)
 		robots.ChildRemoved:Connect(function(modele)
-			local v = visuels[modele :: Model]
-			if v then
-				visuels[modele :: Model] = nil
-				v.Dossier:Destroy()
-			end
+			demonter(modele :: Model)
 		end)
+		-- Arrivés après les autres : les robots déjà là reçoivent ce qui leur manquait.
+		for _, nom in { "Chassis", "Modifs" } do
+			Modeles.guetter(nom, function()
+				for modele in table.clone(visuels) do
+					task.spawn(AnimationController.rhabiller, modele)
+				end
+			end)
+		end
 		local function monterTous()
 			for _, modele in robots:GetChildren() do
 				task.spawn(monter, modele :: Model)
 			end
 		end
 		Players.LocalPlayer:GetAttributeChangedSignal("Carte"):Connect(function()
-			for modele, v in table.clone(visuels) do
+			for modele in table.clone(visuels) do
 				if not ici(modele) then
-					visuels[modele] = nil
-					v.Dossier:Destroy()
+					demonter(modele)
 				end
 			end
 			monterTous()

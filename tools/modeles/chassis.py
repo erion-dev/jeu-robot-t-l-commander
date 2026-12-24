@@ -180,6 +180,7 @@ def reflets(pieces):
         if segment.endswith("Ext"):
             autre = ob.copy()
             autre.data, autre.name = ob.data.copy(), nom.replace("Ext_", "Int_")
+            autre.data.name = autre.name  # Roblox peut nommer la pièce d'après sa forme
             bpy.context.collection.objects.link(autre)
             autre.data.transform(Matrix.Scale(-1, 4, (1, 0, 0)))
             autre.data.flip_normals()

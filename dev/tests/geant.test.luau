@@ -2,6 +2,7 @@
 	Le géant du combat de boss, sur l'écran : son image (AnimationController, à côté d'un robot ordinaire), puis le décor qui s'écroule
 	(EboulementController). Le vrai code tourne sur un faux écran (lib/ecran) ; le temps avance image par image.
 	  lune run dev/tests/geant.test.luau [carte]
+	  lune run dev/tests/geant.test.luau echange      changer de robot au garage quand son modèle arrive en retard ou se télécharge lentement
 ]]
 
 local process = require("@lune/process")
@@ -87,7 +88,8 @@ local Murs = ecran.charger("src/shared/Cartes/Murs.luau")
 local Taille = ecran.charger("src/shared/Robots/Taille.luau")
 local Arachnide = ecran.charger("src/shared/Robots/Arachnide.luau")
 local K = Taille.Boss
-local nomCarte = process.args[1] or "Arene"
+local ECHANGE = process.args[1] == "echange"
+local nomCarte = if ECHANGE then "Arene" else process.args[1] or "Arene"
 local carte = assert(Liste.Cartes[nomCarte], "carte inconnue")
 joueur:SetAttribute("Carte", nomCarte)
 
@@ -149,7 +151,11 @@ for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/Modif
 		p:SetAttribute("Segment", x.Segment)
 		p.Parent = dossier
 	end
-	dossier.Parent = modeles
+	if not (ECHANGE and nom == "Chassis") then
+		dossier.Parent = modeles
+	else
+		ecran.communs.Retard = dossier
+	end
 end
 ecran.communs.ModelesRobots = modeles
 ecran.communs.Peintures = ecran.creer("Folder")
@@ -217,6 +223,82 @@ local function boite(m: any, motif: string?, sans: string?): (any, any)
 end
 local depart = carte.Departs[1].Position
 local place = V(depart.X, 0, depart.Z)
+-- ---- Changer de robot : à chaque image, une seule image de lui, entière, jamais un mélange de deux robots.
+if ECHANGE then
+	local Modifs = ecran.charger("src/shared/Robots/Modifs.luau")
+	-- À part : son image attend les modèles, le temps, lui, doit continuer.
+	local m: any
+	task.spawn(function()
+		m = robot("Garage", place.X, place.Z, 1)
+	end)
+	m = robots:FindFirstChild("Garage")
+	local PROPRES = { Scorpion = "^Scorpion", Crabe = "^Crabe" }
+	local voulu = "Arachnide"
+	local vu: string? = nil
+	local changements, absences = 0, 0
+	local function regarder()
+		local images = {}
+		for _, d in monde:WaitForChild("Visuels"):GetChildren() do
+			if d.Name == "Garage" then
+				table.insert(images, d)
+			end
+		end
+		assert(#images <= 1, `{#images} robots l'un dans l'autre`)
+		if not images[1] then
+			assert(not vu, "il a disparu")
+			absences += 1
+			return
+		end
+		local la: { [string]: boolean } = {}
+		local tete = false
+		for _, p in images[1]:WaitForChild("Coque"):GetChildren() do
+			for nom, motif in PROPRES do
+				la[nom] = la[nom] or p.Name:match(motif) ~= nil
+			end
+			tete = tete or p.Name == "Tete_Coque"
+		end
+		local ici = if la.Scorpion then "Scorpion" elseif la.Crabe then "Crabe" else "Arachnide"
+		assert(not (la.Scorpion and la.Crabe) and tete == (ici == "Arachnide"), "deux robots mélangés")
+		-- Il n'est jamais figé : sa pièce suit son corps.
+		changements += if ici ~= vu then 1 else 0
+		vu = ici
+	end
+	local function choisir(chassis: string, coque: string)
+		local e = table.clone(Modifs.Defaut)
+		e.Chassis, e.Coque = chassis, coque
+		voulu = chassis
+		m:SetAttribute("Equipement", Modifs.ecrire(e))
+		ecran.taches.spawn(Animation.rhabiller, m)
+	end
+	-- Le modèle n'est pas là : il se montre quand même, et on peut cliquer partout.
+	for i = 1, 24 do
+		choisir(({ "Scorpion", "Crabe", "Arachnide" })[i % 3 + 1], if i % 2 == 0 then "Or" else "Rouge")
+		avancer(0.7, regarder)
+	end
+	choisir("Scorpion", "Or")
+	avancer(0.2, regarder)
+	assert(vu == "Arachnide", `sans modèle : {vu}`)
+	assert(absences * IMAGE < 8.2, `{absences * IMAGE} s sans robot`)
+	-- Il arrive : le robot choisi apparaît tout seul.
+	ecran.communs.Retard.Parent = modeles
+	avancer(1, regarder)
+	assert(vu == "Scorpion", `le modèle est là, mais on voit : {vu}`)
+	-- Ses formes sont longues à télécharger : l'ancien reste, puis le neuf le remplace d'un coup.
+	for _, nom in { "Crabe", "Arachnide", "Scorpion", "Crabe" } do
+		choisir(nom, "Bleu")
+		avancer(0.1, regarder)
+		assert(vu == nom, `on a choisi {nom}, on voit {vu}`)
+	end
+	changements = 0
+	for i = 1, 30 do -- il clique comme un fou
+		choisir(({ "Scorpion", "Crabe", "Arachnide" })[i % 3 + 1], "Or")
+		avancer(IMAGE, regarder)
+	end
+	avancer(0.2, regarder)
+	assert(vu == voulu and changements >= 25, `il a choisi {voulu}, on voit {vu}`)
+	print(`échange : OK, {math.round(absences * IMAGE * 10) / 10} s sans robot quand le modèle manque`)
+	process.exit(0)
+end
 local petit = robot("Petit", place.X + 30, place.Z, 1)
 local geant = robot("Geant", place.X, place.Z, K)
 avancer(0.4)

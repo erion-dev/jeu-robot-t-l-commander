@@ -88,8 +88,17 @@ function methodes.FindFirstAncestor(o: any, nom: string): any
 	end
 	return x
 end
-function methodes.WaitForChild(o: any, nom: string): any
-	return assert(methodes.FindFirstChild(o, nom), `rien ne s'appelle {nom}`)
+function methodes.WaitForChild(o: any, nom: string, attente: number?): any
+	local x = methodes.FindFirstChild(o, nom)
+	if not x and attente and ecran.horloge and ecran.taches then -- le test fait passer le temps : on attend pour de vrai
+		local fin = ecran.horloge + attente
+		while not x and ecran.horloge < fin do
+			ecran.taches.wait()
+			x = methodes.FindFirstChild(o, nom)
+		end
+		return x
+	end
+	return assert(x, `rien ne s'appelle {nom}`)
 end
 function methodes.Destroy(o: any)
 	if not infos[o].Detruit then
@@ -223,6 +232,11 @@ function objet.__newindex(o: any, cle: string, valeur: any)
 			local freres = infos[i.Parent].Enfants
 			table.remove(freres, assert(table.find(freres, o)))
 		end
+		if valeur and not infos[valeur] then -- rangé dans ReplicatedStorage
+			i.Parent = nil
+			ecran.communs[o.Name] = o
+			return
+		end
 		i.Parent = valeur
 		if valeur then
 			table.insert(infos[valeur].Enfants, o)
@@ -353,7 +367,7 @@ local env: { [string]: any } = {
 		return assert(ecran.services.Workspace, "workspace à imiter")[nom]
 	end }),
 	game = { IsLoaded = function() return true end, GetService = function(_, nom: string): any
-		return if nom == "ReplicatedStorage" then noeud("src") else assert(ecran.services[nom], `service {nom} à imiter`)
+		return if nom == "ReplicatedStorage" then noeud("src") elseif nom == "ReplicatedFirst" then { Premier = noeud("src/premier") } else assert(ecran.services[nom], `service {nom} à imiter`)
 	end },
 }
 

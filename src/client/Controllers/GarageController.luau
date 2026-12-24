@@ -129,7 +129,7 @@ local function monter()
 	if modele and texte ~= porte then
 		porte = texte
 		modele:SetAttribute("Equipement", texte)
-		AnimationController.rhabiller(modele)
+		task.spawn(AnimationController.rhabiller, modele) -- le menu, lui, répond tout de suite
 	end
 end
 

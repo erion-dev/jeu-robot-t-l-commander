@@ -5,6 +5,7 @@
 -- si les réglages disent non.
 
 local ContentProvider = game:GetService("ContentProvider")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ContextActionService = game:GetService("ContextActionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -28,6 +29,7 @@ local ReglagesController = require(script.Parent.ReglagesController)
 local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
 local Telecommande = require(script.Parent.Telecommande)
+local Ecran = require(ReplicatedFirst.Premier.Ecran)
 
 local FilmController = {}
 
@@ -411,9 +413,10 @@ local function lancer(decor: Folder, vue: Vue, apres: Plateau.Apres, veutPasser:
 		end
 		prets = true
 	end)
-	while os.clock() - attente < 8 and not (prets and AnimationController.monte(robot)) and not saute() do
+	while os.clock() - attente < 6 and not (prets and AnimationController.monte(robot)) and not saute() do
 		task.wait()
 	end
+	Ecran.cacher(0.6)
 
 	-- Appuis : n'importe quelle touche fait avancer l'histoire.
 	local appui = -math.huge
