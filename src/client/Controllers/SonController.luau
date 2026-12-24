@@ -6,14 +6,17 @@ local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
+local Appareil = require(script.Parent.Appareil)
 local PreferencesController = require(script.Parent.PreferencesController)
 local Sons = require(ReplicatedStorage.Shared.Sons)
 
 local SonController = {}
 
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins de voix et de prises
-local MAX = if LEGER then 18 else 36 -- voix en même temps, toutes sortes confondues
+local LEGER = Appareil.leger() -- téléphone : moins de voix et de prises
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
+local MAX = 36 -- voix en même temps, toutes sortes confondues ; la moitié si l'appareil peine
 local PRES = 18 -- la caméra est toujours à une quinzaine de studs : en dessous, plein volume
 local LOIN = 220
 local FONDU = 0.18
@@ -100,7 +103,7 @@ function SonController.jouer(nom: string, parent: Instance, hauteur: number?, fo
 		end
 	end
 	for n, couche in couches do
-		if vivantes >= MAX and n > 1 then
+		if vivantes >= (if LEGER then MAX // 2 else MAX) and n > 1 then
 			return -- trop de bruit : seulement la couche principale
 		end
 		if couche.Retard then
@@ -112,6 +115,34 @@ function SonController.jouer(nom: string, parent: Instance, hauteur: number?, fo
 		else
 			jouerCouche(nom, couche, ou, loin, hauteur or 1, force or 1)
 		end
+	end
+end
+
+-- L'écho du lieu, et les aigus que l'eau, un choc à la tête ou la mort étouffent.
+local filtre: EqualizerSoundEffect? = nil
+local eau, sourd = false, 0
+local function filtrer()
+	if filtre then
+		filtre.HighGain = math.min(if eau then -22 else 0, -34 * sourd)
+		filtre.MidGain = math.min(if eau then -6 else 0, -12 * sourd)
+		filtre.LowGain = if eau then 2 else 0
+		filtre.Enabled = eau or sourd > 0
+	end
+end
+
+-- `echo` : un nom d'`Enum.ReverbType`.
+function SonController.ambiance(echo: string?, noye: boolean)
+	SoundService.AmbientReverb = (Enum.ReverbType :: any)[echo or "NoReverb"]
+	eau = noye
+	filtrer()
+end
+
+-- `part` : 0 on entend bien, 1 tout est sourd.
+function SonController.etouffer(part: number)
+	part = if part < 0.02 then 0 else part
+	if math.abs(part - sourd) > 0.02 or (part == 0 and sourd ~= 0) then
+		sourd = part
+		filtrer()
 	end
 end
 
@@ -171,6 +202,12 @@ function SonController.demarrer()
 	tasse.Release = 0.16
 	tasse.GainMakeup = 0
 	tasse.Parent = PreferencesController.sons()
+	local egal = Instance.new("EqualizerSoundEffect")
+	egal.Priority = 1
+	egal.Enabled = false
+	egal.Parent = PreferencesController.sons()
+	filtre = egal
+	filtrer()
 	task.delay(5, SonController.charger, nil) -- la cinématique charge d'abord les siens
 end
 

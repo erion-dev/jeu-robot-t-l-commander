@@ -4,15 +4,18 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Textures = require(ReplicatedStorage.Shared.Assets).Effets
+local Appareil = require(script.Parent.Appareil)
 local PreferencesController = require(script.Parent.PreferencesController)
 
 local Sang = {}
 
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins de gouttes
+local LEGER = Appareil.leger() -- téléphone : moins de gouttes
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local VIF, SOMBRE = Color3.fromRGB(205, 18, 22), Color3.fromRGB(140, 8, 12)
-local GOUTTES, TACHES = if LEGER then 36 else 110, if LEGER then 30 else 90 -- à la fois
+local GOUTTES, TACHES = 110, 90 -- à la fois ; le tiers si l'appareil peine
 local TIENT = 10 -- secondes qu'une tache reste
 local CHUTE = 90 -- studs par seconde, chaque seconde : un peu moins que la pesanteur, on les voit mieux
 
@@ -42,7 +45,7 @@ end
 
 -- Une tache ronde, posée contre cette surface.
 local function tacher(position: Vector3, normale: Vector3, large: number, duree: number)
-	if #taches >= TACHES then
+	if #taches >= (if LEGER then TACHES // 3 else TACHES) then
 		local vieille = table.remove(taches, 1)
 		if vieille then
 			vieille.Part:Destroy()
@@ -59,7 +62,7 @@ local function tacher(position: Vector3, normale: Vector3, large: number, duree:
 end
 
 local function perdre(position: Vector3, vitesse: Vector3, gros: number)
-	if #gouttes >= GOUTTES then
+	if #gouttes >= (if LEGER then GOUTTES // 3 else GOUTTES) then
 		return
 	end
 	local p = piece(Enum.PartType.Block, Vector3.one * gros, VIF:Lerp(SOMBRE, hasard:NextNumber(0, 0.6)))

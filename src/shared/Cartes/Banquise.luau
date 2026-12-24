@@ -124,7 +124,9 @@ for _, p in { { 30, 6 }, { 52, 28 }, { 74, -18 }, { 46, -44 }, { 4, -64 }, { -28
 end
 c.Zone = V(-30, 0, -14)
 
+c.Sol = "Neige"
 c.Ambiance = {
+	Echo = "Mountains",
 	Heure = 0.4,
 	Latitude = 24,
 	Force = 1.5,

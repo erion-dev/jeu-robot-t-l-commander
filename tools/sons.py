@@ -39,6 +39,7 @@ def verifier():
             joues |= set(re.findall(r'"(\w+)"', appel))
         if "/Cartes/" in f:
             joues |= set(re.findall(r'^\tSon = "(\w+)"', t, re.M))
+            joues |= {"Sol" + nom for nom in re.findall(r'^c\.Sol = "(\w+)"', t, re.M)}  # sous les pas
     joues -= {"Epee"}
     print(f"{len(noms)} sons, {len(ids)} enregistrements")
     for titre, liste in (("introuvables ou d'ailleurs", faux), ("joués mais absents de la table", sorted(joues - noms)), ("jamais joués", sorted(noms - joues))):

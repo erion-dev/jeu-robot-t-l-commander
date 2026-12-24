@@ -3,14 +3,17 @@
 -- dessine le sien d'après l'heure du serveur ; les dégâts et les points sont l'affaire du serveur.
 
 local GuiService = game:GetService("GuiService")
-local UserInputService = game:GetService("UserInputService")
+local Appareil = require(script.Parent.Appareil)
 
 local ZoneController = {}
 
 type Pan = { Trait: Part, Voiles: { Part }, Sol: number }
 type Mur = { Dossier: Folder, Pans: { Pan }, Centre: Vector3, Rayon: number, Haut: number, Couleur: Color3, Quand: number }
 
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+local LEGER = Appareil.leger()
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local CADENCE = 1 / 20 -- secondes entre deux dessins quand la zone bouge
 local CACHE = CFrame.new(0, -200, 0)
 -- Trois voiles l'un devant l'autre, de plus en plus bas : la lumière est forte au sol et s'éteint vers le haut. Part de la hauteur, transparence.

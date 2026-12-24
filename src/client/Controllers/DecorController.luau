@@ -7,7 +7,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Assets = require(Shared.Assets)
 local AbysseFiche = require(Shared.Cartes.AbysseFiche)
@@ -22,6 +21,7 @@ local Nage = require(Shared.Cartes.Nage)
 local Plan = require(Shared.Cartes.Plan)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
 local Annonce = require(script.Parent.Annonce)
+local Appareil = require(script.Parent.Appareil)
 local Habillage = require(script.Parent.Habillage)
 local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
@@ -31,7 +31,10 @@ local SonController = require(script.Parent.SonController)
 local DecorController = {}
 
 local ATTENTE = 5 -- secondes d'écran noir au plus, le temps que le décor arrive
-local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local LEGER = Appareil.leger()
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
@@ -39,7 +42,7 @@ local NUIT = Color3.fromRGB(10, 11, 14)
 
 type Anime = { Rang: number, Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Nageur: Nage.Nageur }
 type Panneau = { Carte: string, Texte: TextLabel }
-type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number }
+type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number, Vu: number? }
 type Prete = {
 	Dossier: Folder,
 	Tubes: { Tube },
@@ -74,7 +77,7 @@ local avantOuverture: ((Folder) -> ())? -- la cinématique, avant d'ouvrir le ri
 local entrer: (() -> boolean)? -- l'entrée du robot dans une arène
 local premiere = true
 local noir = 0 -- panne de courant : 0 à 1
-local impair = false
+local image = 0
 local suites: { (string) -> () } = {} -- à prévenir quand un décor vient d'être monté
 
 function DecorController.carte(): Plan.Carte
@@ -212,7 +215,7 @@ local function copier(piece: Instance, cadre: CFrame, k: Vector3, dans: Instance
 	copie.Size *= Vector3.new(math.abs(tourne.X), math.abs(tourne.Y), math.abs(tourne.Z))
 	local ici = CFrame.new(place.Position * k) * place.Rotation
 	copie.CFrame = cadre * ici
-	copie.CastShadow = copie.Material ~= Enum.Material.Neon
+	copie.CastShadow = copie.Material ~= Enum.Material.Neon and copie.Size.Magnitude > 3
 	copie.Parent = dans
 	return copie, ici
 end
@@ -719,6 +722,11 @@ local function ciel(a: any)
 	if teinte then
 		teinte.Contrast, teinte.Saturation, teinte.TintColor = a.Teinte.Contraste, a.Teinte.Saturation, a.Teinte.Couleur
 	end
+	local rayons = Lighting:FindFirstChild("Rayons") :: SunRaysEffect?
+	if rayons then
+		rayons.Enabled, rayons.Intensity = a.Rayons ~= nil, a.Rayons or 0
+	end
+	SonController.ambiance(a.Echo, a.Echo == "UnderWater")
 	local eclat = Lighting:FindFirstChild("Eclat") :: BloomEffect?
 	if eclat then
 		eclat.Intensity = a.Eclat
@@ -800,6 +808,7 @@ end
 local function voyager()
 	numero += 1
 	local ici = numero
+	Appareil.attendre()
 	local c = DecorController.carte()
 	rideau.BackgroundTransparency = 0
 	Annonce.cacher()
@@ -883,19 +892,27 @@ local function animer()
 		return
 	end
 	local t = os.clock()
-	impair = not impair
+	image += 1
+	local camera = workspace.CurrentCamera
+	local vue = if camera then camera.CFrame else CFrame.identity
+	local parts: { BasePart }, places: { CFrame } = {}, {}
 	for i, a in prete.Animes do
-		if prete.Casses[a.Rang] then
+		if prete.Casses[a.Rang] or not a.Parts[1] then
 			continue
 		end
-		if LEGER and #prete.Animes > 40 and (i % 2 == 0) == impair then
-			continue -- téléphone : une moitié par image
+		-- Loin, ou dans le dos : pas à chaque image.
+		local vers = a.Parts[1].Part.Position - vue.Position
+		local loin = vers.Magnitude
+		local pas = if loin > 80 and vers:Dot(vue.LookVector) < 0 then 4 elseif loin > (if LEGER then 90 else 260) then 2 else 1
+		if (image + i) % pas ~= 0 then
+			continue
 		end
 		local tour
 		if a.Genre == "Ronde" or a.Genre == "Queue" then
 			local cadre = if a.Genre == "Queue" then Nage.queue(a.Nageur, a.Cadre, t) else Nage.place(a.Nageur, t)
 			for _, x in a.Parts do
-				x.Part.CFrame = cadre * x.Place
+				table.insert(parts, x.Part)
+				table.insert(places, cadre * x.Place)
 			end
 			continue
 		end
@@ -924,8 +941,12 @@ local function animer()
 			tour = CFrame.Angles(0, math.sin(t * 0.35 + a.Phase) * 0.5, 0)
 		end
 		for _, x in a.Parts do
-			x.Part.CFrame = a.Cadre * tour * x.Place
+			table.insert(parts, x.Part)
+			table.insert(places, a.Cadre * tour * x.Place)
 		end
+	end
+	if #parts > 0 then
+		workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 	-- Tubes en fin de vie : allumés, avec par moments une rafale de coupures. Jamais un vrai clignotement régulier.
 	for _, x in prete.Tubes do
@@ -933,6 +954,10 @@ local function animer()
 		local allume = if u < 0.7 then 0.45 + math.abs(math.noise(t * 5, x.Phase)) else 1
 		allume = math.clamp(allume, 0.45, 1)
 		allume = math.min(allume, 1 - noir)
+		if allume == x.Vu then
+			continue
+		end
+		x.Vu = allume
 		x.Lumiere.Brightness = x.Force * allume
 		if x.Part then
 			x.Part.Color = x.Couleur:Lerp(NOIR, 0.75 * (1 - allume))
@@ -944,7 +969,10 @@ local function animer()
 			k.Texture.OffsetStudsU = (t * k.Travers) % k.Texture.StudsPerTileU
 		end
 	end
-	for _, r in prete.Rais do
+	for i, r in prete.Rais do
+		if (image + i) % 4 ~= 0 then
+			continue -- ils changent lentement
+		end
 		local force = 0.5 + 0.5 * math.sin(t * 0.33 + r.Phase)
 		r.Rayon.Transparency = NumberSequence.new(0.94 - 0.2 * force, 1)
 	end
@@ -964,9 +992,7 @@ local function animer()
 			})
 		end
 	end
-	local camera = workspace.CurrentCamera
 	if prete.Air and camera then
-		local vue = camera.CFrame
 		local devant = vue.Position + vue.LookVector * Vector3.new(1, 0, 1) * (PRES * 0.3)
 		prete.Air.CFrame = CFrame.new(devant + Vector3.new(0, if DecorController.carte().Ambiance.Poussiere == "Neige" then 26 else 6, 0))
 	end

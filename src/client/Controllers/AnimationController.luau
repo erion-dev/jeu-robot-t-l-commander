@@ -5,7 +5,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Demarche = require(Robots.Demarche)
 local Visee = require(Robots.Visee)
@@ -20,6 +19,7 @@ local Modifs = require(Robots.Modifs)
 local Pilote = require(Robots.Pilote)
 local Taille = require(Robots.Taille)
 local Turbo = require(Robots.Turbo)
+local Appareil = require(script.Parent.Appareil)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
 local PartieController = require(script.Parent.PartieController)
@@ -58,6 +58,7 @@ type Visuel = {
 	Dossier: Folder,
 	Ombres: OmbreController.Ombres,
 	Poussiere: { ParticleEmitter },
+	Sol: string?, -- le son du sol sous ses pas (`Sons.Sol…`) ; nil : du dur
 	Tour: number,
 	Voisins: { Vector3 }, -- robots tout proches
 	Absentes: { boolean }?, -- pattes déjà retirées de l'écran
@@ -220,7 +221,7 @@ local function recaler(v: Visuel)
 	end
 end
 
-local function emetteurs(dossier: Instance, nombre: number, k: number): { ParticleEmitter }
+local function emetteurs(dossier: Instance, nombre: number, k: number, sol: string?): { ParticleEmitter }
 	local support = Instance.new("Part")
 	support.Name = "Poussiere"
 	support.Anchored = true
@@ -234,7 +235,7 @@ local function emetteurs(dossier: Instance, nombre: number, k: number): { Partic
 	for _ = 1, nombre do
 		local attache = Instance.new("Attachment")
 		attache.Parent = support
-		local e = EffetsController.poussiere(attache, k)
+		local e = EffetsController.poussiere(attache, k, sol)
 		table.insert(liste, e)
 	end
 	return liste
@@ -322,7 +323,9 @@ local function monter(modele: Model)
 		local main = if v.Dernier and v.BrasPorte then v.Dernier.Pattes[v.BrasPorte].Pince.Position else place
 		v.Remises[i] = { Depart = main, Debut = os.clock() }
 	end
-	local poussiere = emetteurs(dossier, 8, k)
+	local lieuDit = (Liste.Cartes :: any)[modele:GetAttribute("Carte") or ""]
+	local sol: string? = if lieuDit then lieuDit.Sol else nil
+	local poussiere = emetteurs(dossier, 8, k, sol)
 	local buses, flammes = {}, {}
 	for _ in TURBOS do
 		local bus = Instance.new("Attachment")
@@ -386,6 +389,7 @@ local function monter(modele: Model)
 		Dossier = dossier,
 		Ombres = OmbreController.creer(dossier, #genre.Reglages.Pattes, k),
 		Poussiere = poussiere,
+		Sol = if sol then `Sol{sol}` else nil,
 		Tour = 0,
 		Voisins = {},
 		Absentes = nil,
@@ -1427,15 +1431,21 @@ end
 
 local REMISE = 0.32 -- secondes pour remonter une patte
 -- Un robot loin de la caméra n'est redessiné qu'une image sur deux, ou sur trois : à douze robots, c'est ce qui coûte le plus.
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-local LOIN = if LEGER then 45 else 75
+local LEGER = Appareil.leger()
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local numeroImage = 0
 local function attendre(v: Visuel, camera: Camera?): boolean
 	if not v.Dernier or films[v.Modele] or not camera or ViseeController.pilote(v.Vraie) then
 		return false
 	end
-	local loin = (camera.CFrame.Position - v.Vraie.Position).Magnitude / v.K
-	return v.Pousse == nil and loin > LOIN and (numeroImage + v.Rang) % (if loin > 2 * LOIN then 3 else 2) ~= 0
+	local seuil = if LEGER then 45 else 75
+	local vers = v.Vraie.Position - camera.CFrame.Position
+	local loin = vers.Magnitude / v.K
+	-- Dans le dos de la caméra, on n'en voit que l'ombre.
+	local pas = if loin > 2 * seuil or (loin > 30 and vers:Dot(camera.CFrame.LookVector) < 0) then 3 elseif loin > seuil then 2 else 1
+	return v.Pousse == nil and (numeroImage + v.Rang) % pas ~= 0
 end
 
 local function afficher(image: number)
@@ -1535,7 +1545,11 @@ local function afficher(image: number)
 			EffetsController.pasGeant(lieu(v, s.Poses[1]), v.K, math.clamp(v.Vraie.AssemblyLinearVelocity.Magnitude / 16, 0.5, 1))
 		elseif #s.Poses > 0 and not film and maintenant > v.Prochain.Pas then
 			v.Prochain.Pas = maintenant + 0.12
-			SonController.jouer("Pas", v.Boule, 1, math.clamp(v.Marche.vitesse.Magnitude / v.Marche.robot.Vitesse, 0.35, 1))
+			local fort = math.clamp(v.Marche.vitesse.Magnitude / v.Marche.robot.Vitesse, 0.35, 1)
+			SonController.jouer("Pas", v.Boule, 1, if v.Sol then 0.7 * fort else fort)
+			if v.Sol then
+				SonController.jouer(v.Sol, v.Boule, 1, fort)
+			end
 		end
 		sillonner(v, s)
 		local tete, coque = EtatRobot.vies(v.Modele)
@@ -1610,9 +1624,11 @@ local function afficher(image: number)
 			end
 			table.insert(places, grand(v, repere * piece.Place))
 		end
+		-- Les petites ombres des pieds : seulement d'assez près pour les voir.
+		local proche = not camera or (camera.CFrame.Position - v.Vraie.Position).Magnitude / v.K < (if LEGER then 60 else 130)
 		local pieds = {}
 		for i, patte in s.Pattes do
-			if not etat.Absentes[i] then
+			if proche and not etat.Absentes[i] then
 				pieds[i] = lieu(v, patte.Pince.Position - HAUT * v.Marche.mesures.HauteurPince)
 			end
 		end

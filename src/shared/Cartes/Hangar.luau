@@ -235,6 +235,7 @@ for i = -1, 1 do
 end
 
 c.Ambiance = {
+	Echo = "Hangar",
 	Heure = 14.2,
 	Latitude = 18,
 	Force = 2.4,

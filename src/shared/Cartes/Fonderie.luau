@@ -207,6 +207,7 @@ end
 c.Zone = V(14, 0, -14)
 
 c.Ambiance = {
+	Echo = "Hangar",
 	Heure = 21.5,
 	Latitude = 20,
 	Force = 1.1,

@@ -2,7 +2,7 @@
 -- Effets de ce qui se passe sur les cartes (PiegesController) : barils, lave, tremplins, passages, train, courant qui saute.
 -- Mêmes règles que ceux du combat : petits, fins, un éclat très bref puis une forme nette. Les recettes viennent d'EffetsController.
 
-local UserInputService = game:GetService("UserInputService")
+local Appareil = require(script.Parent.Appareil)
 local EffetsController = require(script.Parent.EffetsController)
 local SonController = require(script.Parent.SonController)
 local O = EffetsController.Outils
@@ -10,7 +10,10 @@ local O = EffetsController.Outils
 local EffetsCarte = {}
 
 local HAUT = Vector3.new(0, 1, 0)
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+local LEGER = Appareil.leger()
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local ORANGE = Color3.fromRGB(255, 140, 40)
 local FEU = Color3.fromRGB(255, 96, 24)
 local VIF = Color3.fromRGB(255, 244, 220)
@@ -35,6 +38,8 @@ function EffetsCarte.baril(position: Vector3, rayon: number)
 	O.etincelles(p, if LEGER then 24 else 64)
 	O.braises(p, if LEGER then 12 else 34, FEU)
 	O.eclats(position + HAUT * 2, HAUT, if LEGER then 4 else 9)
+	O.dome(position + HAUT, rayon * 0.85, FEU, 0.45)
+	O.gerbe(position, 10, 1.4, FEU)
 	O.secousse(position, 1.3)
 	SonController.jouer("Baril", p)
 	task.delay(0.12, function()

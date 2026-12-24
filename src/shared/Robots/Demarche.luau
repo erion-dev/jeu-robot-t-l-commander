@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- Marche du robot arachnide, calculée à chaque image à partir du seul déplacement de sa racine :
 -- chaque écran l'anime lui-même, rien ne passe par le réseau. Calcul pur, testé hors de Roblox.
 --

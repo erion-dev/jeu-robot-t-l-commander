@@ -6,12 +6,12 @@
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Assets = require(ReplicatedStorage.Shared.Assets)
 local Capacites = require(ReplicatedStorage.Shared.Robots.Capacites)
 local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
 local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 local AnimationController = require(script.Parent.AnimationController)
+local Appareil = require(script.Parent.Appareil)
 local EffetsController = require(script.Parent.EffetsController)
 local SonController = require(script.Parent.SonController)
 
@@ -19,7 +19,10 @@ local CapaciteController = {}
 
 local O = EffetsController.Outils
 local HAUT = Vector3.yAxis
-local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local LEGER = Appareil.leger()
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local ACIER, CORDE = Color3.fromRGB(74, 80, 92), Color3.fromRGB(176, 186, 200)
 local ORANGE = Color3.fromRGB(255, 128, 34)
 local NOEUDS = 8 -- autour du filet

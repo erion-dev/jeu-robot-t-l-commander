@@ -465,9 +465,9 @@ end
 
 local function rafraichir(dt: number)
 	mitrailler()
-	EffetsController.avancer(dt, AnimationController.bouche)
 	local maintenant = os.clock()
 	local modele = ViseeController.tir()
+	EffetsController.avancer(dt, AnimationController.bouche, modele)
 	if message.Visible and maintenant > messageJusqua then
 		message.Visible = false
 	end
@@ -787,11 +787,17 @@ local function ecouter()
 		local tete = info.Zone == "Tete"
 		ViseeController.marquer(if info.Bloque then BLEU elseif tete or info.Arrachee then ROUGE else Color3.new(1, 1, 1), info.Arrachee or tete or info.Lourd == true)
 		EffetsController.tic(tete or info.Arrachee)
+		VisionController.pincer(if info.Bloque then 0.1 elseif info.Arrachee or info.Lourd then 0.5 elseif tete then 0.35 else 0.15)
 	end
 	-- Suites d'une touche sur nous ou par nous. `force` : trouble de la vue si la tête est touchée.
 	local function touche(auteur: Model?, cible: Model, info: Touche, force: number)
 		if mien(auteur) and auteur ~= cible then
 			porter(info)
+		end
+		-- D'où vient le coup.
+		local de, a = if auteur then auteur.PrimaryPart else nil, cible.PrimaryPart
+		if mien(cible) and auteur ~= cible and de and a then
+			VisionController.indiquer(auteur, de.Position - a.Position, info.Bloque)
 		end
 		if mien(cible) and info.Zone == "Tete" then
 			VisionController.troubler(if info.Bloque then force * 0.25 else force)
@@ -967,6 +973,8 @@ local function ecouter()
 			return
 		elseif mien(auteur) then
 			local r = auteur.PrimaryPart
+			EffetsController.abattre()
+			VisionController.pincer(1)
 			if r and (serie > 1 or gagne) then
 				EffetsController.serie(r.Position - Vector3.new(0, 3, 0), gagne)
 				dire(if gagne then `SÉRIE DE {serie} ! Grenade gagnée !`

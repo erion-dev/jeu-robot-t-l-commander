@@ -4,15 +4,18 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
 local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
+local Appareil = require(script.Parent.Appareil)
 local EffetsController = require(script.Parent.EffetsController)
 
 local EclatController = {}
 
-local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local PLUS = if LEGER then 1 else 3 -- robots éclairés à la fois
+local LEGER = Appareil.leger()
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
+local PLUS = 3 -- robots éclairés à la fois ; un seul si l'appareil peine
 local LOIN = 90
 local REGARD = 0.25 -- secondes entre deux choix
 
@@ -42,7 +45,7 @@ local function choisir(camera: Vector3)
 		return a.Loin < b.Loin
 	end)
 	for i, e in eclats do
-		local x = proches[i]
+		local x = if LEGER and i > 1 then nil else proches[i]
 		e.Robot = if x then x.Robot else nil
 		e.Lampe.Enabled = x ~= nil
 		if x then

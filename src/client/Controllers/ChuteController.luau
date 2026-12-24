@@ -8,9 +8,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Poupee = require(ReplicatedStorage.Shared.Film.Poupee)
+local Appareil = require(script.Parent.Appareil)
 local DecorController = require(script.Parent.DecorController)
 local Double = require(script.Parent.Double)
 local EffetsController = require(script.Parent.EffetsController)
@@ -21,12 +21,15 @@ local Telecommande = require(script.Parent.Telecommande)
 
 local ChuteController = {}
 
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins de corps à la fois
+local LEGER = Appareil.leger() -- téléphone : moins de corps à la fois
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local AU_MOINS, AU_PLUS, EN_VOL = 0.9, 3, 5 -- secondes avant de se relever ; la dernière : même s'il tombe encore
 local CALME, REPOS = 5, 0.3 -- il se relève quand il va moins vite que ça depuis ce temps
 local TROP_VITE = -80 -- studs par seconde : seize studs de chute
 local RESTE = 8 -- secondes qu'un corps reste par terre
-local CORPS = if LEGER then 3 else 7 -- corps à la fois
+local CORPS = 7 -- corps à la fois ; 3 si l'appareil peine
 local SAUT = 7 -- studs : la poupée part du corps qu'on voyait, sauf s'il est plus loin que ça de la place donnée par le serveur
 local GROUPE, FANTOME = "Poupees", "Fantomes" -- groupes de collision, créés par CombatService
 
@@ -218,7 +221,7 @@ local function creer(j: Player, place: Vector3?): Chute?
 		Pousse = 0,
 	}
 	voiler(c, 1)
-	if #chutes >= CORPS then
+	if #chutes >= (if LEGER then 3 else CORPS) then
 		for _, vieux in chutes do
 			if not vieux.Liee then
 				oter(vieux)

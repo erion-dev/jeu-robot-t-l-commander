@@ -197,7 +197,9 @@ for i = 0, 3 do
 	end
 end
 
+c.Sol = "Moquette"
 c.Ambiance = {
+	Echo = "CarpettedHallway",
 	Heure = 0,
 	Latitude = 0,
 	Force = 0.1,

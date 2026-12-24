@@ -6,12 +6,12 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Pieges = require(ReplicatedStorage.Shared.Cartes.Pieges)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
+local Appareil = require(script.Parent.Appareil)
 local DecorController = require(script.Parent.DecorController)
 local EffetsCarte = require(script.Parent.EffetsCarte)
 local PilotageController = require(script.Parent.PilotageController)
@@ -20,11 +20,14 @@ local TrainController = require(script.Parent.TrainController)
 
 local PiegesController = {}
 
-local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local LEGER = Appareil.leger()
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local PAS = 0.1 -- secondes entre deux regards sur les robots
 local BOND = 1.6 -- monté d'autant entre deux regards, sur un tremplin : il vient de le lancer
 local SAUT = 40 -- déplacé d'autant : il a pris un passage
-local PHARES = if LEGER then 3 else 8
+local PHARES = 8 -- 3 si l'appareil peine
 local CHAUD = Color3.fromRGB(255, 236, 196)
 
 local joueur = Players.LocalPlayer
@@ -92,7 +95,7 @@ local function eclairer()
 	end)
 	local garde = {}
 	for i, x in liste do
-		if i > PHARES then
+		if i > (if LEGER then 3 else PHARES) then
 			break
 		end
 		garde[x.Modele] = true

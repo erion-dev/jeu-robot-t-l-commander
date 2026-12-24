@@ -114,7 +114,10 @@ for _, p in {
 end
 c.Zone = V(22, 0, 2)
 
+c.Sol = "Terre"
 c.Ambiance = {
+	Rayons = 0.11, -- du soleil, devant les bords
+	Echo = "Plain",
 	Heure = 17.45,
 	Latitude = 12,
 	Force = 2.5,

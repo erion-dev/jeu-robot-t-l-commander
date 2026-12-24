@@ -81,6 +81,13 @@ function methodes.FindFirstChild(o: any, nom: string): any
 	end
 	return nil
 end
+function methodes.FindFirstAncestor(o: any, nom: string): any
+	local x = o.Parent
+	while x and x.Name ~= nom do
+		x = x.Parent
+	end
+	return x
+end
 function methodes.WaitForChild(o: any, nom: string): any
 	return assert(methodes.FindFirstChild(o, nom), `rien ne s'appelle {nom}`)
 end

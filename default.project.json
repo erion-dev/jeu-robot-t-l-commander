@@ -28,6 +28,10 @@
         "$className": "BloomEffect",
         "$properties": { "Intensity": 0.35, "Size": 14, "Threshold": 1.7 }
       },
+      "Rayons": {
+        "$className": "SunRaysEffect",
+        "$properties": { "Intensity": 0.06, "Spread": 0.7, "Enabled": false }
+      },
       "Teinte": {
         "$className": "ColorCorrectionEffect",
         "$properties": { "Contrast": 0.12, "Saturation": 0.12 }

@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- Ce qu'un robot géant (combat de boss) peut casser sur une carte : le décor rangé en éléments, chacun d'un seul tenant (une pièce et ses
 -- lampes, une patte de la carcasse géante, un pan de mur avec sa plinthe...). Le sol, ses marches, l'enceinte, ses gradins et les plafonds
 -- tiennent toujours : sans eux, on sortirait de la carte. Un élément qui ne repose plus sur rien tombe aussi.
@@ -15,7 +16,7 @@ local GareFiche = require(script.Parent.GareFiche)
 
 local V, C = Vector3.new, CFrame.new
 
-export type Boite = { Cadre: CFrame, Taille: Vector3, Loin: number }
+export type Boite = { Cadre: CFrame, Taille: Vector3, Loin: number, X: number, Z: number }
 export type Element = {
 	Blocs: { number }, -- rangs dans la carte ; de même pour la suite
 	Pieces: { number },
@@ -59,7 +60,7 @@ for _, fiche in { DecorFiche, ForgeFiche, AbysseFiche, BanquiseFiche, GareFiche 
 end
 
 local function boite(cadre: CFrame, taille: Vector3): Boite
-	return { Cadre = cadre, Taille = taille, Loin = taille.Magnitude / 2 }
+	return { Cadre = cadre, Taille = taille, Loin = taille.Magnitude / 2, X = cadre.X, Z = cadre.Z }
 end
 
 local function vueDe(p: Plan.Piece): Boite
@@ -69,8 +70,12 @@ end
 
 -- Deux boîtes à moins de `marge` l'une de l'autre (axes séparateurs).
 local function proches(a: Boite, b: Boite, marge: number): boolean
+	local assez = a.Loin + b.Loin + marge
+	if math.abs(a.X - b.X) > assez or math.abs(a.Z - b.Z) > assez then
+		return false -- presque toujours : de simples nombres suffisent
+	end
 	local ecart = b.Cadre.Position - a.Cadre.Position
-	if ecart.Magnitude > a.Loin + b.Loin + marge then
+	if ecart.Magnitude > assez then
 		return false
 	end
 	local A, B = { a.Cadre.XVector, a.Cadre.YVector, a.Cadre.ZVector }, { b.Cadre.XVector, b.Cadre.YVector, b.Cadre.ZVector }
@@ -358,8 +363,18 @@ local function ranger(c: Plan.Carte): { Element }
 			end
 		end
 	end
+	-- D'abord de loin, avec de simples nombres : presque toutes les paires s'arrêtent là.
+	local xs: { number }, zs: { number }, larges: { number } = {}, {}, {}
 	for i, e in liste do
+		xs[i], zs[i], larges[i] = e.Centre.X, e.Centre.Z, e.Loin + JOINT
+	end
+	for i, e in liste do
+		local x0, z0, large = xs[i], zs[i], larges[i]
 		for k = i + 1, #liste do
+			local assez = large + larges[k]
+			if math.abs(xs[k] - x0) > assez or math.abs(zs[k] - z0) > assez then
+				continue
+			end
 			local autre = liste[k]
 			local touche = false
 			for _, x in e.Vue do

@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- Géométrie d'une patte à deux os : où mettre la cuisse, le tibia et la pince pour que le pied
 -- touche un point. Calcul pur, testé hors de Roblox.
 -- Repère d'un segment : articulation à l'origine, X vers le pied, Y en haut.

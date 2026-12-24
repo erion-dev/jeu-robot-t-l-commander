@@ -231,6 +231,7 @@ end
 function Habillage.surgir(cadre: GuiObject)
 	local place = UDim2.fromScale(0.5, 0.5)
 	cadre.Position = place + UDim2.fromOffset(0, 22)
+	Habillage.Bruit("Ouvre")
 	TweenService:Create(cadre, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = place }):Play()
 end
 
@@ -259,6 +260,9 @@ end
 -- Un bouton : `Objet` se place et se clique, `Texte` s'écrit, `Peindre` change sa couleur. Il s'éclaire sous la souris et s'enfonce.
 export type Bouton = { Objet: ImageButton, Texte: TextLabel, Icone: ImageLabel?, Choisi: ImageLabel, Peindre: (Color3, number?) -> () }
 
+-- Le bruit des menus : « Survol », « Clic » ou « Ouvre ». Branché au démarrage du jeu (Main).
+Habillage.Bruit = function(_: string) end
+
 local function vivre(b: ImageButton, dedans: { GuiObject }): (Color3, number?) -> ()
 	local base = b.ImageColor3 -- sa couleur de départ : beaucoup de boutons n'en changent jamais
 	local survol, appui, enfonce = false, false, false
@@ -276,7 +280,10 @@ local function vivre(b: ImageButton, dedans: { GuiObject }): (Color3, number?) -
 	end
 	b.InputBegan:Connect(function(entree)
 		appui = appui or presse(entree)
-		survol = survol or entree.UserInputType == Enum.UserInputType.MouseMovement
+		if entree.UserInputType == Enum.UserInputType.MouseMovement and not survol then
+			survol = true
+			Habillage.Bruit("Survol")
+		end
 		montrer()
 	end)
 	b.InputEnded:Connect(function(entree)
@@ -288,6 +295,7 @@ local function vivre(b: ImageButton, dedans: { GuiObject }): (Color3, number?) -
 	end)
 	b.SelectionGained:Connect(function()
 		survol = true
+		Habillage.Bruit("Survol")
 		montrer()
 	end)
 	b.SelectionLost:Connect(function()
@@ -329,6 +337,9 @@ function Habillage.bouton(parent: Instance?, nom: string, texte: string, place: 
 	local choisi = Habillage.plaque(b, "Contour", UDim2.new(), UDim2.fromScale(1, 1), C.Blanc)
 	choisi.Name = "Choisi"
 	choisi.Visible = false
+	b.Activated:Connect(function()
+		Habillage.Bruit("Clic")
+	end)
 	b.Parent = parent
 	return { Objet = b, Texte = t, Icone = i, Choisi = choisi, Peindre = vivre(b, dedans) }
 end

@@ -914,6 +914,9 @@ local function interface()
 	curseur(son, "Volume", "Volume du jeu", function(x)
 		return `{x} %`
 	end)
+	curseur(son, "Effets", "Effets visuels", function(x)
+		return if x == 1 then "Auto" elseif x == 2 then "Moins" else "Tous"
+	end)
 	bascule(son, "ListeTouches", "Liste des touches à l'écran")
 	if UserInputService.TouchEnabled then
 		curseur(son, "BoutonsTactiles", "Taille des boutons", function(x)

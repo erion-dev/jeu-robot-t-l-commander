@@ -143,7 +143,9 @@ for i = 0, 7 do
 	table.insert(c.Pilotes, A(0, rad(i * 45 + 10), 0) * C(0, 12, RAYON + 7))
 end
 
+c.Sol = "Eau"
 c.Ambiance = {
+	Echo = "UnderWater",
 	Heure = 12.6,
 	Latitude = 14,
 	Force = 1.7,

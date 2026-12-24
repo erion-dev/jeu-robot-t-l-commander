@@ -7,12 +7,13 @@
 local Debris = game:GetService("Debris")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
+local Appareil = require(script.Parent.Appareil)
 local SonController = require(script.Parent.SonController)
 local VisionController = require(script.Parent.VisionController)
 local Assets = require(ReplicatedStorage.Shared.Assets)
 local Textures = Assets.Effets
 local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
+local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
 local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
@@ -28,13 +29,16 @@ local CHAUD = Color3.fromRGB(255, 196, 96) -- balles
 local COEUR = Color3.fromRGB(225, 250, 255)
 
 local HAUT = Vector3.new(0, 1, 0)
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins d'objets
+local LEGER = Appareil.leger() -- téléphone : moins d'objets
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
 local hasard = Random.new()
 
 local dossier: Folder
 
 type Laser = { Tete: BasePart, Depart: BasePart, Traits: { Beam } }
-type Projectile = { Laser: Laser, Origine: Vector3, Position: Vector3, Direction: Vector3, Fin: number, Rayon: RaycastParams, Cle: string, Taille: number, Vitesse: number, Teinte: Color3, Balle: boolean, Long: number }
+type Projectile = { Laser: Laser, Origine: Vector3, Position: Vector3, Direction: Vector3, Fin: number, Rayon: RaycastParams, Cle: string, Taille: number, Vitesse: number, Teinte: Color3, Balle: boolean, Long: number, Frole: boolean }
 local projectiles: { [string]: Projectile } = {}
 
 local function support(position: Vector3, duree: number): Part
@@ -55,8 +59,29 @@ local function support(position: Vector3, duree: number): Part
 	return p
 end
 
+-- Trop loin, ou dans le dos : personne ne le verrait, on ne le dessine pas.
+local function visible(position: Vector3, jusqua: number): boolean
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return true
+	end
+	local vers = position - camera.CFrame.Position
+	local loin = vers.Magnitude
+	return loin < 25 or (loin < (if LEGER then jusqua / 2 else jusqua) and vers:Dot(camera.CFrame.LookVector) > 0)
+end
+
+-- Une lampe coûte cher : quelques-unes à la fois. Les grosses explosions gardent toujours la leur.
+local LAMPES = 8
+local lampes = 0
 local function eclair(parent: BasePart, portee: number, duree: number, couleur: Color3?)
+	if portee < 40 and (lampes >= (if LEGER then 3 else LAMPES) or not visible(parent.Position, 240)) then
+		return
+	end
 	local l = Instance.new("PointLight")
+	lampes += 1
+	l.Destroying:Once(function()
+		lampes -= 1
+	end)
 	l.Color = couleur or ORANGE
 	l.Range = portee * 0.75
 	l.Brightness = 3
@@ -274,6 +299,9 @@ end
 
 -- Éclats de métal brûlant projetés vers `normale`, qui rebondissent et refroidissent.
 local function eclats(position: Vector3, normale: Vector3, nombre: number)
+	if not visible(position, 150) then
+		return
+	end
 	for _ = 1, nombre do
 		local p = support(position + normale * 0.6, 1.5)
 		p.Shape = Enum.PartType.Wedge
@@ -289,6 +317,52 @@ local function eclats(position: Vector3, normale: Vector3, nombre: number)
 		p.AssemblyAngularVelocity = hasard:NextUnitVector() * 25
 		TweenService:Create(p, TweenInfo.new(1.4), { Color = Color3.fromRGB(110, 26, 8) }):Play()
 	end
+end
+
+-- Gerbe : des éclats brûlants montent en arc, chacun tire derrière lui un trait fin qui refroidit.
+local function gerbe(position: Vector3, nombre: number, force: number, teinte: Color3?)
+	if not visible(position, 300) then
+		return
+	end
+	for _ = 1, if LEGER then math.ceil(nombre / 3) else nombre do
+		local p = support(position + HAUT, 1.9)
+		p.Size = Vector3.one * 0.24
+		p.CollisionGroup = "Debris"
+		local haut, bas = Instance.new("Attachment"), Instance.new("Attachment")
+		haut.Position, bas.Position = Vector3.new(0, 0.13, 0), Vector3.new(0, -0.13, 0)
+		haut.Parent, bas.Parent = p, p
+		local t = Instance.new("Trail")
+		t.Attachment0, t.Attachment1 = haut, bas
+		t.Texture = `rbxassetid://{Textures.Faisceau}`
+		t.TextureMode = Enum.TextureMode.Stretch
+		t.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, VIF), ColorSequenceKeypoint.new(0.35, teinte or ORANGE), ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 34, 12)),
+		})
+		t.Transparency = NumberSequence.new(0, 1)
+		t.WidthScale = NumberSequence.new(1.6, 0)
+		t.Lifetime = 0.42
+		t.LightEmission, t.LightInfluence = 1, 0
+		t.FaceCamera = true
+		t.Parent = p
+		local vers = hasard:NextUnitVector() * Vector3.new(1, 0, 1)
+		p.Anchored = false
+		p.AssemblyLinearVelocity = (vers * hasard:NextNumber(0.35, 1) + HAUT * hasard:NextNumber(0.7, 1.35)) * 34 * force
+		task.delay(hasard:NextNumber(0.7, 1.25), function()
+			t.Enabled = false
+		end)
+	end
+end
+
+-- Dôme : le souffle d'une explosion, une bulle à peine visible qui gonfle et s'efface.
+local function dome(position: Vector3, rayon: number, couleur: Color3, duree: number)
+	local p = support(position, duree + 0.1)
+	p.Shape = Enum.PartType.Ball
+	p.Material = Enum.Material.ForceField
+	p.Color = couleur
+	p.Transparency = 0.1
+	p.Size = Vector3.one * rayon * 0.3
+	TweenService:Create(p, TweenInfo.new(duree, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = Vector3.one * rayon * 2 }):Play()
+	TweenService:Create(p, TweenInfo.new(duree, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
 end
 
 -- Petites étincelles d'un robot très abîmé.
@@ -414,9 +488,15 @@ function EffetsController.vapeur(parent: Instance): ParticleEmitter
 	return emetteur(parent, x)
 end
 
--- Poussière d'un pied qui se pose.
-function EffetsController.poussiere(parent: Instance, taille: number): ParticleEmitter
-	return emetteur(parent, { Texture = "Volute", Couleur = Color3.fromRGB(150, 152, 158), Taille = { 0.15 * taille, 0.8 * taille }, Transparence = { 0.6, 1 }, Vie = { 0.25 * taille, 0.4 * taille }, Vitesse = { taille, 2 * taille }, Angle = 60, Lumiere = 0, Tourne = 30 })
+-- Poussière d'un pied qui se pose, de la couleur du sol de la carte ; dans la neige, elle gicle plus haut.
+local SOLS: { [string]: Color3 } = {
+	Neige = Color3.fromRGB(226, 236, 248), Terre = Color3.fromRGB(176, 146, 112), Eau = Color3.fromRGB(150, 164, 150), Moquette = Color3.fromRGB(186, 170, 112),
+}
+function EffetsController.poussiere(parent: Instance, taille: number, sol: string?): ParticleEmitter
+	if sol == "Neige" and not LEGER then
+		taille *= 1.35
+	end
+	return emetteur(parent, { Texture = "Volute", Couleur = SOLS[sol or ""] or Color3.fromRGB(150, 152, 158), Taille = { 0.15 * taille, 0.8 * taille }, Transparence = { 0.6, 1 }, Vie = { 0.25 * taille, 0.4 * taille }, Vitesse = { taille, 2 * taille }, Angle = 60, Lumiere = 0, Tourne = 30 })
 end
 
 -- Anneau fin qui s'ouvre à plat contre `normale`. `zone` : sa taille est celle de l'attaque.
@@ -810,6 +890,8 @@ function EffetsController.extinction(position: Vector3, taille: number)
 	local p = support(position, 3)
 	eclair(p, 40 * taille, 0.18)
 	eclat(p, 12 * taille, ORANGE, 0.22)
+	dome(position, 9 * taille, ORANGE, 0.4)
+	gerbe(position, 7 * math.ceil(taille), 1.1 * taille ^ 0.5)
 	anneau(position, HAUT, 24 * taille, 0.45, ORANGE, "Souffle")
 	feu(p, 3, 8 * taille, 0.6, 9 * taille)
 	etincelles(p, if LEGER then 24 else 48)
@@ -877,6 +959,8 @@ function EffetsController.eclater(position: Vector3, parts: { BasePart })
 	etincelles(p, if LEGER then 24 else 52)
 	braises(p, 18, ORANGE)
 	eclats(position, HAUT, if LEGER then 3 else 8)
+	dome(position, Membre.Epave.Souffle.Rayon * 0.8, ORANGE, 0.4)
+	gerbe(position, 8, 1.25)
 	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 6)):Emit(if LEGER then 3 else 6)
 	secousse(position, 1.2)
 	SonController.jouer("Explosion", p)
@@ -1055,6 +1139,8 @@ function EffetsController.grenade(position: Vector3)
 	eclat(p, 34, BLANC, 0.14)
 	eclat(p, 24, ORANGE, 0.4)
 	colonne(position, 110, 24, ORANGE, 1.1)
+	dome(position + HAUT, Combat.Grenade.Rayon, CLAIR, 0.55)
+	gerbe(position, 16, 1.9)
 	feu(p, if LEGER then 6 else 12, 24, 1.1, 30)
 	for i, part in { 1, 0.72 } do
 		task.delay((i - 1) * 0.09, anneau, position + HAUT * (0.5 + i), HAUT, Combat.Grenade.Rayon * 2 * part, 0.6, if i == 2 then VIF else ORANGE, "Souffle", true)
@@ -1071,9 +1157,11 @@ function EffetsController.grenade(position: Vector3)
 		local loin = hasard:NextNumber(9, 20)
 		task.delay(0.05 + loin * 0.014, function()
 			local q = support(position + Vector3.new(math.cos(a) * loin, hasard:NextNumber(1, 5), math.sin(a) * loin), 2)
-			eclat(q, 7, ORANGE, 0.14)
 			feu(q, 1, hasard:NextNumber(9, 14), 0.8, 6)
-			etincelles(q, 8)
+			if i % 2 == 0 then
+				eclat(q, 7, ORANGE, 0.14)
+				etincelles(q, 14)
+			end
 		end)
 	end
 	task.delay(0.2, function()
@@ -1375,7 +1463,8 @@ end
 
 -- Marque brûlante laissée par un laser sur le décor.
 local brulures: { Instance } = {}
-local function brulure(position: Vector3, normale: Vector3, taille: number)
+-- `froide` : sans son point de métal rouge.
+local function brulure(position: Vector3, normale: Vector3, taille: number, froide: boolean?)
 	local p = support(position, 6)
 	p.Size = Vector3.new(taille, 0.05, taille)
 	p.CFrame = dresser(position + normale * 0.05, normale) * CFrame.Angles(0, hasard:NextNumber(0, 6.28), 0)
@@ -1383,10 +1472,12 @@ local function brulure(position: Vector3, normale: Vector3, taille: number)
 	d.Face = Enum.NormalId.Top
 	d.Texture = `rbxassetid://{Textures.Brulure}`
 	d.Parent = p
-	emetteur(p, { Texture = "Halo", Couleur = ColorSequence.new(VIF, Color3.fromRGB(255, 70, 20)), Taille = { taille * 0.9, taille * 0.5 }, Transparence = { 0.1, 1 }, Vie = { 0.9, 0.9 }, Vitesse = { 0.02, 0.02 }, Angle = 0, Sens = Enum.ParticleOrientation.VelocityPerpendicular }):Emit(1)
+	if not froide then
+		emetteur(p, { Texture = "Halo", Couleur = ColorSequence.new(VIF, Color3.fromRGB(255, 70, 20)), Taille = { taille * 0.9, taille * 0.5 }, Transparence = { 0.1, 1 }, Vie = { 0.9, 0.9 }, Vitesse = { 0.02, 0.02 }, Angle = 0, Sens = Enum.ParticleOrientation.VelocityPerpendicular }):Emit(1)
+	end
 	TweenService:Create(d, TweenInfo.new(2, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 3.5), { Transparency = 1 }):Play()
 	table.insert(brulures, p)
-	if #brulures > 40 then
+	if #brulures > (if LEGER then 16 else 40) then
 		(table.remove(brulures, 1) :: Instance):Destroy()
 	end
 end
@@ -1395,6 +1486,10 @@ end
 function EffetsController.impactLaser(position: Vector3, normale: Vector3?, decor: boolean?, teinte: Color3?)
 	local LASER = teinte or LASER
 	local p = support(position, 1.4)
+	if decor and not visible(position, 280) then
+		SonController.jouer("LaserTouche", p, 1.1, 0.6)
+		return
+	end
 	if normale and normale.Magnitude > 0.5 then
 		p.CFrame = dresser(position + normale.Unit * 0.1, normale.Unit)
 		anneau(position, normale.Unit, 6.5, 0.28, LASER, "Souffle")
@@ -1421,16 +1516,24 @@ function EffetsController.impactBalle(position: Vector3, normale: Vector3?, deco
 	local maintenant = os.clock()
 	local premier = maintenant - impactsBalle > 0.03
 	impactsBalle = if premier then maintenant else impactsBalle
+	if decor and not visible(position, 220) then
+		if premier then
+			SonController.jouer("BalleTouche", p, 1.15 - 0.15 * k)
+		end
+		return
+	end
 	etincelles(p, if LEGER or not premier then 3 else 8, teinte or CHAUD, 58)
-	eclat(p, 2.2 * k, teinte or CHAUD, 0.08)
 	if premier then
+		eclat(p, 2.2 * k, teinte or CHAUD, 0.08)
 		eclair(p, 10 * k, 0.05, teinte or CHAUD)
 	end
 	if decor then
-		local poudre = volutes(Color3.fromRGB(150, 146, 140), 0.9 * k)
-		poudre.Vitesse, poudre.Angle = { 4, 9 }, 22
-		emetteur(p, poudre):Emit(if premier and not LEGER then 2 else 1)
-		brulure(position, n, 0.5 * k)
+		if premier then
+			local poudre = volutes(Color3.fromRGB(150, 146, 140), 0.9 * k)
+			poudre.Vitesse, poudre.Angle = { 4, 9 }, 22
+			emetteur(p, poudre):Emit(if LEGER then 1 else 3)
+		end
+		brulure(position, n, 0.5 * k, not premier)
 	elseif premier then
 		anneau(position + n * 0.3, n, 5 * k, 0.2, VIF, "Souffle")
 		eclats(position, n, if LEGER then 1 else 2)
@@ -1660,6 +1763,12 @@ local COUCHES: { Couche } = {
 	{ Largeur = 0.2, Couleur = COEUR, Transparence = 0, Texture = "Faisceau" },
 	{ Largeur = 0.78, Couleur = LASER, Transparence = 0.15, Texture = "Faisceau" },
 }
+-- Un tir de rafale, en plus : un filet d'électricité autour (pas sur téléphone).
+local COUCHES_TIR: { Couche } = {
+	COUCHES[1],
+	COUCHES[2],
+	{ Largeur = 1.05, Couleur = LASER, Transparence = 0.3, Texture = "Arc", Vitesse = 7, Longueur = 9 },
+}
 -- En plus pour le rayon continu : énergie qui défile et deux arcs qui s'enroulent.
 local COUCHES_CONTINU: { Couche } = {
 	COUCHES[1],
@@ -1672,7 +1781,8 @@ local LONGUEUR_TRAIT = 11 -- un tir de rafale est un trait court, pas une corde 
 
 -- `continu` : pleine force dès la bouche ; sinon, le trait s'efface vers l'arrière.
 -- `gros` et `teinte` : selon le canon.
-local function laser(origine: Vector3, duree: number, continu: boolean, gros: number, teinte: Color3, balle: boolean?): Laser
+-- `noye` : sous l'eau, il laisse des bulles derrière lui.
+local function laser(origine: Vector3, duree: number, continu: boolean, gros: number, teinte: Color3, balle: boolean?, noye: boolean?): Laser
 	local depart = support(origine, duree)
 	local tete = support(origine, duree)
 	if not balle or gros > 1 then
@@ -1685,10 +1795,15 @@ local function laser(origine: Vector3, duree: number, continu: boolean, gros: nu
 		Transparence = { 0.2, 0.2 },
 		Vie = { duree, duree },
 	}).LockedToPart = true
+	if not LEGER and not continu and (noye or not balle) then
+		emetteur(tete, if noye
+			then { Texture = "Bulle", Couleur = BLANC, Taille = { 0.12, 0.34 }, Transparence = { 0.25, 0.4, 1 }, Vie = { 0.5, 1 }, Vitesse = { 0.5, 2 }, Pesanteur = 7, Lumiere = 0.5, Debit = 60 }
+			else { Texture = "Halo", Couleur = ColorSequence.new(COEUR, teinte), Taille = { 0.34 * gros, 0.2 * gros, 0 }, Transparence = { 0.1, 0.2, 0.6 }, Vie = { 0.16, 0.34 }, Vitesse = { 0.5, 3.5 }, Debit = 90 }).Enabled = true
+	end
 	local a, bout = Instance.new("Attachment"), Instance.new("Attachment")
 	a.Parent, bout.Parent = depart, tete
 	local traits = {}
-	local couches: { Couche } = if continu then COUCHES_CONTINU else COUCHES
+	local couches: { Couche } = if continu then COUCHES_CONTINU elseif balle or LEGER then COUCHES else COUCHES_TIR
 	for n, couche in couches do
 		local b = Instance.new("Beam")
 		b.Attachment0, b.Attachment1 = a, bout
@@ -1722,7 +1837,9 @@ local function eteindre(l: Laser, position: Vector3?)
 		l.Tete.Position = position
 	end
 	for _, enfant in l.Tete:GetChildren() do
-		if enfant:IsA("PointLight") or enfant:IsA("ParticleEmitter") then
+		if enfant:IsA("ParticleEmitter") and enfant.Enabled then
+			enfant.Enabled = false -- ce qu'il a semé finit de s'éteindre
+		elseif enfant:IsA("PointLight") or enfant:IsA("ParticleEmitter") then
 			enfant:Destroy()
 		end
 	end
@@ -1730,7 +1847,7 @@ local function eteindre(l: Laser, position: Vector3?)
 	for _, b in l.Traits do
 		TweenService:Create(b, info, { Width0 = 0, Width1 = 0 }):Play()
 	end
-	Debris:AddItem(l.Tete, 0.2)
+	Debris:AddItem(l.Tete, 0.8)
 	Debris:AddItem(l.Depart, 0.2)
 end
 
@@ -1840,6 +1957,9 @@ local function douille(origine: Vector3, vers: Vector3, taille: number)
 	p.Anchored = false
 	p.AssemblyLinearVelocity = cote * hasard:NextNumber(9, 15) + HAUT * hasard:NextNumber(12, 18) - vers * 3
 	p.AssemblyAngularVelocity = hasard:NextUnitVector() * 30
+	if taille > 1 or hasard:NextNumber() < 0.3 then
+		SonController.jouer("Douille", p)
+	end
 end
 
 -- Le coup part : flamme en étoile, étincelles dans l'axe, bouffée de fumée, douille.
@@ -1866,7 +1986,7 @@ end
 
 local function lancer(cle: string, origine: Vector3, direction: Vector3, ignorer: Model, gros: number, teinte: Color3, k: number, canon: Modifs.Canon)
 	projectiles[cle] = {
-		Laser = laser(origine, Combat.Duree + 1, false, gros, teinte, canon.Balles),
+		Laser = laser(origine, Combat.Duree + 1, false, gros, teinte, canon.Balles, ((Liste.Cartes :: any)[ignorer:GetAttribute("Carte") or ""] or {}).Eau),
 		Origine = origine,
 		Position = origine,
 		Direction = direction,
@@ -1878,6 +1998,7 @@ local function lancer(cle: string, origine: Vector3, direction: Vector3, ignorer
 		Teinte = teinte,
 		Balle = canon.Balles == true,
 		Long = if canon.Balles then 6 + 6 * gros else LONGUEUR_TRAIT,
+		Frole = false,
 	}
 end
 
@@ -1908,13 +2029,21 @@ function EffetsController.tir(tireur: Model, numero: number, origine: Vector3, d
 	if gros > 1.5 then
 		feu(bouche, 2, 2.4, 0.3, 5)
 	end
+	if not LEGER then
+		-- L'air ionisé retombe en une petite bouffée, de la couleur du tir.
+		local souffle = volutes(teinte:Lerp(Color3.fromRGB(120, 124, 132), 0.65), 0.9 * gros * k)
+		souffle.Vitesse, souffle.Angle, souffle.Vie, souffle.Transparence = { 4, 9 }, 14, { 0.35, 0.6 }, { 0.35, 0.6, 1 }
+		bouche.CFrame = dresser(origine, direction)
+		emetteur(bouche, souffle):Emit(1)
+	end
 	SonController.jouer("Rafale", bouche, math.max(1.25 - 0.25 * gros, 0.6), if gros < 1 then 0.7 else nil)
 	lancer(`{tireur.Name}/{numero}`, origine, direction, tireur, gros, teinte, k, canon)
 end
 
 -- Rayon continu d'un robot. Rappeler régulièrement : il s'éteint seul si on arrête.
-type Rayon = { Laser: Laser, But: Vector3, Point: Vector3, Fin: number, Gerbe: ParticleEmitter, Obstacles: RaycastParams, Marque: number, Taille: number }
+type Rayon = { Laser: Laser, But: Vector3, Point: Vector3, Fin: number, Gerbe: ParticleEmitter, Obstacles: RaycastParams, Marque: number, Taille: number, Pouls: ParticleEmitter, Tour: number }
 local rayons: { [Model]: Rayon } = {}
+local COURSE = 150 -- studs par seconde des anneaux du rayon
 local couleurRayon: { [Model]: Color3 } = setmetatable({}, { __mode = "k" }) :: any
 function EffetsController.rayon(modele: Model, origine: Vector3, but: Vector3)
 	local x = rayons[modele]
@@ -1928,8 +2057,12 @@ function EffetsController.rayon(modele: Model, origine: Vector3, but: Vector3)
 		local gerbe = emetteur(trait.Tete, etincelle)
 		gerbe.Enabled = true
 		eclair(trait.Depart, 14, 5, teinte)
+		-- Des anneaux courent le long du rayon.
+		local bout = Instance.new("Attachment")
+		bout.Parent = trait.Depart
+		local pouls = emetteur(bout, { Texture = "Anneau", Couleur = teinte, Taille = { 0.7 * k, 2.1 * k, 1.2 * k }, Transparence = { 0.35, 0.1, 0.8 }, Vie = { 0.4, 0.4 }, Vitesse = { COURSE, COURSE }, Angle = 0, Sens = Enum.ParticleOrientation.VelocityPerpendicular })
 		SonController.jouer("Rayon", trait.Depart)
-		x = { Laser = trait, But = but, Point = but, Fin = 0, Gerbe = gerbe, Obstacles = obstacles(modele), Marque = 0, Taille = k }
+		x = { Laser = trait, But = but, Point = but, Fin = 0, Gerbe = gerbe, Obstacles = obstacles(modele), Marque = 0, Taille = k, Pouls = pouls, Tour = 0 }
 		rayons[modele] = x
 	end
 	x.But = but
@@ -1966,6 +2099,12 @@ local function avancerRayons(dt: number, bouche: (Model) -> CFrame?)
 		if maintenant > x.Marque then
 			x.Marque = maintenant + 0.07
 			local vers = x.Point - cf.Position
+			x.Tour += 1
+			if x.Tour % 2 == 0 and vers.Magnitude > 8 then
+				(x.Pouls.Parent :: Attachment).WorldCFrame = dresser(cf.Position, vers.Unit)
+				x.Pouls.Lifetime = NumberRange.new(math.clamp(vers.Magnitude / COURSE, 0.05, 1))
+				x.Pouls:Emit(1)
+			end
 			local touche = if vers.Magnitude > 1 then workspace:Raycast(cf.Position, vers + vers.Unit * 1.5, x.Obstacles) else nil
 			if touche then
 				if touche.Instance:FindFirstAncestor("Arene") then
@@ -2009,15 +2148,21 @@ EffetsController.Outils = {
 	colonne = colonne,
 	etincelles = etincelles,
 	eclats = eclats,
+	gerbe = gerbe,
+	dome = dome,
 	volutes = volutes,
 	anneau = anneau,
 	cratere = cratere,
 }
 
-function EffetsController.avancer(dt: number, bouche: (Model) -> CFrame?)
+-- `moi` : notre robot ; un tir ennemi qui le frôle s'entend passer.
+local FROLE = 11
+function EffetsController.avancer(dt: number, bouche: (Model) -> CFrame?, moi: Model?)
 	avancerRayons(dt, bouche)
 	avancerLames(dt)
 	local maintenant = os.clock()
+	local corps = if moi then moi.PrimaryPart else nil
+	local miens = if moi then `{moi.Name}/` else ""
 	for cle, p in projectiles do
 		local delta = p.Direction * p.Vitesse * dt
 		local touche = workspace:Spherecast(p.Position, Combat.Rayon * p.Taille, delta, p.Rayon)
@@ -2037,6 +2182,13 @@ function EffetsController.avancer(dt: number, bouche: (Model) -> CFrame?)
 		else
 			p.Position += delta
 			p.Laser.Tete.Position = p.Position
+			if corps and not p.Frole and cle:sub(1, #miens) ~= miens then
+				local vers = corps.Position - p.Position
+				if vers.Magnitude < FROLE + p.Vitesse * dt and vers:Dot(p.Direction) <= 0 then
+					p.Frole = true
+					SonController.jouer(if p.Balle then "FroleBalle" else "FroleLaser", support(p.Position, 1))
+				end
+			end
 			local parcouru = (p.Position - p.Origine).Magnitude
 			p.Laser.Depart.Position = p.Position - p.Direction * math.min(parcouru, p.Long * p.Taille)
 		end
@@ -2046,6 +2198,11 @@ end
 -- Petit clic quand un de nos coups porte, pareil partout sur l'écran.
 function EffetsController.tic(aigu: boolean)
 	SonController.jouer("Marque", dossier, if aigu then 1.35 else 1)
+end
+
+-- Nous venons de détruire un robot.
+function EffetsController.abattre()
+	SonController.jouer("Abat", dossier)
 end
 
 function EffetsController.demarrer()

@@ -226,6 +226,7 @@ for i = 0, 3 do
 end
 
 c.Ambiance = {
+	Echo = "ParkingLot",
 	Heure = 0,
 	Latitude = 0,
 	Force = 0.15,

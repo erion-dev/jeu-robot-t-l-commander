@@ -9,23 +9,26 @@ local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
+local Appareil = require(script.Parent.Appareil)
 local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
 local ViseeController = require(script.Parent.ViseeController)
 
 local EboulementController = {}
 
-local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnabled -- téléphone : moins de morceaux
-local PAR_ELEMENT = if LEGER then 6 else 14 -- morceaux d'un élément fait de blocs
-local BOUTS = if LEGER then 3 else 6 -- ceux que perd un modèle
-local MORCEAUX = if LEGER then 40 else 120 -- en même temps
-local CHUTES = if LEGER then 6 else 14 -- éléments qui tombent en même temps ; les suivants disparaissent dans la poussière
+local LEGER = Appareil.leger() -- téléphone : moins de morceaux
+Appareil.suivre(function(x: boolean)
+	LEGER = x
+end)
+local PAR_ELEMENT = 14 -- morceaux d'un élément fait de blocs
+local BOUTS = 6 -- ceux que perd un modèle
+local MORCEAUX = 120 -- en même temps
+local CHUTES = 14 -- éléments qui tombent en même temps ; les suivants disparaissent dans la poussière
 local ATTENTE = 0.35 -- secondes laissées à `CasseVue` avant de cacher ce qui est cassé
 local VOILE = 0.82 -- transparence de ce qui cache le géant à son pilote
 local PETIT = 9 -- studs : au-dessous, il est projeté
@@ -70,7 +73,7 @@ end
 
 -- Un morceau, vraiment lâché dans le monde. `bloc` : ce dont il vient ; nil : un bout de modèle, en métal.
 local function lacher(taille: Vector3, cadre: CFrame, bloc: Plan.Bloc?, vitesse: Vector3, couleur: Color3)
-	if vivants >= MORCEAUX then
+	if vivants >= (if LEGER then MORCEAUX // 3 else MORCEAUX) then
 		return
 	end
 	local p = Instance.new("Part")
@@ -127,20 +130,21 @@ local function eclater(carte: Plan.Carte, e: Demolition.Element, place: Vector3,
 	table.sort(vus, function(a: Plan.Bloc, b: Plan.Bloc)
 		return a.Taille.X * a.Taille.Y * a.Taille.Z > b.Taille.X * b.Taille.Y * b.Taille.Z
 	end)
-	for _ = 1, if #vus == 0 and #e.Blocs > 0 and force > 0 then BOUTS else 0 do
+	for _ = 1, if #vus == 0 and #e.Blocs > 0 and force > 0 then (if LEGER then BOUTS // 2 else BOUTS) else 0 do
 		local b = carte.Blocs[e.Blocs[hasard:NextInteger(1, #e.Blocs)]]
 		local t = b.Taille
 		local cote = math.clamp(math.min(t.X, t.Y, t.Z) * 0.3, 0.7, 2.2)
 		local ou = b.Cadre * Vector3.new(hasard:NextNumber(-0.5, 0.5) * t.X, hasard:NextNumber(-0.5, 0.5) * t.Y, hasard:NextNumber(-0.5, 0.5) * t.Z) + carte.Centre
 		lacher(Vector3.new(hasard:NextNumber(0.6, 1.4), hasard:NextNumber(0.2, 0.5), hasard:NextNumber(0.5, 1)) * cote, CFrame.lookAlong(ou, hasard:NextUnitVector()), nil, elan(ou, place, vers, force), couleur)
 	end
-	local reste = PAR_ELEMENT
+	local plein = if LEGER then PAR_ELEMENT // 2 else PAR_ELEMENT
+	local reste = plein
 	for _, b in vus do
 		if reste <= 0 then
 			break
 		end
 		local t = b.Taille
-		local part = if b.Solide then math.clamp(math.round(PAR_ELEMENT * t.X * t.Y * t.Z / total), 1, reste) else 1
+		local part = if b.Solide then math.clamp(math.round(plein * t.X * t.Y * t.Z / total), 1, reste) else 1
 		-- On coupe toujours le plus long côté, tant qu'il reste des morceaux à faire.
 		local nx, ny, nz = 1, 1, 1
 		while true do
@@ -254,7 +258,7 @@ local function tomber(carte: Plan.Carte, i: number, place: Vector3, sens: Vector
 	if #solides == 0 then
 		return
 	end
-	if #chutes >= CHUTES then
+	if #chutes >= (if LEGER then CHUTES // 2 else CHUTES) then
 		cacher(etat)
 		return
 	end

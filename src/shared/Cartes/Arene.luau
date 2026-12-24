@@ -83,6 +83,8 @@ for i = 0, 5 do
 end
 
 c.Ambiance = {
+	Rayons = 0.06, -- du soleil, devant les bords
+	Echo = "Arena",
 	Heure = 15,
 	Latitude = 34,
 	Force = 2.6,

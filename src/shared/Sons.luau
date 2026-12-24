@@ -74,6 +74,11 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9118240078, 9118242144, 9118240197, 9118241906, 9118240835 }, Force = 0.3, Haut = { 0.8, 0.95 }, Fin = 0.5 }, -- pas de robot, gros chocs de métal
 		},
 	},
+	-- Ce que le pas remue, selon le sol de la carte (`Plan.Sol`), par-dessus le métal.
+	SolNeige = { Loin = 110, Voix = 4, Couches = { { Ids = { 9125965053, 9125965109, 9125965499 }, Force = 0.42, Haut = { 0.95, 1.15 }, Fin = 0.55 } } }, -- gros pas dans la neige profonde
+	SolTerre = { Loin = 110, Voix = 4, Couches = { { Ids = { 9114087378, 9114087322, 9118598240, 9118598722 }, Force = 0.32, Haut = { 0.95, 1.1 }, Fin = 0.5 } } }, -- choc sourd dans la terre, gravillons
+	SolEau = { Loin = 110, Voix = 4, Couches = { { Ids = { 9120348019, 9120348234, 9120348027, 9120348024 }, Force = 0.4, Haut = { 0.85, 1.05 }, Fin = 0.6 } } }, -- mouvement sous l'eau, bulles
+	SolMoquette = { Loin = 90, Voix = 4, Couches = { { Ids = { 9113819689 }, Force = 0.4, Haut = { 0.8, 1 }, Fin = 0.35 } } }, -- coup étouffé dans du tissu
 	PasGeant = { -- le géant du combat de boss pose une patte
 		Loin = 320,
 		Voix = 3,
@@ -279,6 +284,13 @@ local Sons: { [string]: Son } = {
 		Loin = 190,
 		Couches = { { Ids = { 9118168612, 9118168610, 9118168943, 9118168962, 9118168320 }, Force = 0.5, Haut = { 0.95, 1.1 }, Fin = 1.1 } }, -- balle qui ricoche
 	},
+	Douille = { -- elle rebondit par terre
+		Voix = 4,
+		Loin = 80,
+		Couches = { { Ids = { 9113107265, 9113106570, 9113631067, 9113107788, 9113107792 }, Force = 0.35, Haut = { 0.8, 0.95 }, Retard = 0.4, Fin = 0.9 } }, -- cartouches de .45, tintement
+	},
+	FroleBalle = { Voix = 3, Loin = 60, Couches = { { Ids = { 9113634444, 9113634361, 9118168273 }, Force = 0.55, Haut = { 0.95, 1.1 }, Fin = 0.6 } } }, -- balle qui siffle à l'oreille
+	FroleLaser = { Voix = 3, Loin = 60, Couches = { { Ids = { 9114156583, 9114157695, 9114158889 }, Force = 0.4, Haut = { 1.3, 1.5 }, Fin = 0.5 } } }, -- souffle crépitant qui passe
 	BalleTouche = {
 		Voix = 5,
 		Loin = 170,
@@ -338,6 +350,13 @@ local Sons: { [string]: Son } = {
 		Voix = 3,
 		Couches = { { Ids = { 9120102763, 9120098454, 9120104199 }, Force = 0.35, Haut = { 1, 1.05 }, Fin = 0.2 } }, -- interrupteur industriel, claquement sec
 	},
+	Abat = { -- pour le tireur seul : le robot d'en face est détruit
+		Voix = 1,
+		Couches = {
+			{ Ids = { 9119867653, 9119865999, 9119863587, 9119865723 }, Force = 0.7, Haut = { 0.95, 1 } }, -- coup grave de synthétiseur
+			{ Ids = { 9125672726, 9125672562 }, Force = 0.3, Haut = { 1.15, 1.2 }, Retard = 0.04, Fin = 1.2 }, -- masse sur une poutre d'acier
+		},
+	},
 	Plasma = {
 		Couches = {
 			{ Ids = { 9114329767, 9114327931, 9114328779, 9114328016 }, Force = 0.8, Fin = 1.6 }, -- nuage d'énergie qui passe, sifflement
@@ -363,6 +382,16 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9116546326, 9116546593 }, Force = 0.45, Retard = 0.35 }, -- débris de métal qui retombent
 		},
 	},
+	-- ---- Les menus : discrets, mécaniques
+	MenuSurvol = { Voix = 2, Couches = { { Ids = { 9120232246, 9120233347 }, Force = 0.14, Haut = { 1.25, 1.35 }, Fin = 0.19 } } }, -- petit clic mou
+	MenuClic = { Voix = 2, Couches = {
+		{ Ids = { 9116730531, 9116731357 }, Force = 0.16, Haut = { 1, 1.03 }, Fin = 0.35 }, -- bip métallique bref
+		{ Ids = { 9120102763, 9120098454 }, Force = 0.2, Haut = { 1.15, 1.2 }, Fin = 0.2 }, -- interrupteur industriel
+	} },
+	MenuOuvre = { Voix = 1, Couches = {
+		{ Ids = { 9118939273, 9118939725 }, Force = 0.16, Haut = { 1.35, 1.45 }, Fin = 0.45 }, -- servomoteur
+		{ Ids = { 9120728815, 9120728883 }, Force = 0.18, Haut = { 0.8, 0.9 }, Fin = 0.5 }, -- souffle
+	} },
 	-- ---- Les parties : entendus partout pareil
 	Compte = { Voix = 2, Couches = { { Ids = { 9113400139 }, Force = 0.5, Haut = { 1, 1 } } } }, -- bip simple, chaque seconde du compte à rebours
 	Depart = { Voix = 1, Couches = { { Ids = { 9119562141 }, Force = 0.45, Haut = { 1, 1 }, Fin = 0.9 } } }, -- corne de stade, coupée court

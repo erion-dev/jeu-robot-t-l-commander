@@ -36,7 +36,7 @@ ecran.services = {
 }
 local CO = "src/client/Controllers/"
 ecran.modules[CO .. "Annonce.luau"] = { preparer = rien, cacher = rien, montrer = function(titre) table.insert(ouvertures, titre) end }
-ecran.modules[CO .. "SonController.luau"] = { boucle = function() return {} end, doser = rien, jouer = rien }
+ecran.modules[CO .. "SonController.luau"] = { boucle = function() return {} end, doser = rien, jouer = rien, ambiance = rien }
 ecran.modules[CO .. "RobotPieces.luau"] = { source = rien }
 ecran.communs.Parties = ecran.creer("Folder")
 -- Les modèles du décor : sans eux, on verrait les boîtes solides. Ils mettent `lenteur` à arriver.

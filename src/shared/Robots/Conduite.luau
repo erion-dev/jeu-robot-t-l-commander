@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- Fait avancer la racine d'un robot : même code pour un joueur (sur son écran) et pour l'IA (serveur).
 
 local Murs = require(script.Parent.Parent.Cartes.Murs)

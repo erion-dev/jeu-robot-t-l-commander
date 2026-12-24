@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- Où un robot peut marcher sur une carte, et par où passer pour rejoindre un point : pour le robot IA et pour vérifier les cartes.
 -- Quadrillage calculé d'après les blocs solides. Calcul pur, testé hors de Roblox.
 

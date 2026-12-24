@@ -176,6 +176,7 @@ end
 c.Train = { Cadre = C(0, 0, 0), Course = LARGE + 28, Long = 196, Large = 15.6, Haut = 19, Vitesse = 150, Toutes = 26, Alerte = 4.5 }
 
 c.Ambiance = {
+	Echo = "StoneCorridor",
 	Heure = 12,
 	Latitude = 10,
 	Force = 0.9,

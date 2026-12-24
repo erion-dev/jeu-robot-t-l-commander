@@ -119,6 +119,7 @@ local VERRE: { [string]: { Couleur: Color3, Voile: number, Reflet: number, Fissu
 	Vitre_Casse = { Couleur = Color3.fromRGB(240, 247, 252), Voile = 0.2, Reflet = 0, Fissure = true },
 	Vitre_Eclats = { Couleur = Color3.fromRGB(176, 208, 224), Voile = 0.45, Reflet = 0.2 },
 }
+local PETITE = 1.6 -- studs : au-dessous, l'ombre d'une pièce ne se voit pas et coûte autant qu'une grande
 local FELE, CASSE = 75, 40 -- pour cent : au-dessous, le premier puis le second étage de fissures
 
 -- Montre l'état de la vitre : `reste`, de 0 (brisée) à 100. Rien d'autre que les pièces de VERRE ne change.
@@ -156,6 +157,7 @@ local function copier(parent: Instance, piece: Instance, segment: string, patte:
 		copie.Color, copie.Material, copie.Reflectance, copie.CastShadow = verre.Couleur, if verre.Fissure then Enum.Material.Neon else Enum.Material.SmoothPlastic, verre.Reflet, false
 	else
 		peindre(copie, habit.Equipement)
+		copie.CastShadow = copie.Size.Magnitude > PETITE
 	end
 	copie.Parent = parent
 	local place = piece:GetAttribute("Place") :: CFrame

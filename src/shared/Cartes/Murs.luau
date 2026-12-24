@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- Les murs d'une carte, calculés d'après ses blocs : où un corps rond peut aller, sans jamais compter sur les chocs de Roblox (à
 -- grande vitesse, ils laissent entrer un corps dans un mur, puis le recrachent de l'autre côté). Le trajet est découpé en petits pas ;
 -- à chaque pas, ce qui dépasse dans un mur en ressort du côté d'où l'on vient. Impossible de traverser, même si l'image saccade.

@@ -4,7 +4,10 @@
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PreferencesController = require(script.Parent.PreferencesController)
+local SonController = require(script.Parent.SonController)
+local Croissant = require(ReplicatedStorage.Shared.Assets).Effets.Croissant
 
 local VisionController = {}
 
@@ -19,9 +22,45 @@ local secousse = 0
 local alerte = false -- une grenade va sauter tout près : les bords battent
 local mort, agonie = false, 0 -- notre personnage vient d'être tué : tout rougit et perd ses couleurs
 local poussee = 0 -- élargit la vue pendant un élan
+local pince = 0 -- resserre la vue d'un coup quand on touche ou qu'on détruit
 local courant = false
 local course = 0 -- 0 à 1 : la vue s'élargit un peu tant qu'on court
 local elargie = false -- le champ de vision n'est pas celui des réglages
+
+-- D'où viennent les coups reçus : un arc fin autour du viseur, tourné vers celui qui frappe. Bleu : on a paré.
+local INDICES, INDICE = 3, 1.1 -- combien à la fois, secondes
+type Indice = { Cadre: Frame, Arc: ImageLabel, De: any, Vers: Vector3, Debut: number }
+local indices: { Indice } = {}
+function VisionController.indiquer(de: any, vers: Vector3, pare: boolean)
+	local choix = indices[1]
+	for _, x in indices do
+		if x.De == de then
+			choix = x
+			break
+		elseif x.Debut < choix.Debut then
+			choix = x
+		end
+	end
+	if choix and (vers * Vector3.new(1, 0, 1)).Magnitude > 0.5 then
+		choix.De, choix.Vers, choix.Debut = de, vers * Vector3.new(1, 0, 1), os.clock()
+		choix.Arc.ImageColor3 = if pare then Color3.fromRGB(110, 185, 255) else Color3.fromRGB(255, 74, 58)
+	end
+end
+
+local function indiquer(regard: Vector3)
+	local maintenant = os.clock()
+	for _, x in indices do
+		local part = (maintenant - x.Debut) / INDICE
+		x.Cadre.Visible = part < 1
+		if part < 1 then
+			local angle = math.atan2(regard.X * x.Vers.Z - regard.Z * x.Vers.X, regard.X * x.Vers.X + regard.Z * x.Vers.Z)
+			x.Cadre.Rotation = math.deg(angle) + 180 -- l'image est un arc posé en bas
+			x.Arc.ImageTransparency = 0.12 + 0.88 * part * part
+			local large = 1 + 0.16 * math.max(0, 1 - part * 7) -- il se resserre en arrivant
+			x.Arc.Size = UDim2.fromScale(large, large)
+		end
+	end
+end
 
 -- `force` : 0 à 1.
 function VisionController.troubler(force: number)
@@ -51,6 +90,11 @@ function VisionController.elancer()
 	poussee = 1
 end
 
+-- Un de nos coups porte : la vue se resserre un instant. `force` : 0 à 1.
+function VisionController.pincer(force: number)
+	pince = math.max(pince, force * PreferencesController.valeurs().Secousses / 100)
+end
+
 -- On court, robot ou à pied.
 function VisionController.courir(oui: boolean)
 	courant = oui
@@ -63,6 +107,7 @@ function VisionController.avancer(tete: number?, dt: number)
 	end
 	trouble = math.max(0, trouble - dt / DUREE)
 	local force = trouble * trouble * (3 - 2 * trouble)
+	SonController.etouffer(math.max(force * 0.9, agonie))
 	flou.Enabled = force > 0
 	flou.Size = 26 * force
 	-- Mort : un voile rouge d'un coup, qui s'éclaircit pour laisser voir son corps.
@@ -77,14 +122,16 @@ function VisionController.avancer(tete: number?, dt: number)
 		local normal = PreferencesController.valeurs().Champ
 		poussee *= math.exp(-5 * dt)
 		course += ((if courant then 1 else 0) - course) * (1 - math.exp(-7 * dt))
-		local large = 14 * poussee + 6 * course
+		pince *= math.exp(-9 * dt)
+		local large = 14 * poussee + 6 * course - 7 * pince
+		indiquer(camera.CFrame.LookVector)
 		secousse = math.max(0, secousse - dt * (1 + secousse * 3.5))
 		if tete and secousse > 0.01 then
 			-- Déplacement et roulis seulement : le regard, donc la visée, ne bouge pas.
 			local t, f = os.clock() * 34, secousse * secousse * 0.5 + secousse * 0.12
 			camera.CFrame *= CFrame.new(math.noise(t, 0) * f * 1.6, math.noise(0, t) * f * 1.6, 0) * CFrame.Angles(0, 0, math.noise(t, t) * f * 0.09)
 		end
-		if force > 0 or large > 0.05 then
+		if force > 0 or math.abs(large) > 0.05 then
 			-- Balancement lent : la vue tangue, le regard ne bouge pas.
 			local t = os.clock()
 			elargie = true
@@ -135,6 +182,32 @@ function VisionController.demarrer()
 		d.Parent = f
 		f.Parent = gui
 		table.insert(bords, f)
+	end
+	for i = 1, INDICES do
+		local cadre = Instance.new("Frame")
+		cadre.Name = "Coup"
+		cadre.AnchorPoint = Vector2.new(0.5, 0.5)
+		cadre.Position = UDim2.fromScale(0.5, 0.5)
+		cadre.Size = UDim2.fromScale(0.46, 0.46)
+		cadre.SizeConstraint = Enum.SizeConstraint.RelativeYY
+		cadre.BackgroundTransparency = 1
+		cadre.Visible = false
+		local arc = Instance.new("ImageLabel")
+		arc.AnchorPoint = Vector2.new(0.5, 0.5)
+		arc.Position = UDim2.fromScale(0.5, 0.5)
+		arc.Size = UDim2.fromScale(1, 1)
+		arc.BackgroundTransparency = 1
+		arc.Image = `rbxassetid://{Croissant}`
+		-- Seulement le milieu de l'arc.
+		local fondu = Instance.new("UIGradient")
+		fondu.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.22, 1), NumberSequenceKeypoint.new(0.42, 0),
+			NumberSequenceKeypoint.new(0.58, 0), NumberSequenceKeypoint.new(0.78, 1), NumberSequenceKeypoint.new(1, 1),
+		})
+		fondu.Parent = arc
+		arc.Parent = cadre
+		cadre.Parent = gui
+		indices[i] = { Cadre = cadre, Arc = arc, De = nil, Vers = Vector3.zero, Debut = -math.huge }
 	end
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end

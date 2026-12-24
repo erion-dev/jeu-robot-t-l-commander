@@ -51,6 +51,7 @@ export type Valeurs = {
 	Volume: number,
 	ListeTouches: boolean,
 	BoutonsTactiles: number,
+	Effets: number, -- 1 selon l'appareil, 2 moins, 3 tous (Appareil)
 	Film: boolean,
 	Sang: boolean, -- voir du sang quand un joueur est tué
 	Robot: string, -- ses modifications et ses couleurs (texte de Modifs.ecrire), choisies au garage
@@ -134,6 +135,7 @@ Preferences.Nombres = {
 	ViseurHauteur = { Defaut = 100, Min = 50, Max = 150, Pas = 5 },
 	Volume = { Defaut = 100, Min = 0, Max = 100, Pas = 5 },
 	BoutonsTactiles = { Defaut = 100, Min = 70, Max = 140, Pas = 5 },
+	Effets = { Defaut = 1, Min = 1, Max = 3, Pas = 1 },
 } :: { [string]: { Defaut: number, Min: number, Max: number, Pas: number } }
 Preferences.Bascules = {
 	Inverse = false, ViseurAvecImage = false, ViseurImageCouleur = false, ViseurGris = true, ViseurTouche = true, ListeTouches = true, Film = true, Sang = true,

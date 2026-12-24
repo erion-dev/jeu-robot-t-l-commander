@@ -75,6 +75,7 @@ export type Carte = {
 	Largages: { Vector3 }, -- où tombent les armes
 	Zone: Vector3, -- milieu de la zone à tenir (mode Roi de la zone) : dégagé sur 14 studs autour
 	Ambiance: any,
+	Sol: string?, -- ce que les pas remuent : Neige, Terre, Eau ou Moquette ; nil : du dur
 	Plafond: number?, -- hauteur du plafond en ce moment ; nil : à ciel ouvert
 	Toits: { Bas: number, Haut: number }?, -- ses deux hauteurs, s'il en a deux
 	Leve: boolean?, -- le plafond haut est là

@@ -1,8 +1,19 @@
 --!strict
+local SoundService = game:GetService("SoundService")
 local Controllers = script.Parent.Controllers
 require(Controllers.PreferencesController).demarrer()
 require(Controllers.Habillage).demarrer()
-require(Controllers.SonController).demarrer()
+local Appareil = require(Controllers.Appareil)
+Appareil.demarrer()
+require(Controllers.PreferencesController).surChangement(function(v)
+	Appareil.choisir(v.Effets)
+end)
+local SonController = require(Controllers.SonController)
+SonController.demarrer()
+require(Controllers.Habillage).Bruit = function(quoi: string)
+	local survol, ouvre = quoi == "Survol", quoi == "Ouvre"
+	SonController.jouer(if survol then "MenuSurvol" elseif ouvre then "MenuOuvre" else "MenuClic", SoundService)
+end
 require(Controllers.DecorController).demarrer()
 require(Controllers.ViseeController).demarrer()
 require(Controllers.EffetsController).demarrer()
