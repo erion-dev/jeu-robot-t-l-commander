@@ -1876,6 +1876,25 @@ function EffetsController.finir(cle: string, position: Vector3?): boolean
 end
 
 -- `bouche` : bout du canon d'un robot.
+-- Les recettes de base, pour les effets des cartes (EffetsCarte) et des autres robots.
+EffetsController.Outils = {
+	support = support,
+	eclair = eclair,
+	emetteur = emetteur,
+	dresser = dresser,
+	secousse = secousse,
+	eclat = eclat,
+	feu = feu,
+	braises = braises,
+	crepiter = crepiter,
+	colonne = colonne,
+	etincelles = etincelles,
+	eclats = eclats,
+	volutes = volutes,
+	anneau = anneau,
+	cratere = cratere,
+}
+
 function EffetsController.avancer(dt: number, bouche: (Model) -> CFrame?)
 	avancerRayons(dt, bouche)
 	avancerLames(dt)

@@ -12,6 +12,60 @@ export type Couche = { Ids: { number }, Force: number, Haut: { number }?, Retard
 export type Son = { Couches: { Couche }, Loin: number?, Voix: number?, Boucle: boolean?, Suit: boolean? }
 
 local Sons: { [string]: Son } = {
+	-- ---- Les cartes (PiegesController)
+	Lave = { Boucle = true, Loin = 140, Suit = true, Couches = { { Ids = { 9114542867 }, Force = 0.7, Haut = { 0.6, 0.6 } } } }, -- friture dans une poêle, ralentie
+	LaveMord = { -- une patte touche le métal en fusion
+		Loin = 160,
+		Couches = {
+			{ Ids = { 9119166424, 9119166199, 9119166195 }, Force = 0.7, Haut = { 0.7, 0.85 } }, -- viande saisie d'un coup, sifflement
+		},
+	},
+	Meche = { Loin = 120, Voix = 3, Couches = { { Ids = { 9119165650 }, Force = 0.5, Haut = { 1.3, 1.5 }, Fin = 0.4 } } }, -- grésillement bref
+	Baril = { -- un baril d'essence explose
+		Loin = 420,
+		Voix = 4,
+		Couches = {
+			{ Ids = { 9114362266, 9114363540, 9114361597 }, Force = 0.95, Haut = { 0.95, 1.08 } }, -- explosion sourde, débris légers
+			{ Ids = { 9116546968, 9116889418 }, Force = 0.4, Haut = { 0.95, 1.1 }, Retard = 0.05, Fin = 2.2 }, -- tôle qui se déchire et retombe
+			{ Ids = { 9126009589, 9126009582 }, Force = 0.6 }, -- caisson de basse
+		},
+	},
+	Tremplin = { -- le ressort se détend, l'air part
+		Loin = 170,
+		Couches = {
+			{ Ids = { 9113058196, 9113059828 }, Force = 0.65, Haut = { 0.9, 1 }, Fin = 1.2 }, -- coup de piston à air comprimé
+			{ Ids = { 9125698534, 9125698551, 9125698566 }, Force = 0.4, Haut = { 1.05, 1.15 }, Fin = 1.6 }, -- mortier : choc de métal et sifflement
+		},
+	},
+	Passage = { -- le mur s'ouvre
+		Loin = 130,
+		Couches = {
+			{ Ids = { 9125724621, 9125724895 }, Force = 0.6, Haut = { 0.6, 0.7 } }, -- papier déchiré, ralenti
+			{ Ids = { 9116422213 }, Force = 0.35, Haut = { 0.55, 0.65 } }, -- scintillement grave
+		},
+	},
+	Panne = { -- le courant saute dans tout l'entrepôt
+		Loin = 900,
+		Couches = {
+			{ Ids = { 9114543680 }, Force = 0.6, Haut = { 0.6, 0.6 }, Fin = 0.8 }, -- disjoncteurs
+			{ Ids = { 9117872331, 9117872810 }, Force = 0.8, Haut = { 0.6, 0.65 } }, -- gros moteur qui s'arrête
+		},
+	},
+	Courant = { -- il revient
+		Loin = 900,
+		Couches = {
+			{ Ids = { 9117887138, 9117886786 }, Force = 0.7, Haut = { 0.75, 0.8 } }, -- mise sous tension, chocs et souffle
+		},
+	},
+	TrainKlaxon = { Loin = 900, Couches = { { Ids = { 9120249206, 9120248311 }, Force = 0.9 } } }, -- klaxon de locomotive diesel
+	TrainRoule = { Boucle = true, Loin = 420, Couches = { { Ids = { 9117093104 }, Force = 1 } } }, -- métro de New York qui passe
+	TrainCogne = {
+		Loin = 320,
+		Couches = {
+			{ Ids = { 9116889160, 9116889379, 9116887564 }, Force = 0.95, Haut = { 0.75, 0.85 } }, -- réservoir d'acier frappé
+			{ Ids = { 9126009589, 9126009541 }, Force = 0.6 }, -- caisson de basse
+		},
+	},
 	-- ---- Le robot bouge
 	Pas = { -- une patte se pose
 		Loin = 120,

@@ -2,6 +2,7 @@
 -- Où un robot peut marcher sur une carte, et par où passer pour rejoindre un point : pour le robot IA et pour vérifier les cartes.
 -- Quadrillage calculé d'après les blocs solides. Calcul pur, testé hors de Roblox.
 
+local Pieges = require(script.Parent.Pieges)
 local Plan = require(script.Parent.Plan)
 
 local Relief = {}
@@ -11,6 +12,7 @@ local PAS = 2 -- maille, en studs
 Relief.Pas = PAS
 Relief.Bas, Relief.Haut = 2.7, 5.7 -- boîte d'un robot, au-dessus de son sol
 local LARGE = 4.2 -- place qu'il lui faut autour de lui pour passer sans frotter
+local PRES = 5 -- cases
 local COIN = 16 -- les solides sont rangés par carrés de ce côté : une case ne regarde que ceux qui sont près d'elle
 local VOISINS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 local AUTOUR = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
@@ -145,7 +147,7 @@ function Relief.etendre(self: any, file: { { number } }, large: number?, bas: nu
 		tete += 1
 		if not self.marche[cle(i, k)] and i * i + k * k < portee * portee then
 			local h = self:sol(i, k, y)
-			if h and self:libre(i, k, h, large or LARGE, bas or Relief.Bas, haut or Relief.Haut) then
+			if h and not Pieges.evite(self.carte, Vector3.new(i * PAS, h, k * PAS)) and self:libre(i, k, h, large or LARGE, bas or Relief.Bas, haut or Relief.Haut) then
 				self.marche[cle(i, k)] = h
 				for _, d in VOISINS do
 					table.insert(file, { i + d[1], k + d[2], h })
@@ -201,12 +203,12 @@ function Relief.reprendre(self: any)
 	end
 end
 
--- Case où l'on marche la plus proche de ce point, à trois cases près.
+-- Case où l'on marche la plus proche de ce point, à quelques cases près : du milieu de la lave, il trouve encore le bord.
 function Relief.proche(self: any, p: Vector3): (number?, number?)
 	local i, k = case(p.X, p.Z)
 	local ci, ck, record = nil, nil, math.huge
-	for di = -3, 3 do
-		for dk = -3, 3 do
+	for di = -PRES, PRES do
+		for dk = -PRES, PRES do
 			local d = di * di + dk * dk
 			if d < record and self.marche[cle(i + di, k + dk)] then
 				ci, ck, record = i + di, k + dk, d

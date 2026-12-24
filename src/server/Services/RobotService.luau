@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Modes = require(ReplicatedStorage.Shared.Modes)
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
+local Pieges = require(ReplicatedStorage.Shared.Cartes.Pieges)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
@@ -38,7 +39,7 @@ local DUREE_DASH = 0.8 -- secondes : l'élan, puis le temps de freiner
 local ATTENTE_DASH = 0.6 -- le robot et l'annonce de son élan n'arrivent pas ensemble : secondes entre les deux, au plus
 local REPOS_DASH = -0.5 -- secondes, sur le repos de ses turbos : le réseau rapproche parfois deux élans
 local VOL_MAX = 3.7 -- secondes en l'air, en plus de ce que ses turbos poussent : au-delà, il triche
-local VOL_EAU = 3 -- de plus sous l'eau
+local VOL_EAU = 5 -- de plus sous l'eau
 local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
 local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
 local COEUR_GEANT = { Rayon = 1.6 * Taille.Boss, Bas = 4.4 * Taille.Boss, Haut = 5.6 * Taille.Boss, Bord = 0 }
@@ -323,6 +324,10 @@ local function verifier(joueur: Player, suivi: Suivi)
 	if not (p.Y >= BAS and p.Y <= HAUT and Plan.dedans(suivi.Carte, p, MARGE_MUR * k) and ici:libre(pieds, coeur)) then
 		-- Dehors, ou dans un mur : retour à la dernière bonne place.
 		ramener(suivi, suivi.Bonne)
+	elseif trajet.Magnitude > 20 and k == 1 and Pieges.relie(suivi.Carte, suivi.Bonne.Position - suivi.Carte.Centre, p) then
+		-- Il a pris un passage dans un mur.
+		suivi.Doute = nil
+		suivi.Bonne, suivi.BonneSol = suivi.Racine.CFrame, suivi.Racine.CFrame
 	elseif not (trajet.Magnitude <= VITESSE * suivi.Allure * dt + marge) then
 		local doute = suivi.Doute or maintenant
 		if maintenant - suivi.Dash >= suivi.Turbos.Repos + REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= elan + VITESSE * dt + marge then

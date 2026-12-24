@@ -16,7 +16,7 @@ export type Etat = {
 	Dash: number, -- secondes d'élan restantes
 	Repos: number, -- secondes avant le prochain élan
 	Vers: Vector3, -- sens de l'élan
-	Eau: boolean?, -- sous l'eau : il saute plus doucement et retombe lentement
+	Eau: boolean?, -- sous l'eau : il saute bien plus haut et retombe lentement
 }
 
 local Turbo = {
@@ -24,7 +24,8 @@ local Turbo = {
 	ChuteMax = 50,
 	VitesseDash = 34,
 	DureeDash = 0.28,
-	Eau = { Saut = 0.74, Pesanteur = 0.42, Chute = 0.5 }, -- part de chaque valeur sous l'eau
+	-- Part de chaque valeur sous l'eau : trois fois plus haut d'un seul saut, et il flotte en redescendant.
+	Eau = { Saut = 1.02, Pesanteur = 0.34, Chute = 0.4, Plafond = 1.5 },
 }
 
 function Turbo.nouveau(reglage: Modifs.Turbos?): Etat
@@ -39,6 +40,11 @@ function Turbo.sauter(t: Etat): boolean
 	t.Double = t.Air
 	t.Air, t.VY, t.Depuis, t.Coince = true, t.Reglage.Saut * (if t.Eau then Turbo.Eau.Saut else 1), 0, 0
 	return true
+end
+
+-- Lancé en l'air par un tremplin : il a encore son double saut, et ses turbos.
+function Turbo.lancer(t: Etat, vitesse: number)
+	t.Air, t.Double, t.VY, t.Depuis, t.Coince = true, false, vitesse, 0, 0
 end
 
 -- Rebond après avoir écrasé un robot.
@@ -72,7 +78,7 @@ function Turbo.avancer(t: Etat, dt: number, tenu: boolean, hauteur: number, libr
 	t.Pousse = tenu and t.Carburant > 0 and t.Depuis > 0.15 and t.VY <= t.Reglage.Montee + 1
 	if t.Pousse then
 		t.Carburant = math.max(0, t.Carburant - dt / t.Reglage.Vol)
-		local but = math.clamp((t.Reglage.Plafond - hauteur) * 3, -4, t.Reglage.Montee)
+		local but = math.clamp((t.Reglage.Plafond * (if t.Eau then Turbo.Eau.Plafond else 1) - hauteur) * 3, -4, t.Reglage.Montee)
 		t.VY += (but - t.VY) * (1 - math.exp(-7 * dt))
 	else
 		local pesanteur, chute = Turbo.Pesanteur, Turbo.ChuteMax

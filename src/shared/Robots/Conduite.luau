@@ -2,6 +2,7 @@
 -- Fait avancer la racine d'un robot : même code pour un joueur (sur son écran) et pour l'IA (serveur).
 
 local Murs = require(script.Parent.Parent.Cartes.Murs)
+local Pieges = require(script.Parent.Parent.Cartes.Pieges)
 local Reglages = require(script.Parent.Arachnide)
 local Combat = require(script.Parent.Combat)
 local Equilibre = require(script.Parent.Equilibre)
@@ -9,8 +10,9 @@ local Modifs = require(script.Parent.Modifs)
 local Taille = require(script.Parent.Taille)
 local Turbo = require(script.Parent.Turbo)
 
+-- `Passe` : il vient de ressortir d'un passage ; à celui qui le lit de l'effacer.
 -- `Bon` : sa dernière place sûre sur la carte, au niveau des pieds, hors de tout mur. `Court` : il est en train de courir.
-export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3?, Court: boolean }
+export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3?, Court: boolean, Passe: boolean? }
 -- Où il roule : les murs de la carte (calculés) et de quoi trouver le sol (rayon qui ne voit que les blocs). Un géant a les siens
 -- (Conduite.corps, et sans ce qu'il casse) : pour lui, seul le sol qui tient toujours est du sol.
 export type Lieu = { Murs: Murs.Murs, Rayon: RaycastParams }
@@ -227,11 +229,21 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		end
 	end
 	c.Bon = place
+	local sortie = if geant or modele:GetAttribute("Prise") then nil else Pieges.passage(lieu.Murs.Carte, place, voulu)
+	if sortie then
+		-- Il entre dans un mur et ressort d'un autre, à la même allure et dans le même sens.
+		c.Bon, c.Passe = sortie, true
+		r.CFrame += lieu.Murs.Carte.Centre + sortie + Vector3.new(0, r.Position.Y - lieu.Murs.Carte.Centre.Y - place.Y, 0) - r.Position
+		return
+	end
 	if ((place - ici) * PLAT).Magnitude > 0.02 then
 		r.CFrame += (place - ici) * PLAT
 	end
 	local haut = if sol then r.Position.Y - sol - debout else 30
 	local plafond = lieu.Murs:dessus(Vector3.new(place.X, ici.Y, place.Z), corpsRobot) - ici.Y - (if geant then 9.4 * k else corpsRobot.Haut)
+	if not (c.Turbo.Air or geant or chute or modele:GetAttribute("Prise") or modele:GetAttribute("Gele")) and Pieges.tremplin(lieu.Murs.Carte, place) then
+		Turbo.lancer(c.Turbo, Pieges.Tremplin.Vitesse)
+	end
 	local montee, coince = Turbo.avancer(c.Turbo, dt, turbo == true and libre(modele), haut, plafond, if c.Turbo.Air then dos(modele, r) else nil)
 	if montee and not modele:GetAttribute("Prise") then
 		allure = math.max(allure, 0.7) * 1.15 -- en l'air, les pattes ne comptent plus
@@ -244,7 +256,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		but3 = but3.Unit * vitesse * allure
 	end
 	local ecart = but3 - c.Vitesse
-	local pas = Reglages.Acceleration * (if geant then geant.Acceleration elseif c.Court then Reglages.Course else 1) * dt
+	local pas = Reglages.Acceleration * (if geant then geant.Acceleration elseif c.Court then Reglages.Course else 1) * (if montee then 1 else lieu.Murs.Carte.Glisse or 1) * dt
 	c.Vitesse = if ecart.Magnitude > pas then c.Vitesse + ecart.Unit * pas else but3
 	local elan = c.Turbo.Dash > 0
 	if elan then

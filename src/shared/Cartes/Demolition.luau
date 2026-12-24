@@ -184,7 +184,7 @@ local function ranger(c: Plan.Carte): { Element }
 	end
 	for i, b in c.Blocs do
 		local source = Plan.source(b)
-		if not b.Solide or b.Barriere or b.Toit == "Bas" or (source and source.Piece) then
+		if not b.Solide or b.Barriere or b.Toit == "Bas" or b.Baril or (source and source.Piece) then
 			continue -- le plafond ordinaire n'est pas là pendant un combat de boss
 		end
 		local ici = boite(b.Cadre, b.Taille)
@@ -298,7 +298,7 @@ local function ranger(c: Plan.Carte): { Element }
 	end
 	for i, b in c.Blocs do
 		local ici = boite(b.Cadre, b.Taille)
-		if b.Solide or b.Toit == "Bas" or math.max(b.Taille.X, b.Taille.Y, b.Taille.Z) > ETENDU or not dansArene(c, ici) or b.Cadre.Position.Y + b.Taille.Y / 2 <= PEINTURE then
+		if b.Solide or b.Toit == "Bas" or b.Baril or math.max(b.Taille.X, b.Taille.Y, b.Taille.Z) > ETENDU or not dansArene(c, ici) or b.Cadre.Position.Y + b.Taille.Y / 2 <= PEINTURE then
 			continue
 		end
 		for _, e in hotes(ici, JOINT, b.Forme == "Cylindre" and b.Matiere == "Neon") do
@@ -420,6 +420,11 @@ function Demolition.fragiles(c: Plan.Carte): { [Plan.Bloc]: any }
 			if c.Blocs[b].Solide then
 				fragiles[c.Blocs[b]] = i
 			end
+		end
+	end
+	for _, b in c.Blocs do
+		if b.Baril and b.Solide then
+			fragiles[b] = 0 -- il marche dessus, et il explose (PiegeService)
 		end
 	end
 	return fragiles

@@ -15,7 +15,7 @@ local CORAIL, ROSE, VIOLET, OR = Color3.fromRGB(255, 112, 74), Color3.fromRGB(25
 local ALGUE = Color3.fromRGB(96, 168, 96)
 local PIERRE = Color3.fromRGB(196, 206, 214)
 
-local c = Plan.carte("Abysses", "LES ABYSSES", "La station ne répond plus", V(3000, 0, 3000), { Rayon = RAYON - 0.2 }, RAYON + 13, 104)
+local c = Plan.carte("Abysses", "LES ABYSSES", "Sous l'eau, on saute trois fois plus haut", V(3000, 0, 3000), { Rayon = RAYON - 0.2 }, RAYON + 13, 104)
 c.Eau = true
 
 Plan.bloc(c, V(640, 4, 640), C(0, -2, 0), "Sable", Color3.fromRGB(150, 156, 150))

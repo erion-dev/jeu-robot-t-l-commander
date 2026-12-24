@@ -36,6 +36,7 @@ local CombatService = {}
 
 local PAS_EQUILIBRE = 0.1
 local DUREE_CHUTE = 1.9
+local COUPABLE = 6 -- secondes : détruit par la carte aussi vite après un coup, c'est l'autre qui a gagné
 
 type Prise = { Cible: any, Patte: number, Fin: number }
 type Robot = {
@@ -81,6 +82,8 @@ type Robot = {
 	DernierCoup: number,
 	Recharge: number, -- temps de recharge de ce dernier coup
 	Pousse: number, -- dernier coup reçu
+	Par: Model?, -- et de qui : si la carte l'achève juste après (lave, train), c'est à lui que ça compte
+	ParQuand: number,
 	Recul: number, -- dernier tir de laser reçu
 	Renverse: boolean, -- va tomber
 	Prise: Prise?,
@@ -109,6 +112,7 @@ local evenements: { [string]: RemoteEvent } = {}
 
 local frapper: (Robot, number, number) -> ()
 local surDestruction: { (Model, Model?, string?) -> () } = {}
+local impacts: { (string, Vector3, number, Model) -> () } = {} -- un tir, un coup ou un souffle vient de toucher la carte
 local ramasseur: Robot? -- celui qui arrache en ce moment : la patte reste dans sa pince
 
 -- Point de départ d'un objet, ramené avant le mur s'il y en a un.
@@ -161,6 +165,13 @@ end
 local function demolir(r: Robot, place: Vector3, rayon: number, bas: number, haut: number, sens: Vector3, force: number)
 	if r.Taille > 1 then
 		DemolitionService.choc(Liste.Cartes[r.Modele:GetAttribute("Carte") :: string], place, rayon, bas, haut, sens, force)
+	end
+end
+
+-- `place` : du monde. Ce qui traîne sur la carte et réagit aux chocs (barils) l'apprend.
+local function heurter(r: Robot, place: Vector3, rayon: number)
+	for _, faire in impacts do
+		faire(r.Modele:GetAttribute("Carte") :: string, place, rayon, r.Modele)
 	end
 end
 
@@ -393,6 +404,9 @@ end
 local function blesser(r: Robot, auteur: Robot, zone: Zone, degats: number, patte: number?): boolean
 	local arrachee = false
 	r.Agi = os.clock()
+	if auteur ~= r then
+		r.Par, r.ParQuand = auteur.Modele, r.Agi
+	end
 	-- Son blindage ; ce qui arrache une patte d'un coup passe toujours, et la zone use tout le monde pareil.
 	if degats < Combat.ViePatte and auteur ~= r then
 		degats *= blindage(r, if zone == "Patte" then patte else nil).Subit
@@ -491,6 +505,7 @@ local function toucher(p: Projectile, resultat: RaycastResult)
 		refroidir(p.Tireur, r, bloque)
 	else
 		r = nil
+		heurter(p.Tireur, resultat.Position, 1.6)
 		if p.Tireur.Taille > 1 then
 			DemolitionService.toucher(Liste.Cartes[p.Tireur.Modele:GetAttribute("Carte") :: string], resultat.Instance, resultat.Position, p.Direction)
 		end
@@ -568,7 +583,10 @@ local function brulerVers(r: Robot, depart: Vector3, d: Vector3)
 		desequilibrer(cible, 1.5)
 		info = { Zone = zone, Bloque = bloque, Arrachee = blesser(cible, r, zone, degats * (if bloque then Combat.Parade else 1), patte), Poussee = reculer(cible, d, Combat.Continu.Poussee, bloque) }
 		refroidir(r, cible, bloque)
-	elseif touche and r.Taille > 1 then
+	elseif touche then
+		heurter(r, touche.Position, 1.6)
+	end
+	if touche and not cible and r.Taille > 1 then
 		DemolitionService.toucher(Liste.Cartes[r.Modele:GetAttribute("Carte") :: string], touche.Instance, touche.Position, d)
 	end
 	evenements.RayonVu:FireAllClients(r.Modele, point, if info then (cible :: Robot).Modele else nil, info)
@@ -802,6 +820,7 @@ local function porterCoup(r: Robot, massue: MembreService.Objet?, vers: Vector3,
 		local plat = ecart * Vector3.new(1, 0, 1)
 		return math.abs(ecart.Y) < 8 and plat.Magnitude < portee and (plat.Magnitude < 4 or plat.Unit:Dot(vers) > 0.6)
 	end, vers)
+	heurter(r, r.Racine.Position + vers * math.min(portee * 0.7, 9) * r.Taille, 4.5 * r.Taille)
 	if r.Taille > 1 then
 		local sol = r.Racine.Position.Y - Arachnide.Racine.Hauteur * r.Taille
 		demolir(r, r.Racine.Position + vers * 7 * r.Taille, 9, sol, sol + 8 * r.Taille, vers, 1)
@@ -1087,6 +1106,7 @@ local function eclater(o: MembreService.Objet, place: Vector3, touche: Model?)
 	end
 	local souffle = Membre.Epave.Souffle
 	souffler(auteur, place, souffle.Rayon)
+	heurter(auteur, place, souffle.Rayon)
 	for _, cible in autour(auteur, place, souffle.Rayon) do
 		if cible.Modele ~= touche then
 			local ecart = (cible.Racine.Position - place) * Vector3.new(1, 0, 1)
@@ -1106,6 +1126,7 @@ local function sauter(auteur: Robot, place: Vector3)
 	PiloteService.faucher(auteur.Modele, function(ici)
 		return Combat.explosion((ici - place).Magnitude) > 0
 	end)
+	heurter(auteur, place, Combat.Grenade.Rayon)
 	demolir(auteur, place, Combat.Grenade.Plein + 4, place.Y - Combat.Grenade.Plein, place.Y + Combat.Grenade.Rayon, Vector3.zero, 1.2)
 	for _, cible in table.clone(robots) do
 		local ecart = cible.Racine.Position - place
@@ -1252,7 +1273,9 @@ local function retomber(r: Robot)
 	end
 	r.Sommet = math.max(r.Sommet, p.Y)
 	-- Hauteur du saut au-dessus du sol, la même règle sur un robot ou à côté ; il doit être en train de retomber.
-	local force = Combat.ecrasement(r.Sommet - (p.Y - h))
+	-- Sous l'eau, on saute plus haut, mais on retombe doucement.
+	local carte = Liste.Cartes[r.Modele:GetAttribute("Carte") :: string]
+	local force = Combat.ecrasement((r.Sommet - (p.Y - h)) * (if carte and carte.Eau then Combat.ChuteEau else 1))
 	local pret = force and not r.Rebond and r.Sommet - p.Y > 2
 	local direct = false
 	if pret and k == 1 then
@@ -1282,6 +1305,7 @@ local function retomber(r: Robot)
 			r.Ecrase = os.clock()
 			local rayon = Combat.Onde.Rayon * (if k > 1 then Taille.Geant.Onde else 1)
 			souffler(r, p, rayon)
+			heurter(r, p, rayon * 0.5)
 			if k > 1 then
 				-- Il écrase ceux qui sont dessous, et tout tremble autour.
 				local sol = p.Y - Arachnide.Racine.Hauteur * k
@@ -1436,6 +1460,7 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Serie = 0,
 		DernierCoup = 0,
 		Pousse = 0,
+		ParQuand = 0,
 		Prise = nil,
 		Recul = 0,
 		Renverse = false,
@@ -1577,6 +1602,76 @@ function CombatService.user(modele: Model, degats: number, patte: number?)
 		blesser(r, r, "Corps", degats)
 		blesser(r, r, "Tete", degats)
 	end
+end
+
+export type Subi = { Corps: number?, Tete: number?, Patte: number?, Pattes: number?, Vitre: number?, Choc: number? }
+-- Blessé par la carte elle-même : lave, train, baril. `auteur` : celui qui a fait sauter le baril. Sans lui, si quelqu'un vient de le
+-- pousser là, c'est lui qui l'aura détruit. `Pattes` : combien en souffrent, la plus abîmée d'abord. Rend vrai s'il a été touché.
+function CombatService.subir(modele: Model, x: Subi, auteur: Model?): boolean
+	local r = robots[modele]
+	if not r or not vivant(r) or os.clock() < r.Protege or r.Compte > 0 and os.clock() < r.Compte then
+		return false
+	end
+	local autre = if auteur then robots[auteur] elseif r.Par and os.clock() - r.ParQuand < COUPABLE then robots[r.Par] else nil
+	local par: Robot = if autre and ennemis(autre, r) then autre else r
+	local part = if par == r then blindage(r).Subit / resistance(r) else 1
+	r.Pousse = os.clock()
+	if x.Choc then
+		desequilibrer(r, x.Choc)
+	end
+	if x.Corps then
+		blesser(r, par, "Corps", x.Corps * part)
+	end
+	if x.Vitre and vivant(r) and r.Vitre and r.Vitre > 0 then
+		blesser(r, par, "Vitre", x.Vitre * part)
+	end
+	if x.Tete and vivant(r) then
+		blesser(r, par, "Tete", x.Tete * part)
+	end
+	if x.Patte then
+		local rangs: { number } = {}
+		for i, vie in r.Pattes do
+			if vie > 0 then
+				table.insert(rangs, i)
+			end
+		end
+		table.sort(rangs, function(a: number, b: number)
+			return r.Pattes[a] < r.Pattes[b]
+		end)
+		for n = 1, math.min(x.Pattes or 1, #rangs) do
+			if vivant(r) then
+				blesser(r, par, "Patte", x.Patte * part, rangs[n])
+			end
+		end
+	end
+	return true
+end
+
+-- Tous les robots qui tiennent encore debout sur cette carte : le robot, sa place, sa hauteur au-dessus du sol, sa taille.
+function CombatService.presents(carte: string): { { Modele: Model, Racine: BasePart, Hauteur: number, Taille: number, Corps: number, Robot: any } }
+	local liste = {}
+	for modele, r in robots do
+		if vivant(r) and modele:GetAttribute("Carte") == carte then
+			table.insert(liste, { Modele = modele, Racine = r.Racine, Hauteur = r.Hauteur, Taille = r.Taille, Corps = r.Corps, Robot = r })
+		end
+	end
+	return liste
+end
+
+-- Poussé par la carte. Un joueur applique la poussée lui-même (événement PiegeVu) ; un robot IA la reçoit ici.
+function CombatService.bousculer(modele: Model, poussee: Vector3, haut: number?)
+	local r = robots[modele]
+	if r then
+		r.Pousse = os.clock()
+		if r.Pousser and vivant(r) then
+			r.Pousser(poussee, haut)
+		end
+	end
+end
+
+-- Appelé quand un tir, un coup ou un souffle touche la carte : son nom, où (dans le monde), sur quel rayon, et par quel robot.
+function CombatService.surImpact(faire: (string, Vector3, number, Model) -> ())
+	table.insert(impacts, faire)
 end
 
 -- Ce qui lui reste, tête et corps ; 0 s'il est détruit.

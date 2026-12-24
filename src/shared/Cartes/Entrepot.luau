@@ -18,10 +18,11 @@ local USE = Color3.fromRGB(196, 112, 44) -- peinture orange passée
 local TUBE = Color3.fromRGB(226, 236, 196)
 local MORT = Color3.fromRGB(96, 98, 90)
 
-local c = Plan.carte("Entrepot", "L'ENTREPÔT SANS FIN", "Premier sous-sol. Rien ne remonte.", V(0, 0, -3000), {
+local c = Plan.carte("Entrepot", "L'ENTREPÔT SANS FIN", "Le courant saute : allume tes phares", V(0, 0, -3000), {
 	Min = Vector2.new(-COTE + 0.6, -COTE + 0.6),
 	Max = Vector2.new(COTE - 0.6, COTE - 0.6),
 }, 168, 111)
+c.Panne = { Toutes = 58, Duree = 11 }
 c.Plafond, c.Toits = BAS, { Bas = BAS, Haut = PLAFOND }
 
 -- Sol et plafond continuent bien après l'enceinte.
@@ -108,10 +109,10 @@ local function tubes(y: number, sous: number)
 				Plan.lampe(c, place, TUBE, 60, 4, { Vers = V(x, 0, z), Angle = 130, Tube = V(1.3, 0.4, 14), Clignote = vrai == 2, Ombre = x == 0 and z == 0 })
 			elseif loin <= COTE then
 				local mort = (i * 7 + k * 3) % 5 == 0
-				Plan.bloc(c, V(1.3, 0.4, 14), C(place), if mort then "SmoothPlastic" else "Neon", if mort then MORT else TUBE, true)
+				Plan.bloc(c, V(1.3, 0.4, 14), C(place), if mort then "SmoothPlastic" else "Neon", if mort then MORT else TUBE, true).Courant = not mort
 			elseif (i * 5 + k * 3) % 4 == 0 then
 				local noir = math.clamp((loin - COTE) / 90, 0, 1)
-				Plan.bloc(c, V(1.3, 0.4, 14), C(place), "Neon", TUBE:Lerp(Color3.fromRGB(34, 36, 30), 0.35 + 0.6 * noir), true)
+				Plan.bloc(c, V(1.3, 0.4, 14), C(place), "Neon", TUBE:Lerp(Color3.fromRGB(34, 36, 30), 0.35 + 0.6 * noir), true).Courant = true
 			end
 		end
 	end

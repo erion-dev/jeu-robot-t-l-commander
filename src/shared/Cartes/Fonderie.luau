@@ -13,7 +13,7 @@ local METAL = Color3.fromRGB(255, 120, 34)
 local COULE = Color3.fromRGB(255, 150, 50) -- métal qui tombe : plus chaud
 local FOSSE = 44 -- les deux rivières de métal, à cette distance du milieu
 
-local c = Plan.carte("Fonderie", "LA FONDERIE", "Attention, c'est chaud", V(-3000, 0, 0), { Min = Vector2.new(-LARGE + 2.2, -LONG + 2.2), Max = Vector2.new(LARGE - 2.2, LONG - 2.2) }, 176, 112)
+local c = Plan.carte("Fonderie", "LA FONDERIE", "La lave brûle : passe par les ponts", V(-3000, 0, 0), { Min = Vector2.new(-LARGE + 2.2, -LONG + 2.2), Max = Vector2.new(LARGE - 2.2, LONG - 2.2) }, 176, 112)
 
 -- Sol : de grandes dalles, et entre elles de vraies fosses où coule le métal.
 local DALLE, CENTRE = Color3.fromRGB(134, 134, 142), Color3.fromRGB(118, 118, 126)
@@ -24,22 +24,41 @@ end
 Plan.bloc(c, V(8, 4, 144), C(0, -2, 48), "Pont", CENTRE)
 Plan.bloc(c, V(8, 4, 40), C(0, -2, -102), "Pont", CENTRE)
 
--- Fosse : le métal en contrebas, un rebord de chaque côté, des poutrelles par-dessus. On marche sur une plaque invisible.
-local function fosse(cadre: CFrame, large: number, long: number)
-	Plan.canal(c, cadre * C(0, -1.3, 0), large, long, METAL, 3)
-	Plan.bloc(c, V(large, 0.6, long), cadre * C(0, -0.3, 0), "Blindage", SOMBRE).Contour = true
+-- Fosse : le métal affleure, entre deux rebords. On s'y enfonce jusqu'aux chevilles, et il brûle ; les ponts passent par-dessus.
+-- `ponts` : milieu et largeur de chacun, le long de la fosse.
+local PONT = Color3.fromRGB(150, 153, 162)
+local function fosse(cadre: CFrame, large: number, long: number, ponts: { { number } })
+	Plan.canal(c, cadre * C(0, -0.42, 0), large, long, METAL, 3)
+	Plan.bloc(c, V(large, 0.6, long), cadre * C(0, -1.2, 0), "Blindage", SOMBRE).Contour = true
 	for _, x in { -1, 1 } do
-		Plan.bloc(c, V(1.6, 0.6, long), cadre * C(x * (large / 2 + 0.4), -0.14, 0), "Blindage", SOMBRE, true)
+		Plan.bloc(c, V(1.2, 0.7, long), cadre * C(x * (large / 2 + 0.4), -0.1, 0), "Blindage", SOMBRE, true)
 	end
-	local n = math.floor(long / 6)
-	for i = 1, n do
-		Plan.bloc(c, V(large, 0.7, 1.3), cadre * C(0, -0.36, (i - (n + 1) / 2) * long / n), "Blindage", SOMBRE, true)
+	local debut = -long / 2
+	for i = 1, #ponts + 1 do
+		local pont = ponts[i]
+		local fin = if pont then pont[1] - pont[2] / 2 else long / 2
+		if fin - debut > 1 then
+			table.insert(c.Laves, { Cadre = cadre * C(0, -0.42, (debut + fin) / 2), Large = large - 0.6, Long = fin - debut })
+		end
+		if pont then
+			-- Un tablier d'acier plein, bordé de lumière : on voit de loin où passer.
+			Plan.bloc(c, V(large + 2.4, 0.9, pont[2]), cadre * C(0, -0.45, pont[1]), "Pont", PONT)
+			for _, z in { -1, 1 } do
+				Plan.bloc(c, V(large + 2.4, 0.5, 0.7), cadre * C(0, -0.12, pont[1] + z * (pont[2] / 2 - 0.35)), "Blindage", SOMBRE, true)
+				Plan.bloc(c, V(large + 1.4, 0.5, 0.22), cadre * C(0, -0.09, pont[1] + z * (pont[2] / 2 - 1.1)), "Neon", ORANGE, true)
+				for _, x in { -1, 1 } do
+					Plan.bloc(c, V(0.8, 0.9, 0.8), cadre * C(x * (large / 2 + 0.7), 0.35, pont[1] + z * (pont[2] / 2 + 0.2)), "Blindage", SOMBRE, true)
+				end
+			end
+			debut = pont[1] + pont[2] / 2
+		end
 	end
 end
 for _, x in { -1, 1 } do
-	fosse(C(x * FOSSE, 0, 0), 8, 192)
+	fosse(C(x * FOSSE, 0, 0), 8, 192, { { -68, 12 }, { -15, 12 }, { 21, 12 }, { 60, 12 } })
 end
-fosse(C(0, 0, -53), 8, 58)
+-- Devant le haut fourneau, la fosse du milieu : à découvert à sa bouche, puis sous un tablier.
+fosse(C(0, 0, -53), 8, 58, { { 7, 44 } })
 
 -- Terrasses : une marche, puis une autre, bordées de blindage et de lumière.
 for _, x in { -1, 1 } do
@@ -172,6 +191,7 @@ Plan.lampe(c, V(0, 56, 78), Plan.Chaud, 60, 2.4, { Vers = V(0, 40, LONG + 9), An
 for _, x in { -1, 1 } do
 	table.insert(c.Departs, Plan.versCentre(V(x * 108, 4.8, 64)))
 	table.insert(c.Departs, Plan.versCentre(V(x * 108, 4.8, -64)))
+	Plan.lampe(c, V(x * FOSSE, 4, 0), METAL, 34, 1.6)
 	table.insert(c.Pilotes, C(x * (LARGE + 6), MUR + 0.2, 0) * A(0, x * math.pi / 2, 0))
 	table.insert(c.Pilotes, C(x * 62, MUR + 0.2, LONG + 6))
 	table.insert(c.Pilotes, C(x * 82, MUR + 0.2, -LONG - 6) * A(0, math.pi, 0))

@@ -23,6 +23,7 @@ local Turbo = require(Robots.Turbo)
 local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
+local Pieges = require(ReplicatedStorage.Shared.Cartes.Pieges)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Relief = require(ReplicatedStorage.Shared.Cartes.Relief)
 local CarteService = require(script.Parent.CarteService)
@@ -47,6 +48,7 @@ local FETE = 4 -- secondes où un robot IA fête sa victoire, le temps que le pi
 local FETES = { "Victoire", "Muscles", "Danse", "Toupie" }
 local PROIE = 14 -- studs : un adversaire plus près que ça passe avant le pilote qu'il a fait sortir de son robot
 local TRAQUE = 120 -- pour le tuer, il quitte la zone où on l'envoie s'il est à moins de cette distance
+local NOIR = 2.2 -- pendant une panne de courant, il vise bien moins juste
 local TIR = 5 -- secondes au plus entre deux salves quand il le poursuit
 local CHASSE = 45 -- studs : jusqu'où il va chercher un pilote à pied, quand il n'a personne à combattre
 local DEVANT, COTE = 8, 3.3 -- place qu'il lui faut devant lui, et de chaque côté
@@ -205,6 +207,10 @@ end
 
 -- Peut-il avancer par là ? Trois rayons à la hauteur de son corps : ce qu'il enjambe passe dessous.
 local function libre(p: Pilote, vers: Vector3): boolean
+	local devant = p.Racine.Position - p.Carte.Centre - Vector3.new(0, Arachnide.Racine.Hauteur, 0)
+	if #p.Carte.Laves > 0 and not Pieges.lave(p.Carte, devant) and (Pieges.lave(p.Carte, devant + vers * 5) or Pieges.lave(p.Carte, devant + vers * 9)) then
+		return false -- la lave : il en fait le tour
+	end
 	local cote = Vector3.new(-vers.Z, 0, vers.X) * COTE
 	for i = -1, 1 do
 		if workspace:Raycast(p.Racine.Position + cote * i, vers * DEVANT, rayon) then
@@ -329,6 +335,7 @@ end
 local function penser(p: Pilote, dt: number)
 	local maintenant = os.clock()
 	local n = p.Niveau
+	local erreur = n.Erreur * (if Pieges.noir(p.Carte, workspace:GetServerTimeNow()) > 0.5 then NOIR else 1)
 	local but, traque = cible(p)
 	local moi = p.Racine.Position
 	local centre = p.Carte.Centre
@@ -501,7 +508,7 @@ local function penser(p: Pilote, dt: number)
 	if maintenant < p.Tend then
 		p.Coup = math.max(p.Coup, p.Tend + 0.3)
 	elseif porte and distance > 13 and distance < 45 and maintenant >= p.Jet and maintenant >= p.Garde then
-		local ecart2 = Vector3.new(alea() - 0.5, alea() - 0.5, alea() - 0.5) * n.Erreur * distance
+		local ecart2 = Vector3.new(alea() - 0.5, alea() - 0.5, alea() - 0.5) * erreur * distance
 		CombatService.jeter(p.Modele, Membre.viser(moi + Vector3.new(0, 3.2, 0), but.Position + Vector3.new(0, 1, 0) + ecart2))
 	elseif not porte and distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
 		p.Prise = maintenant + n.Prise * (if vitre == 0 then 0.4 else 0.8 + 0.5 * alea()) -- un pilote à découvert : il insiste
@@ -520,7 +527,7 @@ local function penser(p: Pilote, dt: number)
 		if workspace:Raycast(bouche, vers, rayon) == nil then
 			p.Tir = maintenant + math.max((if traque then math.min(n.Tir, TIR) else n.Tir) * (0.8 + 0.4 * alea()), Modifs.canon(Modifs.lire(p.Modele:GetAttribute("Equipement"))).Recharge + 2.5)
 			p.ViseVitre = vitre ~= nil and alea() < n.ViseTete * 0.7
-			p.Vise = Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * n.Erreur * 0.6
+			p.Vise = Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * erreur * 0.6
 			CombatService.chauffer(p.Modele, if alea() < 0.6 then "Rafale" else "Continu")
 		else
 			p.Tir = maintenant + 0.3
@@ -529,7 +536,7 @@ local function penser(p: Pilote, dt: number)
 	local mode = CombatService.salve(p.Modele)
 	if mode then
 		numero += 1
-		local ecart = if mode == "Continu" then p.Vise else Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * n.Erreur
+		local ecart = if mode == "Continu" then p.Vise else Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * erreur
 		local d = Combat.direction(p.Lacet + ecart.X, p.Site + ecart.Y * 0.4)
 		CombatService.tirer(p.Modele, bouche + d * Combat.LongueurBouche, d, numero)
 	end

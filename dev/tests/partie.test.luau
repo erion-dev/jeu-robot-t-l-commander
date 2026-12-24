@@ -384,6 +384,7 @@ for _, mode in Modes.Liste do
 	-- Ce que disent les écrans : celui du joueur, et celui de quelqu'un qui regarde.
 	local grands: { string } = {}
 	local casses = 0
+	local debout, brule = 0, 0 -- secondes de tous les robots, et celles passées dans la lave
 	local rage: number?, reste = nil, "" -- du géant : quand il enrage, ce qui lui reste
 	local function regarder()
 		for _, id in { joueurs[1].UserId, 999 } do
@@ -404,6 +405,10 @@ for _, mode in Modes.Liste do
 	regarder()
 	while etat() ~= "Fin" and serveur.temps - depart < 1300 do
 		serveur.avancer(0.5)
+		for _, m in serveur.robots() do
+			debout += if m:GetAttribute("Detruit") then 0 else 0.5
+			brule += if m:GetAttribute("Brule") then 0.5 else 0
+		end
 		sain(`{mode.Nom} à {math.round(serveur.temps - depart)} s`)
 		etats[etat() or "rien"] = true
 		pilotes(mode.Nom)
@@ -434,6 +439,9 @@ for _, mode in Modes.Liste do
 		assert(rage or reste ~= "détruit", "le géant est tombé sans enrager")
 	else
 		assert(casses == 0, "le décor s'est cassé sans géant")
+	end
+	if #Liste.Cartes[nomCarte].Laves > 0 then
+		print(`   dans la lave : {math.round(brule / debout * 1000) / 10} % du temps`)
 	end
 	print(`   à pied : {morts} fois tué, {montees} carcasses, {math.round(attente)} s au plus, {math.round(delaisse)} s avec un joueur pour chasseur`)
 	assert(attente < 60, `{mode.Nom} : {attente} s à pied`)

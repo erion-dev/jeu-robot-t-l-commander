@@ -9,7 +9,7 @@ local SOMBRE, ORANGE = Plan.Sombre, Plan.Orange
 local RAYON = 118 -- face intérieure des murs
 local PANS = 42
 
-local c = Plan.carte("Arene", "L'ARÈNE", "Le duel, le vrai", V(3000, 0, 0), { Rayon = RAYON - 1.2 }, RAYON + 13, 104)
+local c = Plan.carte("Arene", "L'ARÈNE", "Les tremplins t'envoient en l'air", V(3000, 0, 0), { Rayon = RAYON - 1.2 }, RAYON + 13, 104)
 
 -- Sol en anneaux : plaques, béton, plaques claires autour du plateau.
 Plan.bloc(c, V(340, 4, 340), C(0, -2.2, 0), "Beton", Color3.fromRGB(96, 98, 106))
@@ -75,6 +75,7 @@ for i = 0, 5 do
 		Plan.piece(c, "Caisse", axe * C(5.5, 0, 85) * A(0, 0.5, 0), 1.25)
 	end
 	Plan.piece(c, "Pilier", entre * C(0, 0, 80), 1.05)
+	Plan.tremplin(c, (entre * C(0, 0, 63)).Position, if i % 2 == 0 then ORANGE else Plan.Bleu)
 	table.insert(c.Departs, Plan.autour(i * 60 + 30, 102))
 	table.insert(c.Pilotes, Plan.autour(i * 60 + 30, RAYON + 7, 12))
 	table.insert(c.Largages, Plan.autour(i * 60, 47).Position)

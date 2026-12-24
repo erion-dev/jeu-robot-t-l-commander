@@ -229,7 +229,10 @@ for turbos, reglage in Modifs.Turbos do
 			haut = math.max(haut, h)
 		until not p.Air
 		print(`sous l'eau : {math.round(haut * 10) / 10} studs de haut, {math.round(t * 10) / 10} s de vol`)
-		assert(haut < 40 and t > reglage.Vol + 1 and t < reglage.Vol + 6.5, "vol sous l'eau")
+		assert(haut > 2 * h3 and haut < 70 and t > reglage.Vol + 1 and t < reglage.Vol + 8, "vol sous l'eau") -- RobotService : VOL_MAX + VOL_EAU
+		local seul = (reglage.Saut * Turbo.Eau.Saut) ^ 2 / (2 * Turbo.Pesanteur * Turbo.Eau.Pesanteur)
+		assert(seul > 2.8 * h1, "un seul saut sous l'eau")
+		assert((reglage.Saut < 30) == (Combat.ecrasement(seul * Combat.ChuteEau) == nil), "un saut ordinaire n'écrase pas, même sous l'eau")
 	end
 	-- Un plafond juste au-dessus : il monte jusque-là, pas plus haut, et retombe.
 	do

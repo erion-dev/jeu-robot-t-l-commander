@@ -74,6 +74,9 @@ local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 		p.CanTouch = false
 		CarteService.afficher(p, b, not b.Casse)
 		p.Reflectance = b.Reflet or 0
+		if b.Courant then
+			p:SetAttribute("Courant", b.Teinte)
+		end
 		if element[i] then
 			p:SetAttribute("Element", element[i])
 		end

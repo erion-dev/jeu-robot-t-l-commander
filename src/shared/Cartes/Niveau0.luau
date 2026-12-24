@@ -19,7 +19,7 @@ local PLINTHE = Color3.fromRGB(120, 98, 52)
 local NEON, MORT = Color3.fromRGB(255, 246, 204), Color3.fromRGB(150, 142, 112)
 local ENCRE = Color3.fromRGB(34, 30, 24)
 
-local c = Plan.carte("Niveau0", "LE NIVEAU ZÉRO", "Tu n'aurais pas dû traverser ce mur", V(-3000, 0, -3000), {
+local c = Plan.carte("Niveau0", "LE NIVEAU ZÉRO", "Certains murs mènent ailleurs", V(-3000, 0, -3000), {
 	Min = Vector2.new(-COTE + 0.6, -COTE + 0.6),
 	Max = Vector2.new(COTE - 0.6, COTE - 0.6),
 }, 168, 111)
@@ -88,6 +88,11 @@ for _, s in { 1, -1 } do
 	for i = 1, 4 do
 		cloison(tour * C((i - 4.5) * CASE, 0, 0), MILIEU:sub(i, i), i)
 	end
+end
+
+-- Des murs déchirés : on y entre d'un côté, on ressort de l'autre côté de la carte, dans le même sens.
+for _, cadre in { C(0, 0, -2.5 * CASE) * A(0, math.pi / 2, 0), C(1.5 * CASE, 0, -2 * CASE) } do
+	Plan.passages(c, cadre * C(0, 0, -EPAIS / 2), A(0, math.pi, 0) * cadre * C(0, 0, -EPAIS / 2), Color3.fromRGB(255, 244, 176))
 end
 
 -- Néons encastrés : deux par case. Certains sont morts, quelques-uns éclairent vraiment.

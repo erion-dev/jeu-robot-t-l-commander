@@ -33,6 +33,7 @@ local LEGER = UserInputService.TouchEnabled and not UserInputService.KeyboardEna
 local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
+local NUIT = Color3.fromRGB(10, 11, 14)
 
 type Anime = { Rang: number, Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Nageur: Nage.Nageur }
 type Panneau = { Carte: string, Texte: TextLabel }
@@ -49,6 +50,8 @@ type Prete = {
 	Bruits: { SonController.Boucle }, -- fond de la carte, métal qui coule
 	-- Ce qui montre chaque chose de la carte, dans l'ordre de sa fiche ; les robots : leur numéro, puis celui du segment.
 	Rangs: { Pieces: Rang, Robots: { [number]: Rang }, Lampes: Rang, Coulees: Rang, Gerbes: Rang },
+	Train: { { Part: BasePart, Place: CFrame } },
+	Feux: { BasePart },
 	Casses: { [number]: boolean }, -- pièces que le boss a cassées : elles ne bougent plus toutes seules
 }
 type Rang = { [number]: { BasePart } }
@@ -65,6 +68,7 @@ local rideau: Frame
 local avantOuverture: ((Folder) -> ())? -- la cinématique, avant d'ouvrir le rideau la première fois
 local entrer: (() -> boolean)? -- l'entrée du robot dans une arène
 local premiere = true
+local noir = 0 -- panne de courant : 0 à 1
 local impair = false
 local suites: { (string) -> () } = {} -- à prévenir quand un décor vient d'être monté
 
@@ -119,6 +123,52 @@ function DecorController.morceaux(nom: string, e: Demolition.Element): ({ BasePa
 	prendre(reste, r.Coulees, e.Coulees)
 	prendre(reste, r.Gerbes, e.Gerbes)
 	return pieces, reste
+end
+
+-- Le train de cette carte et ses feux : les pièces de genre `Train` (vues de son nez, posé au bout de la voie) et `Feu`.
+function DecorController.train(nom: string): ({ { Part: BasePart, Place: CFrame } }?, { BasePart }?)
+	local prete = pretes[nom]
+	if not prete then
+		return nil, nil
+	end
+	return prete.Train, prete.Feux
+end
+
+-- Le courant saute : `part` va de 0 (tout est allumé) à 1. Les lampes et les tubes s'éteignent ; il reste les veilleuses orange.
+function DecorController.assombrir(part: number)
+	local prete = actuelle
+	local c = DecorController.carte()
+	if not prete or not c.Panne then
+		return
+	end
+	noir = part
+	local a = c.Ambiance
+	Lighting.Ambient = a.Ambiant:Lerp(NUIT, 0.86 * part)
+	Lighting.OutdoorAmbient = a.Dehors:Lerp(NUIT, 0.86 * part)
+	Lighting.ExposureCompensation = a.Exposition - 0.35 * part
+	local air = Lighting:FindFirstChildOfClass("Atmosphere")
+	if air then
+		air.Color = a.Air.Couleur:Lerp(NUIT, 0.85 * part)
+		air.Decay = a.Air.Fond:Lerp(NUIT, 0.85 * part)
+	end
+	for i, l in c.Lampes do
+		for _, p in if l.Tube then prete.Rangs.Lampes[i] or {} else {} do
+			local lampe = p:FindFirstChildWhichIsA("Light")
+			if lampe then
+				lampe.Brightness = l.Force * (1 - part)
+			else
+				p.Color = l.Couleur:Lerp(NOIR, part)
+			end
+		end
+	end
+	local arene = workspace:FindFirstChild("Arene")
+	local source = if arene then arene:FindFirstChild(c.Nom) else nil
+	for _, p in if source then source:GetChildren() else {} do
+		local couleur = p:GetAttribute("Courant")
+		if couleur and p:IsA("BasePart") then
+			p.Color = (couleur :: Color3):Lerp(NOIR, 0.94 * part)
+		end
+	end
 end
 
 -- Les pièces animées d'un élément cassé s'arrêtent ; réparé, elles repartent.
@@ -470,7 +520,7 @@ end
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
-	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Coups = {}, Bruits = {}, Casses = {}, Rangs = { Pieces = {}, Robots = {}, Lampes = {}, Coulees = {}, Gerbes = {} } }
+	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Coups = {}, Bruits = {}, Train = {}, Feux = {}, Casses = {}, Rangs = { Pieces = {}, Robots = {}, Lampes = {}, Coulees = {}, Gerbes = {} } }
 	local rangs = prete.Rangs
 	local faites = 0
 	local function souffler()
@@ -507,7 +557,7 @@ local function construire(c: Plan.Carte): Prete
 			souffler()
 			local cadre = p.Cadre + c.Centre
 			rangs.Pieces[i] = {}
-			local anime: Anime? = if p.Anime then {
+			local anime: Anime? = if p.Anime and p.Anime ~= "Train" and p.Anime ~= "Feu" then {
 				Rang = i,
 				Haut = p.Taille.Y / 1.1, -- course du marteau-pilon
 				Parts = {},
@@ -520,6 +570,11 @@ local function construire(c: Plan.Carte): Prete
 			for _, piece in parNom[p.Nom] or {} do
 				local copie, ici = copier(piece, cadre, p.Taille, dossier)
 				table.insert(rangs.Pieces[i], copie)
+				if p.Anime == "Train" and c.Train then
+					table.insert(prete.Train, { Part = copie, Place = (c.Train.Cadre + c.Centre):ToObjectSpace(copie.CFrame) })
+				elseif p.Anime == "Feu" and copie.Material == Enum.Material.Neon then
+					table.insert(prete.Feux, copie)
+				end
 				if copie.Material == Enum.Material.Neon then
 					copie.Color = p.Lueur or Accent
 				elseif p.Teinte then
@@ -584,6 +639,7 @@ local function construire(c: Plan.Carte): Prete
 end
 
 local function ciel(a: any)
+	noir = 0
 	Lighting.ClockTime = a.Heure
 	Lighting.GeographicLatitude = a.Latitude
 	Lighting.Brightness = a.Force
@@ -812,6 +868,7 @@ local function animer()
 		local u = (t + x.Phase) % 6.1
 		local allume = if u < 0.7 then 0.45 + math.abs(math.noise(t * 5, x.Phase)) else 1
 		allume = math.clamp(allume, 0.45, 1)
+		allume = math.min(allume, 1 - noir)
 		x.Lumiere.Brightness = x.Force * allume
 		if x.Part then
 			x.Part.Color = x.Couleur:Lerp(NOIR, 0.75 * (1 - allume))

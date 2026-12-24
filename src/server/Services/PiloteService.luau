@@ -326,6 +326,20 @@ function PiloteService.faucher(modele: Model, touche: (Vector3) -> boolean, vers
 	end
 end
 
+-- La carte elle-même le tue (lave, train, baril) : ça compte comme son chasseur. Sans chasseur, son robot neuf arrive déjà tout seul.
+function PiloteService.peril(carte: string, touche: (Vector3) -> boolean, vitesse: Vector3)
+	local dossier = workspace:FindFirstChild("Robots")
+	for joueur, s in sortis do
+		local racine = if s.Chasseur and dossier and not s.Porteur and not s.Mort and os.clock() >= s.Libre then racineDe(joueur) else nil
+		if racine and CarteService.carteDe(joueur).Nom == carte and touche(racine.Position) then
+			local chasseur = (dossier :: Instance):FindFirstChild(s.Chasseur :: string)
+			if chasseur then
+				tuer(joueur, chasseur :: Model, vitesse)
+			end
+		end
+	end
+end
+
 local function debattre(joueur: Player)
 	local s = sortis[joueur]
 	local maintenant = os.clock()

@@ -25,6 +25,8 @@ export type Bloc = {
 	Barriere: boolean?, -- invisible ; arrête les robots et les joueurs, pas les tirs
 	Casse: boolean?, -- détruit par le boss (Demolition), ou d'un plafond qui n'est pas là (Toit) : il n'arrête plus rien
 	Toit: Toit?,
+	Courant: boolean?, -- s'éteint quand le courant saute (Panne)
+	Baril: number?, -- fait partie de ce baril : `Casse` dès qu'il a explosé
 	Reflet: number?, -- brillance, 0 à 1 (flaque)
 	Verre: number?, -- transparence, 0 à 1 (vitre, surface de l'eau)
 }
@@ -76,7 +78,17 @@ export type Carte = {
 	Plafond: number?, -- hauteur du plafond en ce moment ; nil : à ciel ouvert
 	Toits: { Bas: number, Haut: number }?, -- ses deux hauteurs, s'il en a deux
 	Leve: boolean?, -- le plafond haut est là
-	Eau: boolean?, -- sous l'eau : on retombe lentement (Turbo)
+	-- Sa particularité (Pieges).
+	Eau: boolean?, -- sous l'eau : on saute bien plus haut, et on retombe lentement (Turbo)
+	Glisse: number?, -- sur la glace : part de l'accélération et du freinage qui reste
+	Laves: { { Cadre: CFrame, Large: number, Long: number } }, -- métal en fusion à découvert, le cadre à sa surface
+	Tremplins: { Vector3 },
+	Barils: { Vector3 },
+	-- Un passage dans un mur, tourné (-Z) vers celui qui arrive ; `Vers` : par lequel on ressort. Même sens de marche des deux côtés.
+	Passages: { { Cadre: CFrame, Vers: number } },
+	Panne: { Toutes: number, Duree: number }?, -- le courant saute, toutes les tant de secondes
+	-- Un train traverse la carte le long de X de son cadre (au sol), un coup dans un sens, un coup dans l'autre. `Course` : du milieu au bout.
+	Train: { Cadre: CFrame, Course: number, Long: number, Large: number, Haut: number, Vitesse: number, Toutes: number, Alerte: number }?,
 }
 
 local Plan = {
@@ -177,6 +189,10 @@ function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, 
 		Departs = {},
 		Pilotes = {},
 		Largages = {},
+		Laves = {},
+		Tremplins = {},
+		Barils = {},
+		Passages = {},
 		Zone = V(0, 0, 0),
 		Ambiance = {},
 	}
@@ -248,6 +264,57 @@ end
 function Plan.canal(c: Carte, cadre: CFrame, large: number, long: number, couleur: Color3, vitesse: number)
 	Plan.bloc(c, V(large, 0.5, long), cadre * C(0, -0.25, 0), "Neon", couleur, true)
 	table.insert(c.Coulees, { Cadre = cadre, Taille = V(large, 0.05, long), Chute = false, Vitesse = vitesse })
+end
+
+-- Tremplin : un plateau à peine plus haut que le sol, un ressort de lumière au milieu.
+function Plan.tremplin(c: Carte, place: Vector3, couleur: Color3)
+	table.insert(c.Tremplins, place)
+	for _, x in { { 7, 0.34, 0.1, "Blindage", Plan.Sombre }, { 6.1, 0.4, 0.12, "Neon", couleur }, { 5.6, 0.46, 0.14, "Blindage", Plan.Acier }, { 3.4, 0.52, 0.16, "Neon", couleur }, { 2.9, 0.58, 0.18, "Blindage", Plan.Sombre } } :: { { any } } do
+		Plan.cylindre(c, x[1], x[2], C(place + V(0, x[3], 0)), x[4], x[5], true)
+	end
+	-- Quatre chevrons qui montrent le milieu.
+	for i = 0, 3 do
+		local axe = C(place) * CFrame.Angles(0, i * math.pi / 2, 0)
+		for _, s in { -1, 1 } do
+			Plan.bloc(c, V(1, 0.2, 0.26), axe * C(s * 0.32, 0.36, 2.25) * CFrame.Angles(0, s * 0.7, 0), "Neon", couleur, true)
+		end
+	end
+end
+
+-- Baril qui explose. Des blocs seulement : le serveur les cache et les remet.
+function Plan.baril(c: Carte, place: Vector3, tourne: number)
+	table.insert(c.Barils, place)
+	local n = #c.Barils
+	local cadre = C(place) * CFrame.Angles(0, tourne, 0)
+	local rouge, creme = Color3.fromRGB(214, 62, 28), Color3.fromRGB(240, 214, 150)
+	local avant = #c.Blocs
+	Plan.cylindre(c, 2.3, 4.1, cadre * C(0, 2.05, 0), "Tole", rouge)
+	for _, x in { { 2.46, 0.24, 0.14 }, { 2.42, 0.2, 1.36 }, { 2.42, 0.2, 2.5 }, { 2.46, 0.2, 4.1 } } do
+		Plan.cylindre(c, x[1], x[2], cadre * C(0, x[3], 0), "Blindage", Plan.Sombre, true)
+	end
+	Plan.cylindre(c, 2.34, 0.9, cadre * C(0, 1.93, 0), "SmoothPlastic", creme, true)
+	Plan.cylindre(c, 0.7, 0.3, cadre * C(0.55, 4.2, 0), "Neon", Plan.Braise, true)
+	for i = 0, 2 do
+		-- Une flamme stylisée, trois fois autour.
+		local face = cadre * CFrame.Angles(0, i * math.pi * 2 / 3, 0) * C(0, 1.93, -1.18)
+		Plan.bloc(c, V(0.34, 0.34, 0.06), face * CFrame.Angles(0, 0, math.pi / 4), "SmoothPlastic", rouge, true)
+	end
+	for i = avant + 1, #c.Blocs do
+		c.Blocs[i].Baril = n
+	end
+end
+
+-- Passage : un trou noir dans un mur, au pied de `cadre`, tourné (-Z) vers la pièce. Les passages vont par deux.
+function Plan.passages(c: Carte, a: CFrame, b: CFrame, couleur: Color3)
+	local n = #c.Passages
+	for i, cadre in { a, b } do
+		table.insert(c.Passages, { Cadre = cadre, Vers = if i == 1 then n + 2 else n + 1 })
+		Plan.bloc(c, V(5.8, 8.8, 0.3), cadre * C(0, 4.4, -0.06), "SmoothPlastic", Color3.fromRGB(6, 5, 3), true)
+		-- Le mur se déchire : des bouts de papier de travers, et des traits de lumière.
+		for k, x in { { -2.95, 4.2, 0.14, 8.2, 1.6 }, { 2.95, 4.6, 0.1, 8.6, -1.2 }, { 0.2, 8.85, 5.6, 0.12, 1.2 }, { -2.2, 7.2, 0.9, 0.08, -9 }, { 2.3, 1.9, 1.1, 0.08, 5 }, { -2.5, 1.2, 0.7, 0.07, 0 } } do
+			Plan.bloc(c, V(x[3], x[4], 0.12), cadre * C(x[1], x[2], -0.2 - k * 0.004) * CFrame.Angles(0, 0, math.rad(x[5])), "Neon", couleur, true)
+		end
+	end
 end
 
 -- Colonne de métal qui tombe, de `haut` à `bas`.
@@ -504,8 +571,20 @@ function Plan.agrandir(c: Carte, k: number, hautes: number?, seuil: number?): Ca
 			liste[i] = cadrer(cf)
 		end
 	end
-	for i, p in c.Largages do
-		c.Largages[i] = place(p)
+	for _, liste in { c.Largages, c.Tremplins, c.Barils } do
+		for i, p in liste do
+			liste[i] = place(p)
+		end
+	end
+	for _, l in c.Laves do
+		l.Cadre, l.Large, l.Long = cadrer(l.Cadre), l.Large * k, l.Long * k
+	end
+	for _, p in c.Passages do
+		p.Cadre = cadrer(p.Cadre)
+	end
+	local train = c.Train
+	if train then
+		train.Cadre, train.Course = cadrer(train.Cadre), train.Course * k
 	end
 	local e: any = c.Enclos
 	c.Enclos = if e.Rayon then { Rayon = e.Rayon * k } else { Min = e.Min * k, Max = e.Max * k }

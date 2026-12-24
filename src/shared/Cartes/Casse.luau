@@ -11,7 +11,7 @@ local PANS = 34
 local K, G = 1.18, 1.25 -- écart entre les choses, et taille des abris
 local ROUILLE, SABLE, BLEU, CLAIR = Color3.fromRGB(255, 165, 120), Color3.fromRGB(255, 226, 180), Color3.fromRGB(170, 190, 215), Color3.fromRGB(255, 255, 255)
 
-local c = Plan.carte("Casse", "LA CASSE", "Ici, rien n'est jamais perdu", V(0, 0, 3000), { Rayon = RAYON - 0.2 }, RAYON + 13, 104)
+local c = Plan.carte("Casse", "LA CASSE", "Un tir dans un baril, et tout saute", V(0, 0, 3000), { Rayon = RAYON - 0.2 }, RAYON + 13, 104)
 
 Plan.bloc(c, V(400, 4, 400), C(0, -2, 0), "Terre", Color3.fromRGB(150, 138, 124))
 -- Vieilles plaques jetées au sol pour rouler dessus.
@@ -73,6 +73,14 @@ for _, p in { { 8, 48, 8 }, { -60, -66, 40 }, { 28, 72, -30 }, { 60, 30, 70 }, {
 end
 Plan.piece(c, "Citerne", C(80 * K, 0, -18 * K) * A(0, 1.2, 0), G, { Teinte = ROUILLE })
 Plan.piece(c, "Citerne", C(-54 * K, 0, 70 * K) * A(0, 0.4, 0), G, { Teinte = CLAIR })
+
+-- Des barils oubliés là, par petits groupes, près des abris.
+for i, p in {
+	{ 38, 34 }, { 40.6, 35.8 }, { -30, 46 }, { 22, -56 }, { 19.6, -57.4 }, { -46, -34 }, { 64, 18 }, { -66, 8 }, { -68.4, 5.6 }, { -8, 78 }, { -36, -70 }, { 52, -28 },
+	{ 54.4, -26.8 }, { 2, 34 }, { -26, 12 }, { 70, -52 },
+} do
+	Plan.baril(c, V(p[1] * K, 0, p[2] * K), i * 1.3)
+end
 
 -- Tas de ferraille, contre l'enceinte et dans les coins morts.
 for _, p in { { 30, 88, 1 }, { -90, 8, 1.1 }, { 50, -82, 1.1 }, { -46, -86, 1 }, { 74, 60, 0.9 }, { -72, 58, 1.1 }, { 90, -2, 1 }, { 26, -94, 0.9 } } do
