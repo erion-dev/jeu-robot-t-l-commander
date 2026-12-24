@@ -125,6 +125,7 @@ local autre = creer("ScreenGui", "Combat", ecrans)
 autre.Enabled = true
 local entrees = ecran.creer("Folder")
 ecran.services = {
+	TweenService = ecran.services.TweenService,
 	Workspace = espace, Players = { LocalPlayer = joueur, GetPlayers = function() return { joueur } end },
 	ContentProvider = { PreloadAsync = rien }, GuiService = { TouchControlsEnabled = true }, Lighting = ecran.creer("Lighting"),
 	ContextActionService = { BindAction = rien, BindActionAtPriority = rien, UnbindAction = rien }, StarterGui = { SetCoreGuiEnabled = rien }, SoundService = ecran.creer("Folder"),

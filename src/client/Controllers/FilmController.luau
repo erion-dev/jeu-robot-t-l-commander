@@ -65,7 +65,7 @@ type Vue = {
 	Titre: CanvasGroup,
 	Lettres: TextLabel,
 	Grandeur: UIScale,
-	Trait: ImageLabel,
+	Trait: Frame,
 	Reflet: UIGradient,
 }
 
@@ -112,7 +112,7 @@ local function interface(passer: () -> ()): Vue
 		ColorSequenceKeypoint.new(1, BLANC),
 	})
 	reflet.Parent = lettres
-	local trait = Habillage.danger(groupe, UDim2.fromScale(0.5, 0.7), UDim2.new())
+	local trait = Habillage.filet(groupe, UDim2.fromScale(0.5, 0.7), UDim2.new(), true)
 	trait.AnchorPoint = Vector2.new(0.5, 0.5)
 
 	-- Ce qu'il faut faire : la touche dans un cadre, l'action à côté.

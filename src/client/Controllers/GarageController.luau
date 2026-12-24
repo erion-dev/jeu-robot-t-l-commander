@@ -414,7 +414,7 @@ end
 local function caseDe(cle: string, nom: string, y: number)
 	local b = Habillage.bouton(cadre, cle, nom, UDim2.fromOffset(GAUCHE, y), UDim2.fromOffset(COLONNE, PAS - 3), C.Sombre, "Peinture")
 	b.Texte.TextXAlignment = Enum.TextXAlignment.Left
-	b.Texte.TextSize = 16
+	Habillage.grossir(b.Texte, 16)
 	b.Objet.Activated:Connect(function()
 		choisi = cle
 		montrerPiece(cle, false)

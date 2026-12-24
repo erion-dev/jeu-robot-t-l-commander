@@ -225,7 +225,8 @@ local function interface()
 		local k = PreferencesController.valeurs().BoutonsTactiles / 100
 		local cote = (if petit then 62 else 92) * k
 		bouton.Objet.Size, boutonCourse.Objet.Size = UDim2.fromOffset(cote, cote), UDim2.fromOffset(cote, cote)
-		bouton.Texte.TextSize, boutonCourse.Texte.TextSize = math.max(cote * 0.2, 13), math.max(cote * 0.2, 13)
+		Habillage.grossir(bouton.Texte, math.max(cote * 0.2, 13))
+		Habillage.grossir(boutonCourse.Texte, math.max(cote * 0.2, 13))
 		bouton.Objet.Position = if petit then UDim2.new(1, -108 - cote / 2, 1, -52) else UDim2.new(1, -186 - cote / 2, 1, -140)
 		-- La course au-dessus du dash.
 		boutonCourse.Objet.Position = bouton.Objet.Position - UDim2.fromOffset(0, cote + 10)

@@ -93,7 +93,7 @@ end
 function EtatRobot.grossir(schema: Schema, echelle: number)
 	local corps = math.clamp(math.round(13 / echelle), 17, 20)
 	for _, t in schema.Textes do
-		t.TextSize = corps
+		Habillage.grossir(t, corps)
 	end
 end
 

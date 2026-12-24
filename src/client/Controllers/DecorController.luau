@@ -524,16 +524,16 @@ local function ouvrir(porte: Plan.Porte, centre: Vector3, prete: Prete)
 	ecran.LightInfluence = 0
 	ecran.Brightness = 1.4
 	ecran.Parent = panneau
-	Habillage.danger(ecran, UDim2.new(), UDim2.new(1, 0, 0, 12), couleur, 24)
+	Habillage.filet(ecran, UDim2.fromScale(0.06, 0.62), UDim2.new(0.88, 0, 0, 3), true, couleur)
 	if not but then
-		ecrire(ecran, "MODES DE JEU", UDim2.fromScale(0.04, 0.1), UDim2.fromScale(0.92, 0.48), couleur)
+		ecrire(ecran, "MODES DE JEU", UDim2.fromScale(0.04, 0.08), UDim2.fromScale(0.92, 0.5), couleur)
 		for i, mode in Modes.Liste do
 			Habillage.icone(ecran, mode.Cle, UDim2.fromScale(0.5 + (i - (#Modes.Liste + 1) / 2) * 0.115, 0.77), 58, BLANC)
 		end
 		return
 	end
-	ecrire(ecran, but.Titre, UDim2.fromScale(0.04, 0.1), UDim2.fromScale(0.92, 0.56), Accent)
-	local compte = ecrire(ecran, "", UDim2.fromScale(0.04, 0.66), UDim2.fromScale(0.92, 0.24), BLANC)
+	ecrire(ecran, but.Titre, UDim2.fromScale(0.04, 0.06), UDim2.fromScale(0.92, 0.54), BLANC)
+	local compte = ecrire(ecran, "", UDim2.fromScale(0.04, 0.68), UDim2.fromScale(0.92, 0.24), couleur)
 	compte.FontFace = Habillage.Polices.Gras
 	table.insert(prete.Panneaux, { Carte = but.Nom, Texte = compte })
 end
@@ -553,7 +553,6 @@ local function garage(g: { Cadre: CFrame, Zone: CFrame }, centre: Vector3, prete
 		ecran.LightInfluence = 0
 		ecran.Brightness = 1.4
 		ecran.Parent = support
-		Habillage.danger(ecran, UDim2.new(), UDim2.new(1, 0, 0, 12), Accent, 24)
 		Habillage.icone(ecran, "Garage", UDim2.fromScale(0.17, 0.54), 92, Accent)
 		ecrire(ecran, "GARAGE", UDim2.fromScale(0.3, 0.2), UDim2.fromScale(0.64, 0.66), Accent)
 	end

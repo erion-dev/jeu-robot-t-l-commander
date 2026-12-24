@@ -21,10 +21,9 @@ local Accent, BLANC = C.Accent, C.Blanc
 -- Au clavier et à la manette, les touches sont celles des paramètres. Au doigt : le nom des boutons à l'écran.
 local TACTILE: { [string]: string } = {
 	Bouger = "Manche", Frapper = "COUP", Saisir = "ARRACHER", Lancer = "LANCER", Laser = "TIR", Mode = "RAFALE", Bloquer = "BLOQUER",
-	Sauter = "SAUT", Dash = "DASH", Sprint = "SPRINT", Grenade = "GRENADE", Capacite = "SPÉCIAL", Remettre = "REMETTRE", Emote = "En haut", Invoquer = "En haut",
-	Hangar = "En haut", Reglages = "En haut", Cacher = "?",
+	Sauter = "SAUT", Dash = "DASH", Sprint = "SPRINT", Grenade = "GRENADE", Capacite = "SPÉCIAL", Remettre = "REMETTRE", Emote = "En haut", Cacher = "?",
 }
--- Ordre de la liste. Le texte de certaines lignes change en jeu (voir `montrer`).
+-- Ordre de la liste, pour le combat seulement : les menus ont leurs boutons en haut de l'écran. Le texte de certaines lignes change en jeu (voir `montrer`).
 local LISTE = {
 	{ "Bouger", "Marcher" },
 	{ "Frapper", "Frapper" },
@@ -39,9 +38,6 @@ local LISTE = {
 	{ "Grenade", "Grenade" },
 	{ "Remettre", "Se remettre une patte" },
 	{ "Emote", "Émotes" },
-	{ "Invoquer", "Modes de jeu" },
-	{ "Hangar", "Retour au hangar" },
-	{ "Reglages", "Paramètres" },
 	{ "Cacher", "Cacher les touches" },
 }
 local LARGEUR, HAUT_LIGNE = 290, 25
@@ -79,10 +75,6 @@ local function nomDe(cle: string): string
 			return `Maintenir {PreferencesController.nomDe(t)}`
 		end
 		cle = "Saisir"
-	elseif cle == "Hangar" and PreferencesController.touche("Hangar", appareil) == "" then
-		cle = "Invoquer" -- ce menu a aussi le retour au hangar et les paramètres
-	elseif cle == "Reglages" and PreferencesController.touche("Reglages", appareil) == "" then
-		cle = "Invoquer"
 	end
 	return PreferencesController.nomDe(PreferencesController.touche(cle, appareil))
 end

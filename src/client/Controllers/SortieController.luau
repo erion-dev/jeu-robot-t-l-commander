@@ -213,7 +213,7 @@ local function rafraichir()
 	for _, b in { bouton, boutonMonter } do
 		b.Objet.Size = UDim2.fromOffset(110 * k, 110 * k)
 		b.Objet.Position = UDim2.new(1, -90 * k, 1, -170 * k)
-		b.Texte.TextSize = math.max(17 * k, 12)
+		Habillage.grossir(b.Texte, math.max(17 * k, 12))
 	end
 	titre.Text, sous.Text = grand or "", petit or ""
 	sous.Visible, jauge.Fond.Visible = petit ~= nil, petit == nil

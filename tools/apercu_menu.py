@@ -14,13 +14,14 @@ for nom, numero in re.findall(r"(\w+) = (\d+)", open(os.path.join(RACINE, "src/s
             NOTRES[numero] = f
 LARGE = 1.15 if "--large" in sys.argv else 1.0
 GRAISSES = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black"}
-LIGNE = {"Sarpanch": 1.4, "TitilliumWeb": 1.521, "Montserrat": 1.219}  # hauteur de ligne pour une taille de 1
+LIGNE = {"Rajdhani": 1.276, "Barlow": 1.2, "Montserrat": 1.219}  # hauteur de ligne pour une taille de 1
 utiles = set()
 
 
 def police(o):
     famille, graisse = o.get("FontFace") or ("Montserrat", 600)
-    if famille not in ("Sarpanch", "TitilliumWeb"):
+    famille = {"12187375422": "Rajdhani", "12187372847": "Barlow"}.get(famille, famille)
+    if famille not in ("Rajdhani", "Barlow"):
         famille = "Montserrat"
     utiles.add((famille, graisse))
     return famille, graisse

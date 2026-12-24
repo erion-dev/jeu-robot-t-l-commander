@@ -16,7 +16,16 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local task = require("@lune/task")
 
-local ecran = { horloge = nil :: number?, communs = {} :: { [string]: any }, services = { ContentProvider = { PreloadAsync = function() end } } :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
+local ecran = { horloge = nil :: number?, communs = {} :: { [string]: any }, services = {
+	ContentProvider = { PreloadAsync = function() end },
+	TweenService = { Create = function(_, o: any, _, buts: any) -- on est tout de suite à l'arrivée
+		return { Play = function()
+			for cle, x in buts do
+				o[cle] = x
+			end
+		end }
+	end },
+} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
 
 local SIGNAUX = {}
 for _, nom in {
@@ -392,7 +401,7 @@ local function simple(x: any): any
 	elseif type == "Rect" then
 		return { x.Min.X, x.Min.Y, x.Max.X, x.Max.Y }
 	elseif type == "Font" then
-		return { x.Family:match("([^/]+)%.json$"), x.Weight.Value }
+		return { x.Family:match("([^/]+)%.json$") or x.Family:match("%d+$"), x.Weight.Value }
 	elseif type == "EnumItem" then
 		return x.Name
 	end

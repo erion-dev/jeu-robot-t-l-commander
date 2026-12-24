@@ -44,7 +44,7 @@ local grand: TextLabel
 local petit: TextLabel
 local gonfle: UIScale
 local bande: Frame -- derrière un résultat, d'un bord à l'autre de l'écran
-local lignes: { ImageLabel } = {} -- ses deux bandes de chantier
+local lignes: { Frame } = {} -- ses deux traits
 local boutonVoter: Habillage.Bouton
 local boutonSuivant: Habillage.Bouton
 local repere: BillboardGui
@@ -313,7 +313,7 @@ function PartieController.dessiner(v: PartieVue.Vue?)
 	end
 	grand.TextColor3 = COULEURS[v.Ton]
 	for _, l in lignes do
-		l.ImageColor3 = if v.Ton == "Neutre" then C.Accent else COULEURS[v.Ton]
+		l.BackgroundColor3 = if v.Ton == "Neutre" then C.Accent else COULEURS[v.Ton]
 	end
 	remplir(gauche, v.Gauche)
 	remplir(droite, v.Droite)
@@ -425,9 +425,8 @@ function PartieController.interface(parent: Instance)
 	bords.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0), NumberSequenceKeypoint.new(0.7, 0), NumberSequenceKeypoint.new(1, 1) })
 	bords.Parent = bande
 	for _, y in { 0, 1 } do
-		local l = Habillage.danger(bande, UDim2.fromScale(0, y), UDim2.new(1, 0, 0, 9))
+		local l = Habillage.filet(bande, UDim2.fromScale(0, y), UDim2.new(1, 0, 0, 2), true)
 		l.AnchorPoint = Vector2.new(0, y)
-		bords:Clone().Parent = l
 		table.insert(lignes, l)
 	end
 
@@ -447,7 +446,7 @@ function PartieController.interface(parent: Instance)
 		voter()
 	end)
 	boutonSuivant = bouton("Suivant", UDim.new(0, 108), UDim2.fromOffset(380, 32), C.Sombre, "Camera", PartieController.suivant)
-	boutonSuivant.Texte.FontFace, boutonSuivant.Texte.TextSize = P.Gras, 17
+	Habillage.grossir(boutonSuivant.Texte, 17, P.Gras)
 
 	repere = Instance.new("BillboardGui")
 	repere.Name = "VersLaZone"

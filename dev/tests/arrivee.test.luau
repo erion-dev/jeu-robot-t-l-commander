@@ -164,6 +164,7 @@ local hud = ecran.creer("ScreenGui")
 hud.Name, hud.Enabled, hud.Parent = "Combat", true, ecrans
 local souris = { MouseIconEnabled = false }
 ecran.services = {
+	TweenService = ecran.services.TweenService,
 	Workspace = espace, Players = { LocalPlayer = joueur, GetPlayers = function() return { joueur } end }, Lighting = ecran.creer("Lighting"),
 	GuiService = { TouchControlsEnabled = true }, StarterGui = { SetCoreGuiEnabled = rien }, SoundService = ecran.creer("Folder"), ContentProvider = { PreloadAsync = rien },
 	ContextActionService = { BindAction = rien, UnbindAction = function() touches = nil end, BindActionAtPriority = function(_, _, faire) touches = faire end },

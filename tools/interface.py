@@ -5,7 +5,7 @@
                     python3 tools/interface.py --schema dossier
   Photos des arènes : python3 tools/interface.py --photos dossier      (<Carte>.png, voir tools/modeles/apercu_carte.py)
 Tout est dessiné deux fois plus grand qu'à l'écran. Les images grises prennent la couleur donnée dans le jeu ; `Habillage.luau` dit où les
-couper pour les étirer : les coins et les boulons ne se déforment pas."""
+couper pour les étirer : les coins ne se déforment pas."""
 import math, os, sys
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -73,81 +73,63 @@ def finir(im, taille, nom):
 
 
 def panneau():
-    """Grand panneau des menus : cadre d'acier épais, boulons, coins orange. Coupé à 44 (22 à l'écran)."""
-    p = Plaque(200, 200, (40, 14, 40, 14))
-    p.peindre(p.masque(0), NOIR)
-    p.peindre(p.masque(2.5), (150, 157, 168), (70, 75, 84))
-    p.peindre(p.masque(5), (98, 104, 114), (58, 62, 70))
-    p.peindre(p.masque(10), NOIR)
-    p.remplacer(p.masque(12.5), (25, 28, 34), 247)
-    p.peindre(ImageChops.subtract(p.masque(12.5), p.masque(14)), (52, 57, 66))
-    for s in (1, -1):  # les deux grandes coupes sont peintes en orange
-        a = [(3, 41), (41, 3), (52, 3), (3, 52)]
-        q = [(x, y) if s > 0 else (200 - x, 200 - y) for x, y in a]
-        p.peindre(ImageChops.multiply(p.masque(4, None), p.masque(points=q)), ORANGE)
-        p.peindre(p.masque(points=[(x, y) if s > 0 else (200 - x, 200 - y) for x, y in ((45, 3), (48, 3), (3, 48), (3, 45))]), NOIR)
-    for x, y in ((185, 15), (15, 185)):
-        p.boulon(x, y, 5)
+    """Grand panneau des menus : acier sombre, uni, un trait fin, deux coins coupés dont l'arête est orange. Coupé à 54 (27 à l'écran)."""
+    p = Plaque(200, 200, (40, 8, 40, 8))
+    p.remplacer(p.masque(0), (8, 9, 12), 150)
+    p.peindre(p.masque(1.5), (96, 105, 121), (58, 64, 76))
+    p.peindre(p.masque(4), (30, 34, 42), (17, 19, 25))
+    p.peindre(ImageChops.subtract(p.masque(4), p.masque(5.5)), (44, 50, 61), (24, 27, 34))
+    for s in (1, -1):
+        q = [(x, y) if s > 0 else (200 - x, 200 - y) for x, y in ((0, 41), (41, 0), (52, 0), (52, 6), (43, 6), (6, 43), (6, 52), (0, 52))]
+        p.peindre(ImageChops.multiply(p.masque(0), p.masque(points=q)), ORANGE)
     p.fin("Panneau")
 
 
 def plaque():
-    """Fond des affichages en jeu : fin, à moitié transparent, pour ne pas cacher le combat. Coupé à 28 (14 à l'écran)."""
-    p = Plaque(128, 128, (26, 6, 26, 6))
-    p.remplacer(p.masque(0), NOIR, 170)
-    p.remplacer(p.masque(1.5), (126, 133, 144), 235)
-    p.remplacer(p.masque(4), (22, 25, 31), 196)
-    for s in (1, -1):
-        q = [(x, y) if s > 0 else (128 - x, 128 - y) for x, y in ((0, 27), (27, 0), (37, 0), (37, 5), (29, 5), (5, 29), (5, 37), (0, 37))]
-        p.remplacer(ImageChops.multiply(p.masque(1), p.masque(points=q)), ORANGE, 255)
+    """Fond des affichages en jeu : verre fumé, bord à peine visible, une arête orange. Coupé à 38 (19 à l'écran)."""
+    p = Plaque(128, 128, (24, 6, 24, 6))
+    p.remplacer(p.masque(0), (120, 130, 146), 120)
+    p.remplacer(p.masque(2), (15, 17, 22), 178)
+    q = [(0, 25), (25, 0), (36, 0), (36, 5), (27, 5), (5, 27), (5, 36), (0, 36)]
+    p.remplacer(ImageChops.multiply(p.masque(0), p.masque(points=q)), ORANGE, 255)
     p.fin("Plaque")
 
 
 def bouton():
-    """Touche d'acier : arête claire en haut, tranche sombre en bas. Prend une couleur. Coupé à 26 (13 à l'écran)."""
-    p = Plaque(96, 96, (20, 5, 20, 5)); g = lambda x: (x, x, x)
-    p.peindre(p.masque(0), g(26))
-    p.peindre(p.masque(2), g(112))  # la tranche
-    haut = Plaque(96, 90, (20, 5, 20, 5)); m = Image.new("L", p.im.size, 0); m.paste(haut.masque(2), (0, 0)); p.peindre(m, g(255))
-    haut = Plaque(96, 90, (20, 5, 20, 5)); m = Image.new("L", p.im.size, 0); m.paste(haut.masque(4), (0, 0)); p.peindre(m, g(222), g(196))
+    """Bouton plat : une lumière fine en haut, une ombre fine en bas. Prend une couleur. Coupé à 26 (13 à l'écran)."""
+    p = Plaque(96, 96, (18, 4, 18, 4)); g = lambda x: (x, x, x)
+    p.peindre(p.masque(0), g(255), g(128)); p.peindre(p.masque(2.5), g(226), g(188))
     p.fin("Bouton")
 
 
 def contour():
     """Trait autour d'un bouton choisi ou d'une case : même forme que Bouton."""
-    p = Plaque(96, 96, (20, 5, 20, 5))
-    p.peindre(ImageChops.subtract(p.masque(0), p.masque(5)), (255, 255, 255))
+    p = Plaque(96, 96, (18, 4, 18, 4))
+    p.peindre(ImageChops.subtract(p.masque(0), p.masque(4.5)), (255, 255, 255))
     p.fin("Contour")
 
 
 def case():
-    """Ligne plate d'un menu, avec un cran à gauche. Prend une couleur. Coupé à 20 (10 à l'écran)."""
-    p = Plaque(80, 80, (4, 4, 16, 4)); g = lambda x: (x, x, x)
-    p.peindre(p.masque(0), g(255)); p.peindre(p.masque(2), g(212))
-    p.peindre(p.masque(points=[(0, 22), (6, 28), (6, 52), (0, 58)]), g(255))
+    """Ligne plate d'un menu. Prend une couleur. Coupé à 20 (10 à l'écran)."""
+    p = Plaque(80, 80, (4, 4, 14, 4)); g = lambda x: (x, x, x)
+    p.peindre(p.masque(0), g(255)); p.peindre(p.masque(1.5), g(206), g(196))
     p.fin("Case")
 
 
 def touche():
     """Touche de clavier. Prend une couleur. Coupé à 16 (8 à l'écran)."""
-    p = Plaque(64, 64, (10, 10, 10, 10)); g = lambda x: (x, x, x)
-    p.peindre(p.masque(0), g(20)); p.peindre(p.masque(2), g(120))
-    haut = Plaque(64, 57, (10, 10, 10, 10))
-    for r, c in ((2, g(255)), (3.5, g(205))):
-        m = Image.new("L", p.im.size, 0); m.paste(haut.masque(r), (0, 0)); p.peindre(m, c)
+    p = Plaque(64, 64, (8, 8, 8, 8)); g = lambda x: (x, x, x)
+    p.peindre(p.masque(0), g(120)); m = Image.new("L", p.im.size, 0); m.paste(Plaque(64, 59, (8, 8, 8, 8)).masque(0), (0, 0)); p.peindre(m, g(255), g(222))
     p.fin("Touche")
 
 
 def rond():
-    """Bouton tactile : écrou à huit pans. Prend une couleur."""
+    """Bouton tactile : huit pans de verre fumé dans un anneau fin. Prend une couleur."""
     n = 192; p = Plaque(n, n, (0,) * 4); g = lambda x: (x, x, x)
-    pan = lambda r, tour=22.5: [(n / 2 + math.cos(math.radians(i * 45 + tour)) * r, n / 2 + math.sin(math.radians(i * 45 + tour)) * r) for i in range(8)]
-    f = lambda r: p.masque(points=pan(r))
-    p.remplacer(f(96), (10, 10, 10), 215); p.peindre(f(92), g(236), g(120)); p.peindre(f(87), g(120), g(72)); p.remplacer(f(74), g(18), 235)
-    p.remplacer(f(70), g(255), 225); p.remplacer(f(67), g(196), 200)
-    for i in range(8):  # crans aux huit angles
-        a = math.radians(i * 45 + 22.5); x, y = n / 2 + math.cos(a) * 80, n / 2 + math.sin(a) * 80
-        p.peindre(p.rond(x, y, 5.4), g(18)); p.peindre(p.rond(x, y, 3.6), g(230))
+    f = lambda r: p.masque(points=[(n / 2 + math.cos(math.radians(i * 45 + 22.5)) * r, n / 2 + math.sin(math.radians(i * 45 + 22.5)) * r) for i in range(8)])
+    p.remplacer(f(96), (10, 11, 14), 90); p.peindre(f(93), g(255), g(200)); p.remplacer(f(86.5), (16, 16, 16), 150); p.remplacer(f(80), g(235), 215)
+    m = f(80); t = np.linspace(1.0, .74, p.im.height)[:, None]  # un peu plus sombre en bas
+    a = np.asarray(p.im).copy(); d = np.asarray(m) > 0; a[..., :3] = np.where(d[..., None], (a[..., :3] * t[..., None]).astype(np.uint8), a[..., :3]); p.im = Image.fromarray(a, "RGBA")
     p.fin("Rond")
 
 
@@ -162,16 +144,7 @@ def carreau(nom, n, f):
 
 def motifs():
     carreau("Danger", 64, lambda x, y: (1.0, ((x + y) % 1 < .5)))  # bandes de chantier
-    carreau("Jauge", 32, lambda x, y: (np.where(y < .16, 1.0, np.where(y > .84, .66, .86)), ((x + y * .42) % 1 < .8)))  # crans penchés
-
-    def tole(x, y):  # tôle larmée : une larme sur deux est couchée
-        a = np.zeros_like(x)
-        for cx, cy, s in ((.25, .25, 1), (.75, .75, 1), (.75, .25, -1), (.25, .75, -1)):
-            u, v = ((x - cx + .5) % 1 - .5), ((y - cy + .5) % 1 - .5)
-            p, q = (u + s * v) * .7071, (u - s * v) * .7071
-            a = np.maximum(a, (p / .2) ** 2 + (q / .055) ** 2 < 1)
-        return 1.0, a
-    carreau("Tole", 64, tole)
+    carreau("Jauge", 64, lambda x, y: (np.where(y < .14, 1.0, .92 - .2 * y), ((x + y * .22) % 1 < .93)))  # longs segments, à peine penchés
 
 
 # ---- Icônes : blanches, une par case, repère centré, bord à 100

@@ -1,10 +1,11 @@
 --!strict
--- Le style de toute l'interface, celui du robot : plaques d'acier aux coins coupés, boulons, bandes de chantier, orange. Chaque écran
+-- Le style de toute l'interface, celui du robot en plus net : plaques sombres et plates aux coins coupés, traits fins, orange. Chaque écran
 -- prend ici ses couleurs, ses polices, ses plaques, ses boutons, ses jauges et ses icônes ; rien ne se redéfinit ailleurs.
 -- Les images viennent de tools/interface.py : grises, elles prennent la couleur qu'on leur donne.
 
 local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local Images = require(ReplicatedStorage.Shared.Assets).Interface
 local Accent = require(ReplicatedStorage.Shared.Robots.Arachnide).Couleurs.Accent
 
@@ -14,12 +15,12 @@ local rgb = Color3.fromRGB
 Habillage.Couleurs = {
 	Accent = Accent,
 	Noir = rgb(13, 14, 18),
-	Fond = rgb(25, 28, 34),
-	Ligne = rgb(50, 55, 64), -- ligne d'un menu
-	Acier = rgb(98, 106, 119), -- bouton ordinaire
-	Sombre = rgb(66, 72, 82), -- bouton discret, ou éteint
-	Touche = rgb(186, 193, 204), -- touche de clavier, écrite en noir
-	Pale = rgb(176, 183, 195), -- petit texte
+	Fond = rgb(22, 25, 31),
+	Ligne = rgb(46, 52, 63), -- ligne d'un menu
+	Acier = rgb(92, 102, 119), -- bouton ordinaire
+	Sombre = rgb(62, 70, 83), -- bouton discret, ou éteint
+	Touche = rgb(224, 229, 237), -- touche de clavier, écrite en noir
+	Pale = rgb(170, 180, 196), -- petit texte
 	Blanc = Color3.new(1, 1, 1),
 	Rouge = rgb(235, 70, 60),
 	Bleu = rgb(90, 170, 255),
@@ -27,14 +28,29 @@ Habillage.Couleurs = {
 }
 local C = Habillage.Couleurs
 
--- Deux polices : une de machine pour les titres et les boutons, une fine pour le reste. Elles ont tous les accents français.
-local MACHINE, FINE = "rbxasset://fonts/families/Sarpanch.json", "rbxasset://fonts/families/TitilliumWeb.json"
+-- Deux polices, données par Roblox à tous les jeux (magasin de créations) : Rajdhani, droite et serrée, pour les titres et les boutons ; Barlow,
+-- très lisible, pour le reste. Elles ont tous les accents français.
+local MACHINE, FINE = "rbxassetid://12187375422", "rbxassetid://12187372847"
 Habillage.Polices = {
-	Choc = Font.new(MACHINE, Enum.FontWeight.Heavy),
+	Choc = Font.new(MACHINE, Enum.FontWeight.Bold),
 	Titre = Font.new(MACHINE, Enum.FontWeight.Bold),
 	Gras = Font.new(FINE, Enum.FontWeight.Bold),
 	Texte = Font.new(FINE, Enum.FontWeight.SemiBold),
 }
+-- Une même taille ne donne pas des lettres de même hauteur d'une police à l'autre : tout passe par `corps`.
+local GROSSEUR: { [string]: number } = { [MACHINE] = 1.12, [FINE] = 0.88 }
+function Habillage.corps(police: Font, corps: number): number
+	return math.round(corps * (GROSSEUR[police.Family] or 1))
+end
+
+-- Change la taille d'un texte, et sa police si on en donne une.
+function Habillage.grossir(t: TextLabel | TextButton | TextBox, corps: number, police: Font?)
+	local x = t :: TextLabel
+	if police then
+		x.FontFace = police
+	end
+	x.TextSize = Habillage.corps(x.FontFace, corps)
+end
 
 -- Où couper chaque plaque pour l'étirer : côté de l'image, et bord qui ne se déforme pas. Dessinées deux fois plus grandes qu'à l'écran.
 export type Genre = "Panneau" | "Plaque" | "Bouton" | "Contour" | "Case" | "Touche"
@@ -93,7 +109,7 @@ function Habillage.texte(parent: Instance?, contenu: string, corps: number, poli
 	local t = Instance.new("TextLabel")
 	t.BackgroundTransparency = 1
 	t.FontFace = police
-	t.TextSize = corps
+	t.TextSize = Habillage.corps(police, corps)
 	t.TextColor3 = couleur or C.Blanc
 	t.TextXAlignment = Enum.TextXAlignment.Left
 	t.TextTruncate = Enum.TextTruncate.AtEnd
@@ -113,7 +129,7 @@ function Habillage.ajuster(t: TextLabel, corps: number)
 	t.TextTruncate = Enum.TextTruncate.None
 	t.TextScaled = true
 	local borne = Instance.new("UITextSizeConstraint")
-	borne.MaxTextSize = corps
+	borne.MaxTextSize = Habillage.corps(t.FontFace, corps)
 	borne.Parent = t
 end
 
@@ -121,8 +137,8 @@ end
 function Habillage.cerner(t: TextLabel, epais: number?): UIStroke
 	local bord = Instance.new("UIStroke")
 	bord.Color = C.Noir
-	bord.Thickness = epais or 2
-	bord.Transparency = 0.25
+	bord.Thickness = (epais or 2) * 0.7
+	bord.Transparency = 0.35
 	bord.Parent = t
 	return bord
 end
@@ -194,25 +210,41 @@ function Habillage.danger(parent: Instance?, place: UDim2, taille: UDim2, couleu
 	return p
 end
 
--- Tôle larmée, à peine visible, sur le haut d'un menu.
-function Habillage.tole(parent: Instance?, place: UDim2, taille: UDim2): ImageLabel
-	local p = carreler(parent, "Tole", Vector2.new(22, 22), place, taille, C.Blanc)
-	p.Name = "Tole"
-	p.ImageTransparency = 0.94
-	return p
+-- Trait fin qui s'efface à ses bouts : souligne un titre. `milieu` : il part du centre ; sinon il s'efface seulement à droite.
+function Habillage.filet(parent: Instance?, place: UDim2, taille: UDim2, milieu: boolean?, couleur: Color3?): Frame
+	local f = Instance.new("Frame")
+	f.Name = "Filet"
+	f.BackgroundColor3, f.BorderSizePixel = couleur or Accent, 0
+	f.Position, f.Size = place, taille
+	local bouts = Instance.new("UIGradient")
+	bouts.Transparency = NumberSequence.new(
+		if milieu
+			then { NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.25, 0), NumberSequenceKeypoint.new(0.75, 0), NumberSequenceKeypoint.new(1, 1) }
+			else { NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.35, 0.1), NumberSequenceKeypoint.new(1, 1) }
+	)
+	bouts.Parent = f
+	f.Parent = parent
+	return f
 end
 
--- Jauge à crans. `haut` : sa hauteur en pixels, pour garder les crans bien droits.
+-- Un menu qui s'ouvre monte à sa place d'un petit élan. `cadre` : centré sur l'écran.
+function Habillage.surgir(cadre: GuiObject)
+	local place = UDim2.fromScale(0.5, 0.5)
+	cadre.Position = place + UDim2.fromOffset(0, 22)
+	TweenService:Create(cadre, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = place }):Play()
+end
+
+-- Jauge à longs segments. `haut` : sa hauteur en pixels, pour garder les crans bien droits.
 export type Jauge = { Fond: Frame, Plein: ImageLabel }
 function Habillage.jauge(parent: Instance?, place: UDim2, large: UDim, haut: number, couleur: Color3?): Jauge
 	local fond = Instance.new("Frame")
 	fond.Name = "Jauge"
 	fond.BackgroundColor3 = C.Noir
-	fond.BackgroundTransparency = 0.3
+	fond.BackgroundTransparency = 0.45
 	fond.BorderSizePixel = 0
 	fond.Position, fond.Size = place, UDim2.new(large, UDim.new(0, haut))
 	fond.Parent = parent
-	local plein = carreler(fond, "Jauge", Vector2.new(math.max(haut * 0.8, 7), haut), UDim2.new(), UDim2.fromScale(1, 1), couleur or Accent)
+	local plein = carreler(fond, "Jauge", Vector2.new(math.max(haut * 2, 14), haut), UDim2.new(), UDim2.fromScale(1, 1), couleur or Accent)
 	plein.Name = "Plein"
 	return { Fond = fond, Plein = plein }
 end
@@ -374,21 +406,14 @@ function Habillage.allumer(b: Bouton, couleur: Color3, utile: boolean)
 	end
 end
 
--- Le haut d'un menu : l'emblème, le titre, une bande de chantier et la croix, toujours à la même place.
+-- Le haut d'un menu : l'emblème, le titre, un trait fin et la croix, toujours à la même place.
 function Habillage.entete(cadre: GuiObject, titre: string, large: number, fermer: () -> ()): Bouton
-	Habillage.tole(cadre, UDim2.fromOffset(8, 8), UDim2.new(1, -16, 0, 40))
-	local blason = Habillage.icone(cadre, "Araignee", UDim2.fromOffset(43, 28), 34, Accent)
+	local blason = Habillage.icone(cadre, "Araignee", UDim2.fromOffset(43, 28), 30, Accent)
 	blason.Name = "Blason"
 	local t = Habillage.texte(cadre, titre, 28, Habillage.Polices.Choc, UDim2.fromOffset(68, 10), UDim2.fromOffset(large, 36))
 	t.Name = "Titre"
-	local bande = Habillage.danger(cadre, UDim2.fromOffset(74 + large, 23), UDim2.new(1, -74 - large - 66, 0, 10))
-	bande.ImageTransparency = 0.15
-	local trait = Instance.new("Frame")
-	trait.Name = "Trait"
-	trait.BackgroundColor3, trait.BorderSizePixel = Accent, 0
-	trait.Position, trait.Size = UDim2.fromOffset(16, 48), UDim2.new(1, -32, 0, 2)
-	trait.Parent = cadre
-	local b = Habillage.bouton(cadre, "Fermer", "", UDim2.new(1, -56, 0, 12), UDim2.fromOffset(40, 32), C.Acier, "Fermer")
+	Habillage.filet(cadre, UDim2.fromOffset(20, 48), UDim2.new(1, -40, 0, 2))
+	local b = Habillage.bouton(cadre, "Fermer", "", UDim2.new(1, -52, 0, 11), UDim2.fromOffset(36, 32), C.Sombre, "Fermer")
 	b.Objet.Modal = true -- rend la souris libre pendant le pilotage
 	b.Objet.Activated:Connect(function()
 		fermer()
@@ -420,6 +445,11 @@ function Habillage.demarrer()
 			local i = Instance.new("ImageLabel")
 			i.Image = adresse(nom)
 			table.insert(liste, i)
+		end
+		for _, police in { Habillage.Polices.Titre, Habillage.Polices.Gras, Habillage.Polices.Texte } do -- les polices aussi se téléchargent
+			local t = Instance.new("TextLabel")
+			t.FontFace, t.Text = police, "Aé"
+			table.insert(liste, t)
 		end
 		pcall(function()
 			ContentProvider:PreloadAsync(liste)

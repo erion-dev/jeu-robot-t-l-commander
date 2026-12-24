@@ -12,7 +12,7 @@ local ENTREE, SORTIE = 0.4, 0.5
 local groupe: CanvasGroup
 local titre: TextLabel
 local sousTitre: TextLabel
-local trait: ImageLabel
+local trait: Frame
 local numero = 0 -- une nouvelle annonce, ou un nouveau départ, annule la précédente
 
 local function ecrire(corps: number, police: Font, y: number, couleur: Color3, bord: number): TextLabel
@@ -32,7 +32,7 @@ function Annonce.preparer(gui: ScreenGui)
 	groupe.Visible = false
 	groupe.Parent = gui
 	titre = ecrire(76, Habillage.Polices.Choc, 2, Habillage.Couleurs.Blanc, 3)
-	trait = Habillage.danger(groupe, UDim2.new(0.5, 0, 0, 84), UDim2.new())
+	trait = Habillage.filet(groupe, UDim2.new(0.5, 0, 0, 87), UDim2.new(), true)
 	trait.AnchorPoint = Vector2.new(0.5, 0)
 	sousTitre = ecrire(28, Habillage.Polices.Gras, 100, Color3.fromRGB(255, 205, 160), 2)
 end
@@ -49,7 +49,7 @@ function Annonce.montrer(nom: string, texte: string)
 	local function fondre(vers: number, duree: number)
 		local info = TweenInfo.new(duree, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		TweenService:Create(groupe, info, { GroupTransparency = vers }):Play()
-		TweenService:Create(trait, info, { Size = UDim2.fromOffset(if vers == 0 then 320 else 0, 8) }):Play()
+		TweenService:Create(trait, info, { Size = UDim2.fromOffset(if vers == 0 then 420 else 0, 3) }):Play()
 	end
 	groupe.GroupTransparency = 1
 	groupe.Visible = true

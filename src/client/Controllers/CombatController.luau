@@ -358,7 +358,7 @@ local function placer(tactile: boolean)
 		for _, x in tactiles do
 			x.Bouton.Objet.Size = UDim2.fromOffset(x.Taille * k, x.Taille * k)
 			x.Bouton.Objet.Position = UDim2.new(1, x.X * k, 1, x.Y * k)
-			x.Bouton.Texte.TextSize = math.max(x.Texte * k, 12)
+			Habillage.grossir(x.Bouton.Texte, math.max(x.Texte * k, 12))
 		end
 	end
 	local cadre = schemaMoi.Cadre

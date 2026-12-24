@@ -39,7 +39,7 @@ local BRUITS = 0.5 -- secondes d'écran noir de plus, au plus, pour les attendre
 local joueur = Players.LocalPlayer
 local prets = false -- ces sons sont chargés
 
-type Titre = { Groupe: CanvasGroup, Grandeur: UIScale, Trait: ImageLabel }
+type Titre = { Groupe: CanvasGroup, Grandeur: UIScale, Trait: Frame }
 
 -- Le nom du joueur, et dessous celui de l'arène. Tout s'efface d'un bloc.
 local function titrer(gui: ScreenGui, arene: string): Titre
@@ -59,7 +59,7 @@ local function titrer(gui: ScreenGui, arene: string): Titre
 	Habillage.cerner(nom, 3)
 	local grandeur = Instance.new("UIScale")
 	grandeur.Parent = nom
-	local trait = Habillage.danger(groupe, UDim2.fromScale(0.5, 0.64), UDim2.new())
+	local trait = Habillage.filet(groupe, UDim2.fromScale(0.5, 0.64), UDim2.new(), true)
 	trait.AnchorPoint = Vector2.new(0.5, 0.5)
 	local lieu = Habillage.centrer(Habillage.texte(groupe, arene, 28, P.Titre, UDim2.fromScale(0.5, 0.82), UDim2.new(0.86, 0, 0, 32), Habillage.Couleurs.Accent))
 	lieu.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -76,7 +76,7 @@ local function animerTitre(titre: Titre, t: number)
 	titre.Groupe.Visible = vu > 0
 	titre.Groupe.GroupTransparency = 1 - vu
 	titre.Grandeur.Scale = 1.3 - 0.32 * entre + 0.012 * math.max(u, 0)
-	titre.Trait.Size = UDim2.new(0, 340 * entre, 0, 9)
+	titre.Trait.Size = UDim2.new(0, 420 * entre, 0, 3)
 end
 
 local function monRobot(): (Model?, BasePart?)

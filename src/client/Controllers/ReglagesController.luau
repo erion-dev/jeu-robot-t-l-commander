@@ -85,7 +85,7 @@ end
 
 local function bouton(parent: Instance, texte: string, place: UDim2, taille: UDim2, couleur: Color3, action: () -> (), icone: string?): Habillage.Bouton
 	local b = Habillage.bouton(parent, "Bouton", texte, place, taille, couleur, icone)
-	b.Texte.FontFace, b.Texte.TextSize = P.Gras, 17
+	Habillage.grossir(b.Texte, 17, P.Gras)
 	b.Objet.Activated:Connect(function()
 		action()
 	end)
@@ -348,8 +348,7 @@ local function saisie(parent: Instance, place: UDim2, taille: UDim2, fantome: st
 	t.Position, t.Size = place, taille
 	t.BackgroundColor3 = C.Noir
 	t.BorderSizePixel = 0
-	t.FontFace = P.Texte
-	t.TextSize = 16
+	Habillage.grossir(t, 16, P.Texte)
 	t.TextColor3 = BLANC
 	t.PlaceholderColor3 = PALE
 	t.PlaceholderText = fantome
@@ -437,7 +436,7 @@ local function palette(page: ScrollingFrame, cle: string, texte: string, pareil:
 		b.Position, b.Size = UDim2.fromOffset(12 + (i - 1) * pas, 34), UDim2.fromOffset(28, 30)
 		b.BackgroundColor3 = if nom == Preferences.Pareil then GRIS else BLANC
 		b.BorderSizePixel = 0
-		b.FontFace, b.TextSize = P.Choc, 22
+		Habillage.grossir(b, 22, P.Choc)
 		b.TextColor3 = if nom == "Perso" then C.Noir else BLANC
 		b.Text = if nom == Preferences.Pareil then "=" elseif nom == "Perso" then "+" else ""
 		b.Parent = f
@@ -778,6 +777,7 @@ function ReglagesController.montrer(oui: boolean)
 	ViseeController.liberer(oui)
 	cadre.Visible = oui
 	if oui then
+		Habillage.surgir(cadre)
 		souris = UserInputService.MouseIconEnabled
 		UserInputService.MouseIconEnabled = true
 		dire(AVIS)
@@ -870,7 +870,7 @@ local function interface()
 		rafraichir()
 		dire("Tous les réglages sont revenus à ceux du départ.")
 	end)
-	remettre.Texte.TextSize = 16
+	Habillage.grossir(remettre.Texte, 16)
 
 	touches(pages["Touches"])
 

@@ -45,6 +45,7 @@ local boutonLancer: Habillage.Bouton
 local boutonRetirer: Habillage.Bouton
 local boutonRentrer: Habillage.Bouton
 local regle: TextLabel -- du mode choisi
+local particularite: TextLabel -- de l'arène choisie
 local avis: TextLabel -- où en est le vote, ou la partie
 local propose = 0 -- quand le résultat d'une partie s'est affiché ; 0 : aucun, -1 : le vote suivant a déjà été montré
 local votes: { [string]: { Case: ImageLabel, Texte: TextLabel, Crans: Frame? } } = {} -- voix de chaque choix, au coin de son bouton
@@ -156,6 +157,7 @@ local function rafraichir()
 		end
 	end
 	regle.Text = mode.Texte
+	particularite.Text = Liste.Cartes[arene].Texte
 	local dire, conseil = expliquer()
 	avis.Text = dire
 	avis.TextColor3 = if conseil then C.Accent else C.Pale
@@ -177,6 +179,7 @@ function montrer(oui: boolean)
 	PartieController.cacher(oui)
 	ViseeController.liberer(oui)
 	if oui then
+		Habillage.surgir(cadre)
 		ContextActionService:BindActionAtPriority("FermerMenuRobot", function(_, etat)
 			if etat == Enum.UserInputState.Begin then
 				montrer(false)
@@ -325,7 +328,7 @@ local function remplir()
 		vue.Position, vue.Size = UDim2.fromOffset(3, 3), UDim2.new(1, -6, 1, -8)
 		vue.ZIndex = 0
 		local t = b.Texte
-		t.FontFace, t.ZIndex = P.Gras, 2
+		t.FontFace, t.ZIndex = P.Titre, 2
 		Habillage.ajuster(t, 15)
 		t.Text = Liste.Cartes[nom].Titre
 		t.AnchorPoint = Vector2.new(0, 1)
@@ -335,16 +338,14 @@ local function remplir()
 		choixArenes[nom] = b
 		compter(b, `Carte_{nom}`)
 	end
-	avis = Habillage.centrer(ecrire(cadre, "", 16, P.Gras, DROITE, 279, LARGEUR, 20, C.Pale))
+	particularite = Habillage.centrer(ecrire(cadre, "", 17, P.Texte, DROITE, 273, LARGEUR, 20, C.Blanc))
+	particularite.Name = "Particularite"
+	Habillage.ajuster(particularite, 17)
+	avis = Habillage.centrer(ecrire(cadre, "", 16, P.Gras, DROITE, 294, LARGEUR, 20, C.Pale))
 	Habillage.ajuster(avis, 16)
-	boutonLancer = Habillage.bouton(cadre, "Lancer", " ", UDim2.fromOffset(DROITE, 304), UDim2.fromOffset(LARGEUR, 56), C.Accent)
-	boutonLancer.Texte.FontFace = P.Choc
-	boutonLancer.Texte.TextSize = 21
+	boutonLancer = Habillage.bouton(cadre, "Lancer", " ", UDim2.fromOffset(DROITE, 317), UDim2.fromOffset(LARGEUR, 47), C.Accent)
+	Habillage.grossir(boutonLancer.Texte, 21, P.Choc)
 	boutonLancer.Texte.Position, boutonLancer.Texte.Size = UDim2.fromOffset(26, 0), UDim2.new(1, -52, 1, -3)
-	for _, cote in { 12, LARGEUR - 24 } do -- deux bandes de chantier : c'est le bouton qui démarre tout
-		local bande = Habillage.danger(boutonLancer.Objet, UDim2.fromOffset(cote, 14), UDim2.fromOffset(12, 26), C.Noir, 12)
-		bande.ImageTransparency = 0.45
-	end
 	boutonLancer.Objet.Activated:Connect(agir)
 
 	-- En bas : le reste.
@@ -364,7 +365,7 @@ local function remplir()
 	boutonRentrer = Habillage.bouton(cadre, "Rentrer", "Retour au hangar", UDim2.fromOffset(DROITE, bas), UDim2.fromOffset(LARGEUR - 26, 30), C.Sombre, "Hangar")
 	boutonRentrer.Objet.Activated:Connect(MenuController.rentrer)
 	for _, b in { parametres, boutonRetirer, boutonRentrer } do
-		b.Texte.TextSize = 16
+		Habillage.grossir(b.Texte, 16)
 	end
 end
 

@@ -205,13 +205,13 @@ local function interface()
 	centre.AnchorPoint = Vector2.new(0.5, 0.5)
 	titre = Habillage.centrer(Habillage.texte(centre, "ÉMOTES", 24, P.Choc, UDim2.fromOffset(10, 26), UDim2.new(1, -20, 0, 30)))
 	Habillage.ajuster(titre, 24)
-	Habillage.danger(centre, UDim2.fromOffset(24, 62), UDim2.new(1, -48, 0, 8))
+	Habillage.filet(centre, UDim2.fromOffset(24, 62), UDim2.new(1, -48, 0, 2), true)
 	for i = 1, 8 do
 		local a = (i - 1) * math.pi / 4
 		local b = Habillage.tactile(roue, `Geste{i}`, "Emote", " ", C.Sombre)
 		b.Objet.Position = UDim2.new(0.5, math.round(math.sin(a) * RAYON), 0.5, math.round(-math.cos(a) * RAYON))
 		b.Objet.Size = UDim2.fromOffset(ECROU, ECROU)
-		b.Texte.TextSize = 16
+		Habillage.grossir(b.Texte, 16)
 		b.Objet.Activated:Connect(function()
 			choisir(i)
 		end)
