@@ -1250,6 +1250,87 @@ function EffetsController.eboulement(position: Vector3, large: number, haut: num
 	SonController.jouer("Eboule", p, math.clamp(1.25 - 0.2 * k, 0.8, 1.2), math.clamp(0.35 + 0.4 * k, 0.4, 1.1))
 end
 
+-- Le feu du géant : ses yeux et sa gueule éclairent devant lui, ses cheminées fument. En rage, tout s'attise.
+export type Brasier = { Lampes: { PointLight }, Neons: { BasePart }, Couleur: Color3, Fumees: { ParticleEmitter }, Braises: { ParticleEmitter }, Rage: number }
+local CHEMINEES = { Vector3.new(4.1, 8.4, 1.8), Vector3.new(4.35, 9.5, 2.85), Vector3.new(4.25, 10.4, 3.95) } -- studs, corps d'un robot ordinaire
+local VIF_ROUGE = Color3.fromRGB(255, 96, 40)
+function EffetsController.brasier(pieces: { any }, taille: number): Brasier
+	local b: Brasier = { Lampes = {}, Neons = {}, Couleur = ROUGE, Fumees = {}, Braises = {}, Rage = 0 }
+	for _, piece in pieces do
+		local part: BasePart, nom = piece.Part, piece.Part.Name
+		if nom:match("^Boss.*_Lumiere$") then
+			table.insert(b.Neons, part)
+			b.Couleur = part.Color
+			if nom == "BossGueule_Lumiere" or (nom == "BossCrane_Lumiere" and not LEGER) then
+				local lampe = Instance.new("PointLight")
+				lampe.Color = ROUGE
+				lampe.Range = 11 * taille
+				lampe.Brightness = 0
+				lampe.Parent = part
+				table.insert(b.Lampes, lampe)
+			end
+		elseif nom == "BossCouronne_Corps" then
+			for i, place in CHEMINEES do
+				for cote = -1, 1, 2 do
+					if LEGER and i ~= 2 then
+						continue
+					end
+					local a = Instance.new("Attachment")
+					local ou = piece.Place:Inverse() * CFrame.new(place * Vector3.new(cote, 1, 1))
+					a.CFrame = ou.Rotation + ou.Position * taille
+					a.Parent = part
+					local x = volutes(Color3.fromRGB(24, 23, 26), 0.8 * taille)
+					x.Debit, x.Angle, x.Vie, x.Vitesse = 3, 7, { 0.9, 1.6 }, { 2.4 * taille, 4 * taille }
+					x.Transparence = { 0.35, 0.55, 1 }
+					table.insert(b.Fumees, emetteur(a, x))
+					table.insert(b.Braises, emetteur(a, {
+						Texture = "Halo", Couleur = ColorSequence.new(CLAIR, ROUGE), Taille = { 0.13 * taille, 0.09 * taille, 0 }, Transparence = { 0, 0, 0.3 },
+						Vie = { 0.8, 1.7 }, Vitesse = { 3 * taille, 6 * taille }, Angle = 14, Freine = 1.2, Pesanteur = 3, Debit = if LEGER then 3 else 4,
+					}))
+				end
+			end
+		end
+	end
+	return b
+end
+
+-- À chaque image. Rend vrai quand il vient d'entrer en rage.
+function EffetsController.attiser(b: Brasier, rage: boolean, dt: number): boolean
+	local maintenant, avant = os.clock(), b.Rage
+	b.Rage = math.clamp(b.Rage + (if rage then dt / 0.6 else -dt / 0.6), 0, 1)
+	-- Un feu qui respire ; en rage, il bat vite. Jamais plus de deux battements par seconde.
+	local souffle = 0.5 + 0.5 * math.sin(maintenant * (2.2 + 8 * b.Rage))
+	for _, lampe in b.Lampes do
+		lampe.Brightness = 1.6 + 0.5 * souffle + b.Rage * (1.2 + 1.6 * souffle)
+	end
+	for _, part in b.Neons do
+		part.Color = b.Couleur:Lerp(VIF_ROUGE, b.Rage * souffle)
+	end
+	for _, e in b.Fumees do
+		e.Enabled = true
+		e.Rate = (if LEGER then 2 else 3) + 5 * b.Rage
+	end
+	for _, e in b.Braises do
+		e.Enabled = b.Rage > 0
+	end
+	return rage and avant == 0
+end
+
+-- Le géant rugit : un souffle part de sa gueule, tout tremble. `fort` : il entre en rage.
+function EffetsController.rugir(gueule: CFrame, taille: number, fort: boolean)
+	local p = support(gueule.Position, 4)
+	for i = 0, if fort then 2 else 1 do
+		task.delay(i * 0.14, function()
+			anneau(gueule.Position + gueule.LookVector * (2 + 2.5 * i) * taille, gueule.LookVector, (7 + 3 * i) * taille, 0.45, if fort then ROUGE else ORANGE, "Souffle")
+		end)
+	end
+	if fort then
+		braises(p, if LEGER then 10 else 22, ROUGE)
+	end
+	secousse(gueule.Position, if fort then 0.8 else 0.6)
+	SonController.jouer("Rugit", p, if fort then 1.08 else 0.95, if fort then 1.25 else 1)
+end
+
 -- Il vient de grandir d'un coup, jusqu'à `taille`.
 function EffetsController.grandir(position: Vector3, taille: number)
 	local p = support(position + HAUT * 4 * taille, 1.6)

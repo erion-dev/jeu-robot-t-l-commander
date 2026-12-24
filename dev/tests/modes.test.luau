@@ -417,6 +417,17 @@ do
 	bataille({ Etat = "Jeu" })
 	assert(cadreBoss.Visible and ecrit(cadreBoss, "BOSS · ZÉPHYR") and ecrit(cadreBoss, "20 %") and ecrit(guiPartie, "3/10") and ecrit(guiPartie, "4"), "la vie du boss")
 	photo("Combat de boss", guiPartie, guiMenu)
+	-- En rage : sa barre change de couleur, sans message.
+	local function plein(): any
+		return cadreBoss:WaitForChild("Jauge"):WaitForChild("Plein").ImageColor3
+	end
+	local calme = plein()
+	geant:SetAttribute("Rage", true)
+	bataille({ Etat = "Jeu" })
+	assert(plein() ~= calme and not texte("Grand"):find("RAGE"), "la barre du boss en rage")
+	geant:SetAttribute("Rage", nil)
+	bataille({ Etat = "Jeu" })
+	assert(plein() == calme, "la barre du boss reste rouge")
 	bataille({ Etat = "Fin", Gagnant = "1" })
 	assert(texte("Grand") == "VICTOIRE" and texte("Petit") == "Le robot géant est détruit" and not cadreBoss.Visible, texte("Petit"))
 	bataille({ Etat = "Fin", Gagnant = "2", Score2 = 10 })

@@ -87,28 +87,30 @@ if any("Arme" in im for im in images):
         armes.append((lien("arme", d), n.split("_")[0], B @ Matrix.Translation(c) @ B.inverted()))
     for o in neufs: bpy.data.objects.remove(o)
 # modifications : mêmes places que dans RobotPieces
-SUR = {"Obusier": "Canon", "Mitrailleur": "Canon", "Cryo": "Canon", "Verins": "Tibia", "Epaule": "Cuisse", "Pointes": "Cuisse", "Marteau": "Pince", "Scie": "Pince", "Foreuse": "Pince", "Poing": "Pince", "Fourche": "Pince"}
+SUR = {"Obusier": "Canon", "Mitrailleur": "Canon", "Cryo": "Canon", "Verins": "Tibia", "Epaule": "Cuisse", "Pointes": "Cuisse", "Marteau": "Pince", "Scie": "Pince", "Foreuse": "Pince", "Poing": "Pince", "Fourche": "Pince",
+       "BossCrane": "Tete", "BossEpaule": "Cuisse", "BossTibia": "Tibia", "BossGriffe": "Pince"}
 def verre(c, alpha):  # la vitre : comme dans RobotPieces, une matière lisse à moitié transparente
     m = mat("verre", c, .08); m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = alpha; return m
 VERRE = {"Vitre_Verre": verre((.45, .62, .72), .3), "Vitre_Fissures": verre((.95, .98, 1), .85), "Vitre_Casse": verre((.95, .98, 1), .85), "Vitre_Eclats": verre((.6, .75, .82), .6)}
-if a.modifs:
-    avant = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Modifs.glb"))
+for fichier in ("Modifs", "Boss") if a.modifs else ():
+    choix = dict((x.split(":") + [""])[:2] for x in a.modifs.split(",") if x.startswith("Boss") == (fichier == "Boss"))
+    if not choix: continue
+    avant = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, f"assets/models/{fichier}.glb"))
     neufs = {o.name: o for o in bpy.data.objects if o not in avant}
-    texte = open(os.path.join(ROOT, "src/shared/Robots/ModifsFiche.luau"), encoding="utf-8").read()
+    texte = open(os.path.join(ROOT, f"src/shared/Robots/{fichier}Fiche.luau"), encoding="utf-8").read()
     axes = {n: Vector([float(x) for x in v.split(",")]) for n, v in re.findall(r"(\w+) = Vector3.new\(([^)]*)\),\n", texte[:texte.index("Pieces")])}
-    choix = dict((x.split(":") + [""])[:2] for x in a.modifs.split(","))
-    mm = texture("Modifs/Tout", TEINTES.get("Coque")) or M["Coque"]
+    mm = texture(f"{fichier}/Tout", TEINTES.get("Coque") if fichier == "Modifs" else None) or M["Coque"]
     for n, seg, c in re.findall(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', texte):
         base = next((k for k in sorted(choix, key=len, reverse=True) if seg.startswith(k)), None)
         if not base: continue
         if base == "Vitre" and n not in ["Vitre_Corps"] + (["Vitre_Eclats"] if a.vitre <= 0 else ["Vitre_Verre"] + ["Vitre_Fissures"] * (a.vitre < 75) + ["Vitre_Casse"] * (a.vitre < 40)): continue
         sur = SUR.get(base, "Corps"); d = neufs[n].data; d.materials.clear(); d.materials.append(M["Accent"] if n.endswith("Lumiere") else VERRE[n] if n in VERRE else mm)
-        pattes = [int(choix[base]) - 1] if choix[base] else range(8) if sur in ("Cuisse", "Tibia") else [None]
+        pattes = [int(choix[base]) - 1] if choix[base] else range(8) if sur in ("Cuisse", "Tibia") or base == "BossGriffe" else [None]
         for q in pattes:
             for cote in (1, -1) if seg == "PosteManche" else (1,):
                 axe = axes.get(seg, Vector()) * 1; axe = Vector((axe.x * cote, axe.y, axe.z))
                 objs.append((lien(n, d), sur + ("D" if q is not None else ""), q, B @ Matrix.Translation(axe + Vector([float(x) for x in c.split(",")])) @ B.inverted()))
-        if sur == "Pince":  # l'outil remplace les mâchoires
+        if sur == "Pince" and fichier == "Modifs":  # l'outil remplace les mâchoires
             for o in [o for o, s2, q, _ in objs if q == pattes[0] and re.search("_Pince_(Int|Ext)", o.name)]:
                 objs = [x for x in objs if x[0] is not o]; bpy.data.objects.remove(o)
     for o in neufs.values(): bpy.data.objects.remove(o)

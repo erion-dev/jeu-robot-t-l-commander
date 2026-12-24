@@ -310,7 +310,7 @@ local function ranger(c: Plan.Carte): { Element }
 		end
 	end
 	for i, l in c.Lampes do
-		if dedans(c, l.Place) > 0 and not (c.Plafond and l.Place.Y > c.Plafond - 8) then
+		if dedans(c, l.Place) > 0 and not (l.Tube or (c.Plafond and l.Place.Y > c.Plafond - 8)) then -- celles du plafond restent
 			for _, e in hotes(boite(C(l.Place), V(0.2, 0.2, 0.2)), AUTOUR) do
 				table.insert(e.Lampes, i)
 			end

@@ -180,6 +180,9 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if modele:GetAttribute("Ralenti") then
 		allure *= Modifs.Gel.Allure -- touché par un canon cryo
 	end
+	if geant and modele:GetAttribute("Rage") then
+		allure *= geant.Rage.Vitesse
+	end
 	if modele:GetAttribute("Bloque") then
 		allure *= Combat.AllureGarde
 	end

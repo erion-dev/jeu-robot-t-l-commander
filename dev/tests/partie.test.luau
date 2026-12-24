@@ -383,6 +383,7 @@ for _, mode in Modes.Liste do
 	-- Ce que disent les écrans : celui du joueur, et celui de quelqu'un qui regarde.
 	local grands: { string } = {}
 	local casses = 0
+	local rage: number?, reste = nil, "" -- du géant : quand il enrage, ce qui lui reste
 	local function regarder()
 		for _, id in { joueurs[1].UserId, 999 } do
 			local v = PartieVue.lire(fiche:GetAttributes(), id, serveur.monde:GetServerTimeNow())
@@ -409,6 +410,10 @@ for _, mode in Modes.Liste do
 		plus = math.max(plus, #serveur.robots())
 		casses = math.max(casses, DemolitionService.casses(nomCarte))
 		for _, m in serveur.robots() do
+			if Taille.de(m) > 1 then
+				reste = if m:GetAttribute("Detruit") then "détruit" else `tête {m:GetAttribute("Tete")}, corps {m:GetAttribute("Corps")}`
+				rage = rage or if m:GetAttribute("Rage") then math.round(serveur.temps - depart) else nil
+			end
 			if m:GetAttribute("Detruit") and not avant[m] then
 				avant[m] = 1
 				destructions += 1
@@ -423,7 +428,9 @@ for _, mode in Modes.Liste do
 	print(`   {table.concat(grands, " | ")}`)
 	if mode.Cle == "Boss" then
 		print(`   décor : {casses} éléments cassés sur {#Demolition.elements(carte)}`)
+		print(`   géant : {reste}, {if rage then `en rage à {rage} s` else "jamais en rage"}`)
 		assert(casses > 0, "le géant n'a rien cassé")
+		assert(rage or reste ~= "détruit", "le géant est tombé sans enrager")
 	else
 		assert(casses == 0, "le décor s'est cassé sans géant")
 	end

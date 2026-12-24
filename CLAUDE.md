@@ -50,7 +50,8 @@
 - `Eau` : carte sous l'eau (`Turbo.Eau` : sauts plus hauts et chutes plus lentes ; lumière, reflets et bulles par `DecorController.noyer`). Décor des abysses : `tools/modeles/abysse.py`, puis
   `envoyer_modele.py Abysse`. Ce qui nage (baleine, poissons) et leurs queues : `Cartes/Nage.luau` (pur). Dans `Plan`, une « Queue » se pose juste après son corps.
 - `Carte.Zone` : centre du cercle à tenir (mode Roi de la zone), libre sur 10 studs. Il faut au moins 12 places pour poser des robots (départs et largages). Vérifié par `partie.test`.
-- `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : bruit de fond (un nom de `Sons`).
+- `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; un tube haut éclaire jusqu'au sol grâce à `DESCENTE`
+  (`DecorController` : Roblox n'éclaire pas à plus de 60 studs), et ne tombe jamais avec le décor. L'Entrepôt et le Niveau 0 sont très hauts, à la demande de l'utilisateur ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : bruit de fond (un nom de `Sons`).
 - Hauteurs (testées) : un robot passe par-dessus jusqu'à 2,6 studs (`Plan.Marche`) ; un abri fait 4,6 ou plus (`Plan.Couvert`) ; rien entre les deux.
 - `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
   du joueur et des robots ; portails, événement `RetourHangar`). Un robot n'existe que dans une arène. Les pièces du décor y sont des boîtes
@@ -162,14 +163,20 @@
 ## Combat de boss
 - Demande de l'utilisateur : un joueur tiré au sort (jamais un robot IA ; pas deux fois de suite dès trois joueurs) devient un robot géant contre cinq autres, et casse les éléments du décor sauf
   le sol. Il gagne après deux destructions par adversaire, ou s'il est debout à la fin du temps ; les autres gagnent en le détruisant. Règles et réglages : `Modes` (`butBoss`, `resistance`,
-  `tirerBoss`) et `Taille` (pur : tout ce que change la taille). Équilibre mesuré avec `partie.test Boss <Carte> 1 <graine> <niveau>` : les robots IA extrêmes le battent, les normaux non.
+  `tirerBoss`) et `Taille` (pur : tout ce que change la taille). Équilibre mesuré avec `partie.test Boss <Carte> 1 <graine> <niveau>` : contre les robots IA
+  extrêmes il gagne environ trois fois sur cinq, contre les autres presque toujours. Tout changement de sa force se remesure sur une douzaine de parties.
+- Il enrage (`Taille.Geant.Rage`, attribut `Rage`) quand sa tête ou son corps est bas, jusqu'à la fin : plus rapide, plus fort, coups plus serrés. Aucun message : ses yeux, sa fumée, un rugissement et sa
+  barre de vie le montrent. Il piétine ceux qui restent sous lui (`Taille.Geant.Pietine`).
+- Son armure (demande : « plus intimidant ») : `python3 tools/modeles/boss.py` puis `envoyer_modele.py Boss` ; montée par `RobotPieces` quand `Taille` > 1 (`Modifs.Armure`). Elle a sa propre peinture, noire,
+  et les couleurs du joueur ne la teintent pas (`Modifs.geant`) ; il garde ses outils et son canon. La vitre du pilote reste visible de dos : c'est là qu'on le vise. Ses lames montent plus haut que
+  la vitre : `Regard.Crete` garde le viseur au-dessus (`reglages.test`). Feu, cheminées et cri : `EffetsController.brasier`, `attiser`, `rugir`.
 - Attribut `Taille` d'un robot (absent : 1). Toute distance mesurée depuis un robot se multiplie par elle (`Taille.portee`, `Taille.ecart`) : nouvelle attaque ou nouvel effet, y penser. Le géant n'arrache
   et ne ramasse rien, et on ne lui arrache pas les pattes. À l'écran, `AnimationController` le calcule à taille normale dans un monde rétréci (`lieu`, `grand`, `petit`) ; il grandit devant tous (`pousser`).
 - Décor : `Demolition` (pur) range chaque carte en éléments, avec les mêmes numéros sur le serveur et les écrans. Tiennent toujours : sol, marches, enceinte, gradins et plafonds, sinon on sort de la
   carte. `DemolitionService` décide (attribut `Casse` de `workspace.Arene.<carte>`, événement `CasseVue`), `EboulementController` fait tomber les morceaux et rend transparent, chez le géant seulement,
   ce qui se met entre sa caméra et lui. Un bloc cassé (`Bloc.Casse`) n'arrête plus personne dans `Murs` ; tout revient au début et à la fin d'une partie. Seul le géant casse, et seulement dans ce mode.
 - Écran : la vie du géant est sous les scores (`PartieVue.Boss`, `PartieController.dessous` : où commence la suite).
-- Tests : `demolition.test [carte]` (ce qui casse, ce qui tient, le géant ne sort jamais), `geant.test [carte]` (son image, ses coups, les éboulements, la transparence), `partie.test Boss`.
+- Tests : `demolition.test [carte]` (ce qui casse, ce qui tient, le géant ne sort jamais), `geant.test [carte]` (son image, son armure, sa rage, ses coups, les éboulements, la transparence), `partie.test Boss`.
 
 ## Combat
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,

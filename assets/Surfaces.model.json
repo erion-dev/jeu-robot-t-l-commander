@@ -140,6 +140,16 @@
         "NormalMap": "rbxassetid://83845373078879",
         "RoughnessMap": "rbxassetid://125819567241265"
       }
+    },
+    {
+      "Name": "Boss_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://136251394925551",
+        "MetalnessMap": "rbxassetid://114299460926213",
+        "NormalMap": "rbxassetid://140119497218775",
+        "RoughnessMap": "rbxassetid://89728461198004"
+      }
     }
   ]
 }

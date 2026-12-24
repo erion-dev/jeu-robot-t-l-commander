@@ -177,6 +177,7 @@ local function forme(taille: Vector3, cadre: CFrame, couleur: Color3, matiere: E
 	return p
 end
 
+local DESCENTE = 46 -- studs entre le sol et la lumière d'un tube, au plus
 local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube }, rangs: Rang)
 	for i, l in c.Lampes do
 		local place = l.Place + c.Centre
@@ -190,7 +191,10 @@ local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube }, rangs: 
 			spot.Face = Enum.NormalId.Front
 			spot.Angle = l.Angle or 80
 			spot.Range = math.min(l.Portee, 60)
-			p.CFrame = CFrame.lookAt(place, vers + c.Centre, if (vers - l.Place).Unit:Dot(Vector3.yAxis) < -0.99 then Vector3.xAxis else Vector3.yAxis)
+			-- Roblox n'éclaire pas plus loin que 60 studs : sous un haut plafond, la lumière part de plus bas que son tube.
+			local loin = (vers - l.Place).Magnitude
+			local depart = place + (vers - l.Place).Unit * (if l.Tube then math.max(loin - DESCENTE, 0) else 0)
+			p.CFrame = CFrame.lookAt(depart, vers + c.Centre, if (vers - l.Place).Unit:Dot(Vector3.yAxis) < -0.99 then Vector3.xAxis else Vector3.yAxis)
 			lampe = spot
 		else
 			local point = Instance.new("PointLight")

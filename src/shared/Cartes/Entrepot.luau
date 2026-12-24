@@ -8,7 +8,8 @@ local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local rad = math.rad
 local SOMBRE, ORANGE = Plan.Sombre, Plan.Orange
 local COTE = 116 -- demi-côté : faces intérieures des murs
-local PLAFOND = 35
+local PLAFOND = 64 -- le géant y tient debout, saute, et sa caméra passe au-dessus de lui
+local TUBES = 46 -- les tubes pendent au bout de câbles ; plus haut, il fait noir
 local MAILLE = 37 -- entre deux piliers
 local K = MAILLE / 32 -- les cloisons et le stock suivent la grille
 local BETON, MUR = Color3.fromRGB(132, 131, 122), Color3.fromRGB(154, 152, 141)
@@ -51,6 +52,10 @@ for i = -6, 5 do
 			Plan.bloc(c, V(6.4, 1.8, 6.4), C(x, PLAFOND - 0.8, z), "Beton", BETON, true)
 			Plan.bloc(c, V(5.4, 1.7, 5.4), C(x, 6.6, z), "Beton", USE, true)
 			Plan.bloc(c, V(5.42, 0.6, 5.42), C(x, 8.6, z), "Beton", SOMBRE, true)
+			-- Colliers d'acier, là où le béton a été coulé en plusieurs fois.
+			for _, y in { 24, 43 } do
+				Plan.bloc(c, V(5.7, 0.9, 5.7), C(x, y, z), "Blindage", SOMBRE, true)
+			end
 		elseif loin > COTE + 6 then
 			local noir = math.clamp((loin - COTE) / 95, 0, 1)
 			Plan.bloc(c, V(5.2, PLAFOND, 5.2), C(x, PLAFOND / 2, z), "Beton", MUR:Lerp(Color3.fromRGB(26, 28, 28), noir), true)
@@ -58,7 +63,11 @@ for i = -6, 5 do
 	end
 end
 
--- Poutres, gaines d'aération et tuyaux sous le plafond.
+-- Poutres, gaines d'aération et tuyaux sous le plafond. Un second étage de poutres, plus bas, que rien ne porte plus.
+for _, x in { -2, 1 } do
+	Plan.bloc(c, V(1.4, 2.4, 440), C((x + 0.5) * MAILLE + 5, 52, 0), "Blindage", Color3.fromRGB(70, 72, 70), true)
+	Plan.bloc(c, V(2.6, 0.4, 440), C((x + 0.5) * MAILLE + 5, 50.7, 0), "Blindage", USE, true)
+end
 for i = -5, 5 do
 	Plan.bloc(c, V(440, 1.8, 1.6), C(0, PLAFOND - 0.9, (i + 0.5) * MAILLE), "Beton", Color3.fromRGB(92, 92, 86), true)
 end
@@ -79,8 +88,13 @@ for i = -5, 5 do
 		local x, z = i * MAILLE, k * MAILLE
 		local loin = math.max(math.abs(x), math.abs(z))
 		local vrai = VRAIS[`{i},{k}`]
-		local place = V(x, PLAFOND - 2.6, z)
-		Plan.bloc(c, V(2.1, 0.5, 15), C(x, PLAFOND - 2.1, z), "Blindage", SOMBRE, true)
+		local place = V(x, TUBES, z)
+		Plan.bloc(c, V(2.1, 0.5, 15), C(x, TUBES + 0.5, z), "Blindage", SOMBRE, true)
+		if loin <= COTE + MAILLE then
+			for _, bout in { -6, 6 } do
+				Plan.bloc(c, V(0.14, PLAFOND - TUBES - 0.7, 0.14), C(x, (PLAFOND + TUBES + 0.7) / 2, z + bout), "Blindage", SOMBRE, true)
+			end
+		end
 		if vrai and vrai > 0 then
 			Plan.lampe(c, place, TUBE, 60, 4, { Vers = V(x, 0, z), Angle = 130, Tube = V(1.3, 0.4, 14), Clignote = vrai == 2, Ombre = x == 0 and z == 0 })
 		elseif loin <= COTE then

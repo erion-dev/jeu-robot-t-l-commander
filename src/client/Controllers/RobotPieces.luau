@@ -6,8 +6,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Robots = ReplicatedStorage.Shared.Robots
 local Modifs = require(Robots.Modifs)
+local BossFiche = require(Robots.BossFiche)
 local ModifsFiche = require(Robots.ModifsFiche)
 local Pilote = require(Robots.Pilote)
+local Taille = require(Robots.Taille)
 
 local TYPES = {
 	Arachnide = { Reglages = require(Robots.Arachnide), Fiche = require(Robots.ArachnideFiche) },
@@ -18,8 +20,8 @@ export type Rotor = { Centre: CFrame, Dedans: CFrame, Axe: Vector3, Angle: numbe
 -- `Manche` : -1 celui de gauche, 1 celui de droite.
 export type Manche = { Cote: number, Centre: CFrame, Dedans: CFrame }
 export type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number?, Rotor: Rotor?, Manche: Manche? }
--- `Pattes` : équipement des pattes prises à un autre robot ; elles gardent leur blindage et leurs couleurs.
-export type Habit = { Equipement: Modifs.Equipement, Outils: string, Poste: boolean, Vitre: number, Pattes: { [number]: Modifs.Equipement } }
+-- `Pattes` : équipement des pattes prises à un autre robot ; elles gardent leur blindage et leurs couleurs. `Geant` : il porte son armure.
+export type Habit = { Geant: boolean, Equipement: Modifs.Equipement, Outils: string, Poste: boolean, Vitre: number, Pattes: { [number]: Modifs.Equipement } }
 export type Assemblage = {
 	Pieces: { Piece },
 	Voyants: { BasePart }, -- résistances du canon, de l'arrière vers la bouche
@@ -48,7 +50,7 @@ function RobotPieces.habit(x: Instance): Habit
 			pattes[i] = Modifs.lire(origine)
 		end
 	end
-	return { Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true, Vitre = (x:GetAttribute("Vitre") or 100) :: number, Pattes = pattes }
+	return { Geant = Taille.de(x) > 1, Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true, Vitre = (x:GetAttribute("Vitre") or 100) :: number, Pattes = pattes }
 end
 
 -- Modèle envoyé par le serveur, une fois toutes ses pièces arrivées ; nil : il n'existe pas.
@@ -67,12 +69,16 @@ local function arrivee(nom: string, pieces: { any }, attente: number): Instance?
 	return source
 end
 
-function RobotPieces.source(nom: string): Instance?
+-- `geant` : attend aussi l'armure du géant.
+function RobotPieces.source(nom: string, geant: boolean?): Instance?
 	local genre = RobotPieces.genre(nom)
 	if not genre then
 		return nil
 	end
 	arrivee("Modifs", ModifsFiche.Pieces, 15) -- sans elles, le robot se montre quand même, sans ses modifications
+	if geant then
+		arrivee("Boss", BossFiche.Pieces, 15)
+	end
 	return arrivee(nom, genre.Fiche.Pieces, 120)
 end
 
@@ -82,7 +88,7 @@ local function peindre(part: BasePart, equipement: Modifs.Equipement)
 	local nom = part.Name
 	local cle = if nom:match("_Lumiere$") then "Lumiere" elseif nom:match("_Coque$") or nom:match("_Corps$") then "Coque" else "Noyau"
 	local couleur, origine, brillante = Modifs.couleur(equipement, cle)
-	if origine then
+	if origine or (cle ~= "Lumiere" and nom:match("^Boss")) then -- l'armure du géant a sa propre peinture
 		return
 	end
 	part.Color = couleur
@@ -160,7 +166,7 @@ end
 
 -- Monte une modification (nom de tools/modeles/modifs.py) sur ce segment.
 local function monterModif(parent: Instance, nom: string, segment: string, patte: number?, habit: Habit, liste: { Piece })
-	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild("Modifs")
+	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild(if nom:match("^Boss") then "Boss" else "Modifs")
 	local axe = (ModifsFiche.Axes :: { [string]: Vector3 })[nom]
 	for _, piece in if source then source:GetChildren() else {} do
 		if piece:GetAttribute("Segment") ~= nom then
@@ -228,6 +234,13 @@ function RobotPieces.membre(parent: Instance, source: Instance, cote: string, i:
 	for _, nom in if outil then Modifs.PiecesOutil[outil] else {} do
 		monterModif(parent, nom, "Pince", i, habit, liste)
 	end
+	if habit.Geant then
+		for _, liste2 in { Modifs.Armure.Patte, if outil then {} else Modifs.Armure.Pince } do
+			for _, m in liste2 do
+				monterModif(parent, m[1], m[2], i, habit, liste)
+			end
+		end
+	end
 	for _, m in montages(habit) do
 		if m[2] == "Cuisse" or m[2] == "Tibia" then
 			monterModif(parent, m[1], m[2], i, habit, liste)
@@ -259,6 +272,9 @@ function RobotPieces.assembler(parent: Instance, source: Instance, nom: string, 
 		if m[2] ~= "Cuisse" and m[2] ~= "Tibia" then
 			monterModif(parent, m[1], m[2], nil, habit, pieces)
 		end
+	end
+	for _, m in if habit.Geant then Modifs.Armure.Corps else {} do
+		monterModif(parent, m[1], m[2], nil, habit, pieces)
 	end
 	if habit.Poste then
 		monterModif(parent, "Poste", "Corps", nil, habit, pieces)

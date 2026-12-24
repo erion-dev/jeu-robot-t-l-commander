@@ -111,7 +111,8 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 	modele:SetAttribute("Titre", titre)
 	modele:SetAttribute("Equipe", equipe or 0)
 	modele:SetAttribute("Poste", if pilote ~= 0 then true else nil) -- un siège pour son pilote
-	modele:SetAttribute("Equipement", Modifs.ecrire(Modifs.lire(equipement)))
+	local porte = Modifs.lire(equipement)
+	modele:SetAttribute("Equipement", Modifs.ecrire(if k > 1 then Modifs.geant(porte) else porte))
 	modele:SetAttribute("Carte", Liste.ici(depart.Position).Nom)
 	modele:SetAttribute("Taille", if k > 1 then k else nil)
 

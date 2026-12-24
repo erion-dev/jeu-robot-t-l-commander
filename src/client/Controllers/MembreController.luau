@@ -58,7 +58,7 @@ end
 
 -- Robot détruit : ses pièces dans la pose de l'épave, lumières éteintes.
 local function monterEpave(fiche: Instance, dossier: Instance): { Piece }?
-	local source = RobotPieces.source("Arachnide")
+	local source = RobotPieces.source("Arachnide", Taille.de(fiche) > 1)
 	if not (source and fiche.Parent) then
 		return nil
 	end

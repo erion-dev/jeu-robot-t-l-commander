@@ -8,8 +8,8 @@ local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local rad = math.rad
 local CASE = 29 -- côté d'une case ; les cloisons suivent la grille
 local COTE = CASE * 4 -- demi-côté : faces intérieures des murs
-local PLAFOND = 26
-local LINTEAU = 16 -- hauteur sous les passages
+local PLAFOND = 46 -- le géant y tient debout, saute, et sa caméra passe au-dessus de lui
+local LINTEAU = 29 -- hauteur sous les passages : les cornes du géant y tiennent
 local EPAIS = 2.2
 local PAPIER, SALE = Color3.fromRGB(226, 206, 112), Color3.fromRGB(202, 180, 92)
 local MOQUETTE = Color3.fromRGB(176, 156, 92)
@@ -35,6 +35,8 @@ local function pan(cadre: CFrame, long: number, bas: number, haut: number, leger
 	end
 	if haut == PLAFOND then
 		Plan.bloc(c, V(long + 0.2, 0.5, EPAIS + 0.2), cadre * C(0, PLAFOND - 0.25, 0), "SmoothPlastic", SALE, true)
+		-- Une moulure à la hauteur des passages : sans elle, on ne sent pas combien le mur est haut.
+		Plan.bloc(c, V(long + 0.22, 0.7, EPAIS + 0.22), cadre * C(0, LINTEAU + 0.36, 0), "SmoothPlastic", SALE, true)
 	else
 		Plan.bloc(c, V(long + 0.3, 0.4, EPAIS + 0.3), cadre * C(0, haut + 0.05, 0), "SmoothPlastic", PLINTHE, true)
 	end

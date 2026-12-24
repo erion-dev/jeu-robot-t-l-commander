@@ -25,8 +25,6 @@ from armes import cable
 from decor import C, H, K, N, O, S, Piece, bloc, boulons, couronne, miroir, prisme, rond, tourne, va
 
 ROOT = A.ROOT
-GLB = os.path.join(ROOT, "assets", "models", "Modifs.glb")
-FICHE = os.path.join(ROOT, "src", "shared", "Robots", "ModifsFiche.luau")
 ECHELLE = 0.25
 TAU = 2 * math.pi
 RECULE = 3.6  # le poste est aussi loin derrière la tête : il faut la place de la vitre entre les deux
@@ -641,10 +639,10 @@ PIECES = (("Marteau", marteau), ("Scie", scie), ("ScieLame", lame), ("Foreuse", 
 AXES = {"ScieLame": LAME, "ForeuseForet": FORET, "MitrailleurBarillet": BARILLET, "PosteManche": MANCHE}
 
 
-def exporter(pieces):
+def exporter(pieces, fichier="Modifs", liste=PIECES, mobiles=AXES):
     rbx = lambda a: ", ".join(f"{q:.4f}" for q in (a[0], a[2], -a[1]))
     lignes = []
-    rang = {n: ((24 + (i % 5) * 52) * ECHELLE, (i // 5) * 60 * ECHELLE, 0) for i, (n, _) in enumerate(PIECES)}  # place de chaque pièce dans le fichier
+    rang = {n: ((24 + (i % 5) * 52) * ECHELLE, (i // 5) * 60 * ECHELLE, 0) for i, (n, _) in enumerate(liste)}  # place de chaque pièce dans le fichier
     for nom, segment, ob in pieces:
         ob.data.transform(Matrix.Scale(ECHELLE, 4))
         v = np.array([x.co[:] for x in ob.data.vertices])
@@ -654,12 +652,12 @@ def exporter(pieces):
         ob.location = Vector(o)
         lignes.append(f'\t\t{{ Nom = "{nom}", Segment = "{segment}", Triangles = {len(ob.data.polygons)}, Centre = Vector3.new({rbx(c)}), '
                       f'Taille = Vector3.new({rbx((t[0], -t[1], t[2]))}), Envoi = Vector3.new({rbx(o)}) }},')
-    axes = "\n".join(f"\t\t{n} = Vector3.new({rbx(np.array(a) * ECHELLE)})," for n, a in AXES.items())
-    with open(FICHE, "w", encoding="utf-8") as f:
-        f.write("--!strict\n-- Écrit par tools/modeles/modifs.py : ne pas modifier à la main.\n"
+    axes = "\n".join(f"\t\t{n} = Vector3.new({rbx(np.array(a) * ECHELLE)})," for n, a in mobiles.items())
+    with open(os.path.join(ROOT, "src", "shared", "Robots", f"{fichier}Fiche.luau"), "w", encoding="utf-8") as f:
+        f.write(f"--!strict\n-- Écrit par tools/modeles/{fichier.lower()}.py : ne pas modifier à la main.\n"
                 "-- Centre et Taille : dans le repère du segment du robot qui porte la pièce. Envoi : place dans le fichier GLB. Axes : où se pose une\n"
                 "-- pièce mobile, faite autour de son propre axe (le manche : à droite).\nreturn {\n\tAxes = {\n" + axes + "\n\t},\n\tPieces = {\n" + "\n".join(lignes) + "\n\t},\n}\n")
-    bpy.ops.export_scene.gltf(filepath=GLB, export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT, "assets", "models", f"{fichier}.glb"), export_format="GLB", export_apply=True, export_materials="NONE", export_animations=False)
 
 
 if __name__ == "__main__":

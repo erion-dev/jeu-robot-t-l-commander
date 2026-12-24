@@ -134,7 +134,7 @@ dossiers.Parent, robots.Parent = monde, monde
 
 -- Les modèles, comme ModeleService les range.
 local modeles = ecran.creer("Folder", { Name = "ModelesRobots" })
-for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche" } do
+for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche" } do
 	local dossier = ecran.creer("Folder", { Name = nom })
 	for _, x in ecran.charger(`src/shared/{chemin}.luau`).Pieces do
 		local p = ecran.creer("Part")
@@ -200,10 +200,10 @@ local function robot(nom: string, x: number, z: number, taille: number): any
 	return m
 end
 -- Ce que ce robot occupe, coins compris.
-local function boite(m: any, motif: string?): (any, any)
+local function boite(m: any, motif: string?, sans: string?): (any, any)
 	local bas, haut = V(1e9, 1e9, 1e9), V(-1e9, -1e9, -1e9)
 	for _, p in monde:WaitForChild("Visuels"):WaitForChild(m.Name):WaitForChild("Coque"):GetChildren() do
-		if p:IsA("BasePart") and (not motif or p.Name:match(motif)) then
+		if p:IsA("BasePart") and (not motif or p.Name:match(motif)) and not (sans and p.Name:match(sans)) then
 			local cf, t = p.CFrame, p.Size / 2
 			local r = V(
 				math.abs(cf.XVector.X) * t.X + math.abs(cf.YVector.X) * t.Y + math.abs(cf.ZVector.X) * t.Z,
@@ -221,7 +221,7 @@ local petit = robot("Petit", place.X + 30, place.Z, 1)
 local geant = robot("Geant", place.X, place.Z, K)
 avancer(0.4)
 local function mesures(m: any): (any, number)
-	local bas, haut = boite(m)
+	local bas, haut = boite(m, nil, "^Boss") -- sans l'armure du géant
 	return haut - bas, bas.Y - (m.PrimaryPart.Position.Y - HAUTEUR * Taille.de(m))
 end
 local t1, sous1 = mesures(petit)
@@ -239,7 +239,43 @@ for _, axe in { "X", "Y", "Z" } do
 	assert(math.abs(fois - K) < K * 0.12, `{axe} : le géant fait {fois} fois un robot, au lieu de {K}`)
 end
 assert(math.abs(sousG1) < 0.35 * K and math.abs(sous1) < 0.35, `pieds : {sous1}, {sousG1}`)
-assert((bruits.PasGeant or 0) >= 3, "il grandit sans bruit")
+assert((bruits.PasGeant or 0) >= 3 and bruits.Rugit == 1, "il grandit sans bruit")
+
+-- Son armure : toutes ses pièces, à sa taille, ses cornes au-dessus de tout, rien sous le sol. Un robot ordinaire n'en a pas.
+local cornes = 0
+for _, x in ecran.charger("src/shared/Robots/BossFiche.luau").Pieces do
+	cornes = math.max(cornes, if x.Segment == "BossCrane" then x.Centre.Y + x.Taille.Y / 2 else 0)
+end
+local function armure(m: any): { [string]: number }
+	local combien = {}
+	for _, p in monde:WaitForChild("Visuels"):WaitForChild(m.Name):WaitForChild("Coque"):GetChildren() do
+		if p.Name:match("^Boss") then
+			combien[p.Name] = (combien[p.Name] or 0) + 1
+		end
+	end
+	return combien
+end
+local porte = armure(geant)
+assert(next(armure(petit)) == nil, "un robot ordinaire porte l'armure du géant")
+for nom, nombre in { BossCrane_Corps = 1, BossCrane_Lumiere = 1, BossCouronne_Corps = 1, BossCouronne_Lumiere = 1, BossGueule_Corps = 1, BossGueule_Lumiere = 1, BossEpaule_Corps = 8, BossTibia_Corps = 8, BossTibia_Lumiere = 8, BossGriffe_Corps = 8 } do
+	assert(porte[nom] == nombre, `{nom} : {porte[nom]} au lieu de {nombre}`)
+end
+local basse, haute = boite(geant, "^Boss")
+local pieds = geant.PrimaryPart.Position.Y - HAUTEUR * K
+print(`armure : de {basse.Y - pieds} à {haute.Y - pieds} studs du sol, {haute.X - basse.X} de large`)
+assert(math.abs(haute.Y - pieds - cornes * K) < 1.5 * K and basse.Y > pieds - 0.5 * K, "l'armure n'est pas à sa place")
+
+-- Blessé, il enrage : il rugit une fois, son feu s'attise, et tout le monde le voit à ses yeux.
+local function yeux(): any
+	return monde:WaitForChild("Visuels"):WaitForChild("Geant"):WaitForChild("Coque"):FindFirstChild("BossCrane_Lumiere").Color
+end
+local calme = yeux()
+geant:SetAttribute("Rage", true)
+local change = 0
+avancer(1.5, function()
+	change = math.max(change, math.abs(yeux().G - calme.G))
+end)
+assert(bruits.Rugit == 2 and change > 0.05, `la rage ne se voit pas : {bruits.Rugit} cris, {change}`)
 
 -- Il marche, puis court : ses pieds restent au sol, son corps au-dessus de sa vraie place.
 local racine = geant.PrimaryPart
@@ -251,7 +287,7 @@ for _, allure in { 14, 24 } do
 		local p = racine.Position + vers * allure * dt - carte.Centre
 		racine.CFrame = roblox.CFrame.lookAt(V(), vers).Rotation + carte.Centre + V(p.X, sol(p.X, p.Z) + HAUTEUR * K, p.Z)
 		racine.AssemblyLinearVelocity = vers * allure
-		local bas, haut = boite(geant)
+		local bas, haut = boite(geant, nil, "^Boss")
 		pire = math.max(pire, (((bas + haut) / 2 - racine.Position) * V(1, 0, 1)).Magnitude)
 	end)
 	racine.AssemblyLinearVelocity = V()
@@ -302,6 +338,7 @@ avancer(0.4)
 racine.CFrame -= V(0, 12, 0)
 racine.AssemblyLinearVelocity = V()
 avancer(0.6)
+assert(armure(geant).BossEpaule_Corps == 7 and armure(geant).BossGriffe_Corps == 7, "l'armure d'une patte arrachée reste en l'air")
 geant:SetAttribute("Detruit", true)
 avancer(0.5)
 geant.Parent = nil

@@ -14,7 +14,7 @@ local Fiche = ecran.charger("src/shared/Robots/ArachnideFiche.luau")
 local ModifsFiche = ecran.charger("src/shared/Robots/ModifsFiche.luau")
 local modeles = ecran.creer("Folder")
 modeles.Name = "ModelesRobots"
-for nom, fiche in { Arachnide = Fiche, Modifs = ModifsFiche } do
+for nom, fiche in { Arachnide = Fiche, Modifs = ModifsFiche, Boss = ecran.charger("src/shared/Robots/BossFiche.luau") } do
 	local source = ecran.creer("Folder")
 	source.Name, source.Parent = nom, modeles
 	for _, p in fiche.Pieces do

@@ -90,6 +90,9 @@ type Robot = {
 	Ecrase: number, -- dernier écrasement
 	Rebond: boolean, -- a déjà écrasé pendant ce saut : doit retoucher le sol
 	Force: number, -- dégâts multipliés (niveau du robot IA)
+	Rage: boolean, -- le géant, blessé
+	Pietine: number, -- dernière fois que le géant lui a marché dessus
+	Avant: Vector3, -- où il était au dernier contrôle
 	Pousser: ((Vector3, number?) -> ())?, -- robot IA : conduit par le serveur
 	Agi: number, -- dernière action, ou dernier coup reçu : arrête une émote
 	Refaire: () -> (),
@@ -430,6 +433,11 @@ local function blesser(r: Robot, auteur: Robot, zone: Zone, degats: number, patt
 	if r.Tete <= 0 then
 		detruire(r, auteur)
 	else
+		if r.Taille > 1 and not r.Rage and Taille.enrage(r.Tete, r.Corps) then
+			r.Rage = true
+			r.Force *= Taille.Geant.Rage.Force
+			r.Modele:SetAttribute("Rage", true) -- Conduite et les écrans le lisent
+		end
 		ecrire(r)
 	end
 	return arrachee
@@ -864,6 +872,7 @@ function frapper(r: Robot, lacet: number, site: number)
 	local bras = Combat.bras(Equilibre.Pieds, r.Etat.Absentes, lacetLocal(r, vers), rang % 2 == 0, r.Outils)
 	local nomOutil: string? = if massue then nil else Modifs.outil(r.Outils, bras)
 	local recharge = if arme then arme.Recharge else Combat.RechargeCoup * Modifs.Outils[(nomOutil or "Pince") :: string].Recharge
+	recharge *= if r.Rage then Taille.Geant.Rage.Recharge else 1
 	local prochain = Combat.recharger(maintenant, r.Coup, recharge)
 	if not prochain then
 		return
@@ -1291,6 +1300,28 @@ local function retomber(r: Robot)
 	end
 end
 
+-- Le géant marche sur les robots qui restent sous son ventre : ses pattes les bousculent et cabossent leur corps.
+local function pietiner(r: Robot, ecoule: number)
+	local p = Taille.Geant.Pietine
+	local avance = (r.Racine.Position - r.Avant) * Vector3.new(1, 0, 1) / math.max(ecoule, 0.01)
+	r.Avant = r.Racine.Position
+	if r.Taille == 1 or r.Hauteur > 1.5 or r.Gele > 0 or avance.Magnitude < p.Vitesse then
+		return
+	end
+	for _, cible in robots do
+		local ecart = entre(r, cible)
+		local plat = ecart * Vector3.new(1, 0, 1)
+		if ennemis(r, cible) and vivant(cible) and os.clock() >= cible.Protege and os.clock() - cible.Pietine > p.Repit and plat.Magnitude < p.Rayon * r.Taille and math.abs(ecart.Y) < 5 then
+			cible.Pietine = os.clock()
+			retirerProtection(r)
+			-- Rejeté sur le côté où il est, un peu dans le sens de la marche.
+			local cote = if plat.Magnitude > 0.5 then plat.Unit else r.Racine.CFrame.RightVector
+			local arrachee, bloque, poussee = assener(r, cible, "Corps", nil, Vector3.new(0, -1, 0), p.Corps, p.Choc, (cote + avance.Unit * 0.5).Unit * p.Poussee)
+			montrer(r, cible, "Corps", arrachee, bloque, poussee)
+		end
+	end
+end
+
 local dernierPas = os.clock()
 local function equilibrer()
 	local maintenant = os.clock()
@@ -1308,6 +1339,7 @@ local function equilibrer()
 		arracher(r)
 		canon(r)
 		retomber(r)
+		pietiner(r, ecoule)
 		if not vivant(r) then
 			continue
 		end
@@ -1415,6 +1447,9 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Force = (force or 1) * (if Taille.de(modele) > 1 then Taille.Geant.Force else 1),
 		Pousser = pousser,
 		Agi = 0,
+		Rage = false,
+		Pietine = 0,
+		Avant = (modele.PrimaryPart :: BasePart).Position,
 		Refaire = refaire,
 	}
 	robots[modele] = r
@@ -1566,7 +1601,7 @@ end
 
 function CombatService.allure(modele: Model): number
 	local r = robots[modele]
-	return if r then r.Etat.Allure * Modifs.blindage(r.Equipement).Allure * (if r.Ralenti > 0 then Modifs.Gel.Allure else 1) else 1
+	return if r then r.Etat.Allure * Modifs.blindage(r.Equipement).Allure * (if r.Ralenti > 0 then Modifs.Gel.Allure else 1) * (if r.Rage then Taille.Geant.Rage.Vitesse else 1) else 1
 end
 
 -- Hauteur au-dessus du sol, 0 quand il marche.

@@ -124,13 +124,22 @@ assert(haut <= math.rad(80) + 1e-6, "la vue passe par-dessus la tête")
 local Plan = load("src/shared/Cartes/Plan.luau")
 local Fiche = load("src/shared/Robots/ArachnideFiche.luau")
 local Arachnide = load("src/shared/Robots/Arachnide.luau")
-local pire = math.huge
+local Taille = load("src/shared/Robots/Taille.luau")
+local Crete = load("src/shared/Robots/BossFiche.luau").Axes.Crete
+local pire, pireGeant = math.huge, math.huge
 for degres = -80, 80, 5 do
 	local s = math.rad(degres)
 	local c = Plan.carte("Essai", "", "", Vector3.zero, { Rayon = 10 }, 10, 10)
 	Plan.robot(c, CFrame.new(), 1, { Site = s })
 	local regard = CFrame.fromOrientation(s, 0, 0)
 	for _, recul in { 16, 24, 34 } do
+		-- Le géant : la pointe de ses lames, la plus haute de ses pièces.
+		local k, loin = Taille.Boss, Taille.recul(Taille.Boss)
+		local centre = Regard.point(Vector3.zero, regard.LookVector, recul * loin, k, loin)
+		local lame = Crete * k - (centre - regard.LookVector * recul * loin)
+		if lame:Dot(regard.LookVector) > 0.5 then
+			pireGeant = math.min(pireGeant, -lame:Dot(regard.UpVector) / lame:Dot(regard.LookVector))
+		end
 		local point = Regard.point(Vector3.zero, regard.LookVector, recul)
 		local camera = point - regard.LookVector * recul
 		for _, x in c.Robots[1].Segments do
@@ -151,6 +160,7 @@ for degres = -80, 80, 5 do
 end
 -- À 70 degrés de champ de vision, l'écran monte à 0,7 : 0,04 fait 31 points sur un écran de 1080.
 assert(pire > 0.04, `le robot monte jusqu'au viseur ({pire})`)
+assert(pireGeant > 0.03, `les lames du géant montent jusqu'au viseur ({pireGeant})`)
 print(`viseur : le robot reste au moins {math.floor(pire / 0.7 * 540)} points sous le centre (écran de 1080)`)
 
 print("reglages : OK")

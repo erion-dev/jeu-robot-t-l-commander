@@ -229,6 +229,7 @@ local function frapper(): boolean
 	local outils = modele:GetAttribute("Outils") :: string?
 	local bras = Combat.bras(Equilibre.Pieds, etat.Absentes, lacet - cap, serie % 2 == 0, outils)
 	dernierRecharge = if massue then MembreController.arme(massue).Recharge else Combat.RechargeCoup * Modifs.Outils[Modifs.outil(outils, bras) or "Pince"].Recharge
+	dernierRecharge *= if modele:GetAttribute("Rage") then Taille.Geant.Rage.Recharge else 1
 	prochainCoup = maintenant + dernierRecharge
 	dernierCoup = maintenant
 	AnimationController.coup(modele, bras, lacet, serie)

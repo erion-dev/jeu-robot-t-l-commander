@@ -205,7 +205,7 @@ end
 
 -- Les dégâts qu'il reçoit sont divisés par ce nombre : il tient plus longtemps contre cinq robots que contre un.
 function Modes.resistance(adversaires: number): number
-	return 1.2 + 0.8 * math.max(adversaires, 1)
+	return 1.3 + 0.9 * math.max(adversaires, 1)
 end
 
 -- Place du géant parmi `n` joueurs. `hasard` : de 0 à 1. `dernier` : place de celui qui l'était la fois d'avant ; à trois ou plus, un autre

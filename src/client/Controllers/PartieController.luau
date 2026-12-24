@@ -22,6 +22,7 @@ local C, P = Habillage.Couleurs, Habillage.Polices
 local BLANC, ROUGE, BLEU = C.Blanc, C.Rouge, C.Bleu
 local COULEURS: { [PartieVue.Camp]: Color3 } = { Moi = BLEU, Eux = ROUGE, Neutre = BLANC }
 local MENACE = Color3.fromRGB(255, 70, 50) -- le mur du battle royale
+local BRAISE = Color3.fromRGB(255, 176, 60) -- la barre du géant en rage
 local CADENCE = 0.1 -- secondes entre deux lectures de la fiche
 
 type Case = { Cadre: ImageLabel, Titre: TextLabel, Valeur: TextLabel, Jauge: Habillage.Jauge }
@@ -32,6 +33,7 @@ local barre: Frame
 local gauche: Case
 local droite: Case
 local cadreBoss: ImageLabel -- la vie du géant, sous les scores : sa tête, et dessous son corps
+local iconeBoss: ImageLabel
 local titreBoss: TextLabel
 local vieBoss: TextLabel
 local jaugeBoss: Habillage.Jauge
@@ -274,15 +276,17 @@ function PartieController.dessous(ecran: Vector2): number
 	return if vue and vue.Boss then y + (HAUT_BOSS + 2) * k else y
 end
 
--- La vie du géant. `tete`, `corps` : de 0 à 1.
-function PartieController.viderBoss(v: PartieVue.Vue?, tete: number, corps: number)
+-- La vie du géant. `tete`, `corps` : de 0 à 1. `rage` : sa barre bat en rouge vif, sans un mot.
+function PartieController.viderBoss(v: PartieVue.Vue?, tete: number, corps: number, rage: boolean?)
 	local x = if v then v.Boss else nil
 	cadreBoss.Visible = x ~= nil
 	if x then
 		titreBoss.Text = x.Titre
 		titreBoss.TextColor3 = COULEURS[x.Camp]
 		vieBoss.Text = `{math.ceil(tete * 100)} %`
-		Habillage.remplir(jaugeBoss, tete, COULEURS[x.Camp])
+		local bat = if rage then 0.5 + 0.5 * math.sin(os.clock() * 7) else 0
+		Habillage.remplir(jaugeBoss, tete, if rage then MENACE:Lerp(BRAISE, bat) else COULEURS[x.Camp])
+		iconeBoss.ImageColor3 = if rage then MENACE:Lerp(BRAISE, bat) else C.Accent
 		Habillage.remplir(corpsBoss, corps, EtatRobot.couleur(corps))
 	end
 end
@@ -357,11 +361,12 @@ local function rafraichir()
 	PartieController.dessiner(vue)
 	local dossier = if vue and vue.Boss then workspace:FindFirstChild("Robots") else nil
 	local boss = if dossier and vue and vue.Boss then dossier:FindFirstChild(vue.Boss.Robot) :: Model? else nil
-	local tete, corps = 0, 0
+	local tete, corps, rage = 0, 0, false
 	if boss and not boss:GetAttribute("Detruit") then
 		tete, corps = EtatRobot.vies(boss)
+		rage = boss:GetAttribute("Rage") == true
 	end
-	PartieController.viderBoss(vue, tete, corps)
+	PartieController.viderBoss(vue, tete, corps, rage)
 	if avecBoss ~= cadreBoss.Visible then
 		avecBoss = cadreBoss.Visible
 		placer()
@@ -397,7 +402,7 @@ function PartieController.interface(parent: Instance)
 	cadreBoss = Habillage.plaque(barre, "Plaque", UDim2.fromOffset(0, 56), UDim2.fromOffset(476, HAUT_BOSS))
 	cadreBoss.Name = "Boss"
 	cadreBoss.Visible = false
-	Habillage.icone(cadreBoss, "Boss", UDim2.fromOffset(22, 15), 24, C.Accent)
+	iconeBoss = Habillage.icone(cadreBoss, "Boss", UDim2.fromOffset(22, 15), 24, C.Accent)
 	titreBoss = Habillage.texte(cadreBoss, "", 17, P.Titre, UDim2.fromOffset(40, 5), UDim2.fromOffset(132, 20))
 	titreBoss.Name = "Titre"
 	Habillage.ajuster(titreBoss, 17) -- un nom de joueur est long

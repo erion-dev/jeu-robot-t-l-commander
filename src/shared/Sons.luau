@@ -28,6 +28,15 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9116908474, 9116907950, 9116908029 }, Force = 0.3, Haut = { 0.8, 0.95 }, Fin = 1.2 }, -- grand coup de métal
 		},
 	},
+	Rugit = { -- le géant rugit : bête et portail d'acier
+		Loin = 500,
+		Voix = 2,
+		Couches = {
+			{ Ids = { 9113985717, 9113985604 }, Force = 1, Haut = { 0.66, 0.74 } }, -- cri mêlé de grincements de portail, ralenti
+			{ Ids = { 9120024496, 9120025180, 9120024928 }, Force = 0.7, Haut = { 0.8, 0.88 } }, -- lion et tonnerre mêlés, grondement
+			{ Ids = { 9126009589, 9126009582, 9126009541 }, Force = 0.5 }, -- caisson de basse
+		},
+	},
 	Geste = { -- le bras part : moteurs
 		Loin = 110,
 		Voix = 3,

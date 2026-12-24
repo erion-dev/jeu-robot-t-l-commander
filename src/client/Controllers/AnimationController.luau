@@ -48,6 +48,7 @@ type Visuel = {
 	Vraie: BasePart,
 	K: number, -- sa taille : 1, ou celle du géant
 	Pousse: { Debut: number, Pied: Vector3, Part: number, Etapes: number, Tailles: { [BasePart]: Vector3 } }?, -- il grandit
+	Brasier: EffetsController.Brasier?, -- cheminées, yeux et gueule du géant
 	Marche: any,
 	Visee: any,
 	Pieces: { Piece },
@@ -278,7 +279,7 @@ local function monter(modele: Model)
 	local nom = modele:GetAttribute("Robot") :: string
 	local genre = RobotPieces.genre(nom)
 	local racine = modele:WaitForChild("Racine", 30) :: BasePart?
-	local source = if genre then RobotPieces.source(nom) else nil
+	local source = if genre then RobotPieces.source(nom, Taille.de(modele) > 1) else nil
 	if not (genre and racine and source and modele.Parent) or visuels[modele] or not ici(modele) then
 		return
 	end
@@ -338,6 +339,7 @@ local function monter(modele: Model)
 	contour.Enabled = false
 	contour.Adornee = coque
 	contour.Parent = dossier
+	local brasier = if k > 1 then EffetsController.brasier(pieces, k) else nil
 	local boule = bouche(0.1, Enum.Material.Neon)
 	local foyer = bouche(4.5, Enum.Material.SmoothPlastic)
 	local lampe = Instance.new("PointLight")
@@ -361,6 +363,7 @@ local function monter(modele: Model)
 		Vraie = racine,
 		K = k,
 		Pousse = nil,
+		Brasier = brasier,
 		Marche = Demarche.new(genre.Reglages, genre.Fiche, racine.CFrame.Rotation + racine.Position / k, solPour(modele, k)),
 		Visee = Visee.new({
 			PivotTourelle = genre.Reglages.ReduireTete(genre.Fiche.PivotTourelle),
@@ -675,6 +678,9 @@ local function pousser(v: Visuel)
 	if t >= 3 then
 		x.Part = 1
 		v.Pousse = nil
+		if v.Brasier and v.Dernier then
+			EffetsController.rugir(grand(v, v.Dernier.Tete * CFrame.new(0, 6, -5)), v.K, false)
+		end
 	end
 	for part, taille in x.Tailles do
 		part.Size = taille * x.Part
@@ -1486,6 +1492,9 @@ local function afficher(image: number)
 		local cou = v.Marche.robot.PivotTete
 		s.Tete *= CFrame.new(cou) * CFrame.Angles(v.Hoche.Z - 0.3 * mou, 0, -v.Hoche.X) * (if film then film.Tete elseif emote then CFrame.identity:Lerp(emote.Tete, part) else CFrame.identity) * CFrame.new(-cou)
 		v.Dernier = s
+		if v.Brasier and not v.Pousse and EffetsController.attiser(v.Brasier, v.Modele:GetAttribute("Rage") == true, dt) then
+			EffetsController.rugir(grand(v, s.Tete * CFrame.new(0, 6, -5)), v.K, true)
+		end
 		gouverner(v, if film then film.Vitesse else v.Racine.AssemblyLinearVelocity, dt)
 		-- Ses pas : huit pattes se posent vite, on n'en fait entendre que quelques-unes, plus fort quand il court.
 		if v.K > 1 and #s.Poses > 0 and maintenant > v.Prochain.Pas then

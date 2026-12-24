@@ -257,12 +257,27 @@ function Modifs.hasard(chance: number, alea: () -> number): Equipement
 	return e
 end
 
+-- Équipement du géant (combat de boss) : ses outils et son canon restent ceux du joueur ; son armure (tools/modeles/boss.py), son noir et
+-- ses yeux rouges sont les mêmes pour tous.
+function Modifs.geant(e: Equipement): Equipement
+	local g = table.clone(e)
+	g.Turbos, g.Blindage = "Standard", "Standard"
+	g.Coque, g.Noyau, g.Lumiere = "NoirMetal", "Graphite", "Rouge"
+	return g
+end
+
 -- Pièces 3D à monter (tools/modeles/modifs.py) : modèle, et segment du robot qui les porte.
 Modifs.Montages = {
 	Canon = { Obusier = { { "Obusier", "Canon" } }, Mitrailleur = { { "Mitrailleur", "Canon" }, { "MitrailleurBarillet", "Canon" } }, Cryo = { { "Cryo", "Canon" } } },
 	Turbos = { Reacteurs = { { "Reacteurs", "Corps" } }, Propulseurs = { { "Propulseurs", "Corps" } }, Verins = { { "Verins", "Tibia" } } },
 	Blindage = { Lourd = { { "Epaule", "Cuisse" }, { "Plastron", "Corps" } }, Pointes = { { "Pointes", "Cuisse" }, { "Herse", "Corps" } } },
 } :: { [string]: { [string]: { { string } } } }
+-- L'armure du géant. La griffe remplace un outil : elle ne va que sur une pince.
+Modifs.Armure = {
+	Corps = { { "BossCrane", "Tete" }, { "BossCouronne", "Corps" }, { "BossGueule", "Corps" } },
+	Patte = { { "BossEpaule", "Cuisse" }, { "BossTibia", "Tibia" } },
+	Pince = { { "BossGriffe", "Pince" } },
+}
 -- Pièces d'un outil : la première fixe, l'autre tourne.
 Modifs.PiecesOutil = {
 	Marteau = { "Marteau" }, Scie = { "Scie", "ScieLame" }, Foreuse = { "Foreuse", "ForeuseForet" }, Poing = { "Poing" }, Fourche = { "Fourche" },
