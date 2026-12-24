@@ -176,7 +176,7 @@ def motifs():
 
 # ---- Icônes : blanches, une par case, repère centré, bord à 100
 
-CASE, PAS, COLONNES = 96, 104, 7
+CASE, PAS, COLONNES = 96, 104, 9  # Roblox réduit ce qui dépasse 1024 points
 
 
 class Feuille:
@@ -523,6 +523,61 @@ def Boss(f):  # un robot géant, et un petit entre ses pattes
     f.poly((-44, -48), (-26, -68), (26, -68), (44, -48), (44, -12), (24, 12), (-24, 12), (-44, -12))
     for s in (1, -1): f.poly((s * 7, -30), (s * 32, -44), (s * 32, -24), (s * 9, -16), plein=0)
     f.pans(17, y=58); f.rect(-24, 72, 48, 16); f.rect(-3, 30, 6, 16); f.rect(-9, 53, 18, 7, plein=0)
+
+
+@icone
+def Filet(f):  # une toile tendue entre six poids
+    for a in range(0, 360, 60):
+        c, s = math.cos(math.radians(a - 90)), math.sin(math.radians(a - 90)); f.trait((0, 0), (c * 78, s * 78), large=9); f.pans(15, x=c * 80, y=s * 80)
+    for r in (34, 66):
+        q = [(math.cos(math.radians(a - 90)) * r, math.sin(math.radians(a - 90)) * r) for a in range(0, 420, 60)]; f.trait(*q, large=9)
+
+@icone
+def Harpon(f):  # une pointe barbelée et ses maillons
+    f.poly((92, -92), (74, -22), (50, -34), (34, -18), (18, -34), (34, -50), (22, -74)); f.trait((34, -34), (4, -4), large=17)
+    for i in range(3):
+        x, y = -14 - i * 27, 14 + i * 27; f.pans(21, x=x, y=y); f.pans(9, x=x, y=y, plein=0)
+
+@icone
+def Carapace(f):  # des écailles refermées, et ce qui rebondit
+    f.poly((-84, 34), (-66, -20), (-30, -54), (0, -62), (30, -54), (66, -20), (84, 34)); f.rect(-90, 44, 180, 22)
+    for s in (1, -1): f.trait((s * 14, -60), (s * 34, 36), large=8, plein=0); f.trait((s * 46, -44), (s * 72, 30), large=8, plein=0)
+    f.trait((0, -58), (0, 36), large=0.1, plein=0); f.poly((-18, -98), (18, -98), (0, -74)); f.trait((-62, -88), (-48, -62), large=11); f.trait((62, -88), (48, -62), large=11)
+
+@icone
+def Scorpion(f):  # vu de côté : la queue par-dessus
+    f.poly((-52, 18), (-30, -4), (34, -4), (60, 16), (50, 42), (-40, 42))
+    f.trait((48, 12), (76, -18), (66, -58), (26, -76), (-10, -64), large=17); f.poly((-4, -84), (-52, -40), (4, -48))
+    for x in (-24, 6, 36): f.trait((x, 34), (x - 14, 62), (x - 8, 88), large=10)
+    f.poly((-46, 14), (-92, 0), (-80, 18), (-94, 34), (-50, 32))
+
+@icone
+def Crabe(f):
+    f.poly((-56, 8), (-40, -20), (40, -20), (56, 8), (40, 42), (-40, 42))
+    for s in (1, -1):
+        f.trait((s * 44, -8), (s * 68, -26), (s * 62, -46), large=14); f.poly((s * 40, -44), (s * 28, -84), (s * 54, -66), (s * 62, -96), (s * 90, -70), (s * 82, -38), (s * 58, -32))
+        for y in (12, 34): f.trait((s * 44, y), (s * 78, y + 10), (s * 88, y + 44), large=10)
+        f.pans(9, x=s * 16, y=-2, plein=0)
+
+@icone
+def Balles(f):  # trois balles debout
+    for x in (-52, 0, 52): f.poly((x - 17, -22), (x - 12, -58), (x, -84), (x + 12, -58), (x + 17, -22)); f.rect(x - 18, -12, 36, 72); f.rect(x - 22, 68, 44, 14)
+
+@icone
+def Cartouche(f):  # une cartouche et sa gerbe de plombs
+    f.rect(-88, -24, 62, 48); f.rect(-98, -30, 16, 60); f.poly((-18, -24), (4, -16), (4, 16), (-18, 24))
+    for x, y in ((34, 0), (44, -34), (44, 34), (72, -58), (76, -18), (76, 20), (72, 60)): f.pans(11, x=x, y=y)
+
+@icone
+def Precision(f):  # une lunette
+    f.rond(86); f.rond(70, plein=0)
+    for a in range(4):
+        c, s = math.cos(a * math.pi / 2), math.sin(a * math.pi / 2); f.trait((c * 94, s * 94), (c * 26, s * 26), large=11)
+    f.pans(10)
+
+@icone
+def Eclair(f):  # la couleur des tirs
+    f.poly((20, -96), (-56, 14), (-10, 14), (-24, 96), (56, -22), (8, -22))
 
 
 def icones():

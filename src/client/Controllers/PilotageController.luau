@@ -99,6 +99,13 @@ function PilotageController.pousser(poussee: Vector3, haut: number?)
 	end
 end
 
+-- La chaîne d'un harpon nous tire.
+function PilotageController.trainer(traine: Conduite.Traine, haut: number?)
+	if conduite then
+		Conduite.trainer(conduite, traine, haut)
+	end
+end
+
 -- L'élan vient de percuter un robot.
 function PilotageController.arreter(poussee: Vector3)
 	if conduite then

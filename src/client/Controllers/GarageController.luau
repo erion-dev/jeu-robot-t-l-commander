@@ -24,10 +24,11 @@ local GarageController = {}
 
 local C, P = Habillage.Couleurs, Habillage.Polices
 local joueur = Players.LocalPlayer
-local LARGE, HAUT = 516, 392
+local LARGE, HAUT = 516, 440
 local GAUCHE, COLONNE = 16, 150 -- la colonne des emplacements
 local DROITE, LARGEUR = 178, 322 -- celle des choix
 local RANGEE, CASE = 6, Vector2.new(54, 39) -- couleurs par ligne, et la place de chacune
+local PAS = 36 -- d'un emplacement au suivant
 local SOCLE = 1.02 -- hauteur du plateau
 local CHAMP = 50
 local PLACE = 0.1 -- secondes entre deux regards sur la plaque
@@ -37,21 +38,24 @@ local AUTRES = { "MenuRobot", "Emotes", "Reglages", "Telecommande", "Marche" } -
 local PLUS, MOINS = Color3.fromRGB(140, 226, 130), Color3.fromRGB(255, 158, 118)
 
 local ICONES: { [string]: { [string]: string } } = {
-	Canon = { Standard = "Rayon", Obusier = "Tir", Mitrailleur = "Rafale", Cryo = "Flocon" },
+	Chassis = { Arachnide = "Araignee", Scorpion = "Scorpion", Crabe = "Crabe" },
+	Canon = { Standard = "Rayon", Obusier = "Tir", Mitrailleur = "Rafale", Cryo = "Flocon", Autocanon = "Balles", Pompe = "Cartouche", Precision = "Precision" },
 	Turbos = { Standard = "Turbo", Reacteurs = "Saut", Propulseurs = "Dash", Verins = "Verin" },
 	Blindage = { Standard = "Robot", Lourd = "Bloquer", Leger = "Plume", Pointes = "Pointes" },
 }
 -- Pour bien voir chaque emplacement : angle du robot (0 : de face), et l'émote qui le montre.
 local VUES: { [string]: { Angle: number, Emote: string?, Duree: number? } } = {
+	Chassis = { Angle = 0.75 },
 	Droite = { Angle = 0.5, Emote = "Muscles" },
 	Gauche = { Angle = -0.5, Emote = "Muscles" },
 	Canon = { Angle = 0.85 },
 	Turbos = { Angle = 2.2, Emote = "Victoire", Duree = 2.6 },
 	Blindage = { Angle = 0.6 },
+	Laser = { Angle = 0.85 },
 }
 type Fiche = { Nom: string, Plus: string, Moins: string }
 local FICHES: { [string]: { [string]: Fiche } } = {
-	Droite = Modifs.Outils :: any, Gauche = Modifs.Outils :: any, Canon = Modifs.Canons :: any, Turbos = Modifs.Turbos :: any, Blindage = Modifs.Blindages :: any,
+	Chassis = Modifs.Chassis :: any, Droite = Modifs.Outils :: any, Gauche = Modifs.Outils :: any, Canon = Modifs.Canons :: any, Turbos = Modifs.Turbos :: any, Blindage = Modifs.Blindages :: any,
 }
 
 local ouvert = false
@@ -90,10 +94,33 @@ local function equipement(): Modifs.Equipement
 end
 
 local function iconeDe(cle: string, choix: string): string
-	return if ICONES[cle] then ICONES[cle][choix] elseif FICHES[cle] then choix else "Peinture"
+	return if ICONES[cle] then ICONES[cle][choix] elseif FICHES[cle] then choix elseif cle == "Laser" then "Eclair" else "Peinture"
 end
 
 -- ---- Le robot sur son plateau
+
+-- Il montre un instant ce qu'il sait faire : la carapace se ferme, les queues frappent, le canon se charge de la couleur choisie.
+local function demontrer(cle: string)
+	local modele = robot
+	if not modele then
+		return
+	end
+	numero += 1
+	local moi = numero
+	modele:SetAttribute("Carapace", nil)
+	modele:SetAttribute("Canon", nil)
+	local quoi = if cle == "Laser" then "Canon" elseif cle == "Chassis" and equipement().Chassis == "Crabe" then "Carapace" else nil
+	if quoi then
+		modele:SetAttribute(quoi, if quoi == "Canon" then "Chauffe" else true)
+		task.delay(1.6, function()
+			if numero == moi then
+				modele:SetAttribute(quoi, nil)
+			end
+		end)
+	elseif cle == "Chassis" and equipement().Chassis == "Scorpion" then
+		AnimationController.piquer(modele)
+	end
+end
 
 -- Il a ce qu'on vient de choisir.
 local function monter()
@@ -166,7 +193,7 @@ local function tourner(dt: number)
 	socle.CFrame = (g.Cadre + Liste.Cartes[Liste.Accueil].Centre) * CFrame.new(0, SOCLE + Arachnide.Racine.Hauteur, 0) * CFrame.Angles(0, angle, 0)
 	local _, lacet = socle.CFrame:ToOrientation()
 	modele:SetAttribute("ViseeLacet", lacet % (2 * math.pi))
-	modele:SetAttribute("ViseeSite", if ouvert and choisi == "Canon" then 0.25 + 0.2 * math.sin(os.clock() * 1.4) else 0.06)
+	modele:SetAttribute("ViseeSite", if ouvert and (choisi == "Canon" or choisi == "Laser") then 0.25 + 0.2 * math.sin(os.clock() * 1.4) else 0.06)
 end
 
 -- La caméra du garage : le robot au milieu de la place que laisse le menu, en entier quelle que soit la forme de l'écran.
@@ -250,7 +277,7 @@ local function rafraichir()
 		end
 	end
 	-- Une couleur n'a que son nom à dire : la fiche laisse sa place à la palette.
-	fiche.Position = UDim2.fromOffset(DROITE, if onglet then 246 else 286)
+	fiche.Position = UDim2.fromOffset(DROITE, if onglet then 292 else 333)
 	fiche.Size = UDim2.fromOffset(LARGEUR, if onglet then 90 else 49)
 	ficheIcone.Visible, fichePastille.Visible = onglet ~= nil, onglet == nil
 	if onglet then
@@ -282,6 +309,9 @@ local function donner(e: { [string]: string }, cle: string?)
 	monter()
 	if cle then
 		montrerPiece(cle, true)
+	end
+	if robot and cle then
+		demontrer(cle)
 	end
 	if robot then
 		SonController.jouer(if cle and FICHES[cle] then "Ferraille" else "Geste", socle, 1.3, 0.4)
@@ -382,7 +412,7 @@ local function pastille(dans: Instance, place: UDim2, cote: number): Frame
 end
 
 local function caseDe(cle: string, nom: string, y: number)
-	local b = Habillage.bouton(cadre, cle, nom, UDim2.fromOffset(GAUCHE, y), UDim2.fromOffset(COLONNE, 35), C.Sombre, "Peinture")
+	local b = Habillage.bouton(cadre, cle, nom, UDim2.fromOffset(GAUCHE, y), UDim2.fromOffset(COLONNE, PAS - 3), C.Sombre, "Peinture")
 	b.Texte.TextXAlignment = Enum.TextXAlignment.Left
 	b.Texte.TextSize = 16
 	b.Objet.Activated:Connect(function()
@@ -394,7 +424,7 @@ local function caseDe(cle: string, nom: string, y: number)
 	local page = Instance.new("Frame")
 	page.Name = `Page{cle}`
 	page.BackgroundTransparency = 1
-	page.Position, page.Size = UDim2.fromOffset(DROITE, 84), UDim2.fromOffset(LARGEUR, if FICHES[cle] then 156 else 198)
+	page.Position, page.Size = UDim2.fromOffset(DROITE, 84), UDim2.fromOffset(LARGEUR, if FICHES[cle] then 200 else 240)
 	page.Visible = false
 	page.Parent = cadre
 	pages[cle] = page
@@ -406,10 +436,10 @@ local function remplir()
 		montrer(false)
 	end)
 	for i, x in Modifs.Emplacements do
-		caseDe(x.Cle, x.Nom, 60 + (i - 1) * 38)
+		caseDe(x.Cle, x.Nom, 60 + (i - 1) * PAS)
 		local moitie = (LARGEUR - 8) / 2
 		for n, choix in x.Choix do
-			local b = Habillage.bouton(pages[x.Cle], choix, FICHES[x.Cle][choix].Nom, UDim2.fromOffset((n - 1) % 2 * (moitie + 8), (n - 1) // 2 * 53), UDim2.fromOffset(moitie, 46), C.Sombre, iconeDe(x.Cle, choix))
+			local b = Habillage.bouton(pages[x.Cle], choix, FICHES[x.Cle][choix].Nom, UDim2.fromOffset((n - 1) % 2 * (moitie + 8), (n - 1) // 2 * 51), UDim2.fromOffset(moitie, 45), C.Sombre, iconeDe(x.Cle, choix))
 			b.Texte.TextXAlignment = Enum.TextXAlignment.Left
 			Habillage.ajuster(b.Texte, 16)
 			b.Objet.Activated:Connect(function()
@@ -421,7 +451,7 @@ local function remplir()
 		end
 	end
 	for i, z in Modifs.Zones do
-		caseDe(z.Cle, z.Nom, 60 + (#Modifs.Emplacements + i - 1) * 38 + 10)
+		caseDe(z.Cle, z.Nom, 60 + (#Modifs.Emplacements + i - 1) * PAS + 9)
 		pastilles[z.Cle] = pastille(cases[z.Cle].Objet, UDim2.new(1, -20, 0.5, 0), 15)
 		for n, t in z.Teintes do
 			local b = Habillage.bouton(pages[z.Cle], t.Cle, "", UDim2.fromOffset((n - 1) % RANGEE * CASE.X, (n - 1) // RANGEE * CASE.Y), UDim2.fromOffset(CASE.X - 5, CASE.Y - 5), t.Couleur)
@@ -429,7 +459,7 @@ local function remplir()
 			b.Objet.Activated:Connect(function()
 				local e = table.clone(equipement())
 				e[z.Cle] = t.Cle
-				donner(e, nil)
+				donner(e, if z.Cle == "Laser" then z.Cle else nil)
 			end)
 			options[z.Cle][t.Cle] = b
 		end
@@ -439,7 +469,7 @@ local function remplir()
 	fiche = Instance.new("Frame")
 	fiche.Name = "Fiche"
 	fiche.BackgroundTransparency = 1
-	fiche.Position, fiche.Size = UDim2.fromOffset(DROITE, 246), UDim2.fromOffset(LARGEUR, 90)
+	fiche.Position, fiche.Size = UDim2.fromOffset(DROITE, 292), UDim2.fromOffset(LARGEUR, 90)
 	fiche.Parent = cadre
 	Habillage.plaque(fiche, "Case", UDim2.new(), UDim2.fromScale(1, 1), C.Ligne)
 	ficheIcone = Habillage.icone(fiche, "Pince", UDim2.fromOffset(28, 24), 32, C.Accent)
@@ -452,14 +482,14 @@ local function remplir()
 	Habillage.ajuster(ficheMoins, 17)
 
 	local moitie = (LARGEUR - 8) / 2
-	local hasard = Habillage.bouton(cadre, "Hasard", "Au hasard", UDim2.fromOffset(DROITE, 343), UDim2.fromOffset(moitie, 34), C.Accent, "Tour")
+	local hasard = Habillage.bouton(cadre, "Hasard", "Au hasard", UDim2.fromOffset(DROITE, 391), UDim2.fromOffset(moitie, 34), C.Accent, "Tour")
 	hasard.Objet.Activated:Connect(function()
 		donner(Modifs.hasard(0.8, function()
 			return math.random()
 		end), nil)
 		but, suivi, touche = 0.5, true, os.clock()
 	end)
-	local origine = Habillage.bouton(cadre, "Origine", "D'origine", UDim2.fromOffset(DROITE + moitie + 8, 343), UDim2.fromOffset(moitie, 34), C.Sombre, "Retour")
+	local origine = Habillage.bouton(cadre, "Origine", "D'origine", UDim2.fromOffset(DROITE + moitie + 8, 391), UDim2.fromOffset(moitie, 34), C.Sombre, "Retour")
 	origine.Objet.Activated:Connect(function()
 		donner(Modifs.Defaut, nil)
 	end)

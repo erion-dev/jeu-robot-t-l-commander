@@ -18,6 +18,7 @@ local BanquiseFiche = require(Shared.Cartes.BanquiseFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local GareFiche = require(Shared.Cartes.GareFiche)
 local BossFiche = require(Shared.Robots.BossFiche)
+local ChassisFiche = require(Shared.Robots.ChassisFiche)
 local ModifsFiche = require(Shared.Robots.ModifsFiche)
 local TelecommandeFiche = require(Shared.Film.TelecommandeFiche)
 
@@ -94,7 +95,7 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		if arme and piece.Material == Enum.Material.Neon then
 			piece.Color = arme.Couleur
 		end
-		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Banquise" or nom == "Gare" or nom == "Telecommande" or nom == "Modifs" or nom == "Boss" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Banquise" or nom == "Gare" or nom == "Telecommande" or nom == "Modifs" or nom == "Boss" or nom == "Chassis" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
 		local verre = fichePiece.Segment == "Vitre" and fichePiece.Nom ~= "Vitre_Corps" -- sans peinture : RobotPieces lui donne sa matière
 		if surface and piece.Material ~= Enum.Material.Neon and not verre then
@@ -122,7 +123,7 @@ function ModeleService.charger()
 		end
 	end
 	peintures.Parent = ReplicatedStorage
-	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche, Telecommande = TelecommandeFiche, Modifs = ModifsFiche, Boss = BossFiche } :: { [string]: any } do
+	for nom, fiche in { Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche, Telecommande = TelecommandeFiche, Modifs = ModifsFiche, Boss = BossFiche, Chassis = ChassisFiche } :: { [string]: any } do
 		task.spawn(function()
 			local contenu = telecharger(nom, (Assets.Modeles :: any)[nom])
 			if not contenu then

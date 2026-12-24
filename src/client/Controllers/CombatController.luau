@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
+local Capacites = require(ReplicatedStorage.Shared.Robots.Capacites)
 local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
 local Modifs = require(Robots.Modifs)
@@ -69,6 +70,12 @@ local echelles: { UIScale } = {}
 local barreEquilibre: Habillage.Jauge
 local barreChaleur: Habillage.Jauge
 local texteChaleur: TextLabel
+local barreSpecial: Habillage.Jauge
+local texteSpecial: TextLabel
+local iconeSpecial: ImageLabel
+local boutonSpecial: Habillage.Bouton
+local specialVu: string? = nil
+local specialQuand, iconeVue = 0, ""
 local message: TextLabel
 local boutonTir: Habillage.Bouton
 local boutonCoup: Habillage.Bouton
@@ -106,16 +113,36 @@ local function canonDe(modele: Model): Modifs.Canon
 	return Modifs.canon(Modifs.lire(modele:GetAttribute("Equipement")))
 end
 
+-- Le mode de tir du moment : un canon à balles n'a pas de rayon continu.
+local function modeDe(modele: Model): Combat.Mode
+	return if canonDe(modele).Balles then "Rafale" else mode
+end
+
 local function tirer()
 	local modele = ViseeController.tir()
 	local maintenant = os.clock()
-	if not modele or maintenant < prochainTir or modele:GetAttribute("Gele") or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Surchauffe") or next(gardes) or PreferencesController.bloque() then
+	if not modele or maintenant < prochainTir or modele:GetAttribute("Gele") or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Surchauffe") or next(gardes) or modele:GetAttribute("Carapace") or PreferencesController.bloque() then
 		return
 	end
-	local s = Combat.salve(mode, maintenant, canonDe(modele))
+	local s = Combat.salve(modeDe(modele), maintenant, canonDe(modele))
 	salve = s
 	prochainTir = s.Fin + canonDe(modele).Recharge
-	envoyer("Charger", mode)
+	envoyer("Charger", s.Mode)
+end
+
+-- Ce que ce robot est seul à savoir faire.
+local utilisees = 0 -- combien de fois on s'en est servi : on arrête d'en parler ensuite
+local function specialer()
+	local modele = ViseeController.tir()
+	local etat = if modele then modele:GetAttribute("Capacite") else nil
+	if not (modele and modele.PrimaryPart) or not etat or etat == "Vide" or PreferencesController.bloque() then
+		return
+	end
+	local lacet, site = ViseeController.regard(modele.PrimaryPart)
+	if lacet then
+		utilisees += if etat == "Pret" then 1 else 0
+		envoyer("Capacite", lacet, site)
+	end
 end
 
 local function grenader()
@@ -176,7 +203,7 @@ local function mitrailler()
 	if Combat.coupSuivant(s, maintenant, 0) then
 		numero += 1
 		if s.Mode == "Rafale" then
-			EffetsController.tir(`{modele.Name}/{numero}`, origine, direction, modele)
+			EffetsController.tir(modele, numero, origine, direction)
 			AnimationController.reculer(modele)
 		end
 		envoyer("Tirer", origine, direction, numero)
@@ -363,7 +390,7 @@ local function pilotePres(ici: Vector3, lacet: number): boolean
 	return false
 end
 
-type Moment = { Membre: Instance?, Captif: boolean, Pieton: boolean, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean, Sonne: boolean, Chaud: boolean }
+type Moment = { Membre: Instance?, Captif: boolean, Pieton: boolean, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean, Sonne: boolean, Chaud: boolean, Special: boolean }
 
 -- Touches utiles à cet instant : ce qu'on peut faire, jamais ce qui vient de se passer.
 local function conseiller(modele: Model, x: Moment)
@@ -405,12 +432,22 @@ local function conseiller(modele: Model, x: Moment)
 	if x.Remettre then
 		dis("Remettre", "te remettre la patte", true)
 	end
+	local canon = canonDe(modele)
+	local etat = modele:GetAttribute("Capacite")
+	local capacite: any = if etat then (Capacites :: any)[Capacites.de(Modifs.lire(modele:GetAttribute("Equipement")))] else nil
+	if modele:GetAttribute("Carapace") then
+		dis("Capacite", "rouvrir et tout rendre", true)
+	elseif capacite and etat == "Pret" and x.Special and utilisees < 4 and #conseils < 2 then
+		dis("Capacite", capacite.Texte:lower())
+	end
 	AideController.montrer(true, {
-		Laser = if mode == "Rafale" then "Laser : rafale" else "Laser : rayon continu",
+		Laser = if canon.Balles then `Tirer : {canon.Nom:lower()}` elseif mode == "Rafale" then "Laser : rafale" else "Laser : rayon continu",
+		Mode = if canon.Balles then "Pas de rayon avec ce canon" else "Changer de laser",
+		Capacite = if capacite then capacite.Texte else "Pas de capacité",
 		Saisir = if x.Membre or x.Captif then "Lancer" else "Saisir, arracher, ramasser",
 		Bloquer = if modele:GetAttribute("Carcasse") then "Pas de bouclier" else "Bloquer",
 		Grenade = if grenades > 0 then `Lancer la grenade{if grenades > 1 then ` (x{grenades})` else ""}` else `Grenade (après {Combat.Grenade.Serie} destructions)`,
-	}, { Grenade = grenades > 0, Remettre = x.Remettre }, conseils)
+	}, { Grenade = grenades > 0, Remettre = x.Remettre, Capacite = etat == "Pret" }, conseils)
 end
 
 -- Sorti de son robot, dans l'arène.
@@ -436,7 +473,7 @@ local function rafraichir(dt: number)
 	end
 	panneau.Visible = modele ~= nil
 	local tactile = UserInputService.TouchEnabled and UserInputService:GetLastInputType() == Enum.UserInputType.Touch
-	for _, b in { boutonTir, boutonCoup, boutonArrache, boutonBloque, boutonRemettre, boutonSaut, boutonDash, boutonSprint, boutonMode, boutonGrenade } do
+	for _, b in { boutonTir, boutonCoup, boutonArrache, boutonBloque, boutonRemettre, boutonSaut, boutonDash, boutonSprint, boutonMode, boutonGrenade, boutonSpecial } do
 		b.Objet.Visible = modele ~= nil and tactile
 	end
 	compter(modele)
@@ -505,6 +542,26 @@ local function rafraichir(dt: number)
 	Habillage.remplir(barreTurbo, carburant, if carburant > 0.3 then Color3.fromRGB(40, 190, 255) else ORANGE)
 	Habillage.allumer(boutonDash, MOUVEMENT, elan >= 1)
 	Habillage.allumer(boutonSprint, if PilotageController.lance() then ORANGE else MOUVEMENT, true)
+	local mode = modeDe(modele)
+	boutonMode.Objet.Visible = boutonMode.Objet.Visible and not canonDe(modele).Balles
+	-- La capacité : pleine quand elle est prête ; pendant qu'on s'en sert, la jauge de la carapace se vide.
+	local special = modele:GetAttribute("Capacite") :: string?
+	if special ~= specialVu then
+		specialVu, specialQuand = special, maintenant
+	end
+	local genre = Capacites.de(Modifs.lire(modele:GetAttribute("Equipement")))
+	local fiche = (Capacites :: any)[genre]
+	local repos = (modele:GetAttribute("CapaciteRepos") or fiche.Repos) :: number
+	local reste = if not special then 0 elseif special == "Vide" then math.clamp((maintenant - specialQuand) / repos, 0, 0.99) elseif special == "Active" and genre == "Carapace" then math.clamp(1 - (maintenant - specialQuand) / Capacites.Carapace.Duree, 0, 1) else 1
+	Habillage.remplir(barreSpecial, reste, if special == "Pret" then ORANGE elseif special == "Active" then BLEU else C.Acier)
+	texteSpecial.Text = fiche.Nom
+	if fiche.Icone ~= iconeVue then
+		iconeVue = fiche.Icone
+		Habillage.dessiner(iconeSpecial, fiche.Icone)
+		Habillage.dessiner(boutonSpecial.Icone :: ImageLabel, fiche.Icone)
+	end
+	boutonSpecial.Objet.Visible = tactile and special ~= nil
+	Habillage.allumer(boutonSpecial, ORANGE, special == "Pret" or special == "Active")
 	boutonMode.Texte.Text = if mode == "Rafale" then "RAFALE" else "RAYON"
 	Habillage.dessiner(boutonMode.Icone :: ImageLabel, if mode == "Rafale" then "Rafale" else "Rayon")
 	local bouclier, casse = EtatRobot.bouclier(modele)
@@ -558,6 +615,7 @@ local function rafraichir(dt: number)
 		Ecraser = ecrasePret and adversaire ~= nil,
 		Sonne = cible ~= nil and cible:GetAttribute("Etourdi") == true,
 		Chaud = chaud,
+		Special = adversaire ~= nil or tactile,
 	})
 end
 
@@ -570,14 +628,15 @@ local function interface()
 	taillePanneau = Instance.new("UIScale")
 	taillePanneau.Parent = panneau
 
-	local function barre(nom: string, icone: string, y: number): (Habillage.Jauge, TextLabel)
-		Habillage.icone(panneau, icone, UDim2.fromOffset(25, y), 18, C.Pale)
+	local function barre(nom: string, icone: string, y: number): (Habillage.Jauge, TextLabel, ImageLabel)
+		local image = Habillage.icone(panneau, icone, UDim2.fromOffset(25, y), 18, C.Pale)
 		local texte = Habillage.texte(panneau, nom, 17, P.Titre, UDim2.fromOffset(40, y - 10), UDim2.fromOffset(84, 20))
-		return Habillage.jauge(panneau, UDim2.fromOffset(126, y - 6), UDim.new(1, -142), 12), texte
+		return Habillage.jauge(panneau, UDim2.fromOffset(126, y - 6), UDim.new(1, -142), 12), texte, image
 	end
 	barreEquilibre = barre("Équilibre", "Equilibre", 19)
 	barreTurbo = barre("Turbos", "Turbo", 40)
 	barreChaleur, texteChaleur = barre("Chaleur", "Serie", 61)
+	barreSpecial, texteSpecial, iconeSpecial = barre("Filet", "Filet", 82)
 	schemaMoi = EtatRobot.nouveau(gui, "MonRobot")
 	schemaEnnemi = EtatRobot.nouveau(gui, "Adversaire")
 	schemaEnnemi.Cadre.AnchorPoint = Vector2.new(1, 1)
@@ -632,8 +691,10 @@ local function interface()
 	boutonDash.Objet.Activated:Connect(PilotageController.dash)
 	boutonSprint = bouton("Sprint", "Sprint", "SPRINT", 64, -340, -62, MOUVEMENT, 14)
 	boutonSprint.Objet.Activated:Connect(PilotageController.courir)
-	boutonGrenade = bouton("Grenade", "Grenade", "GRENADE", 70, -335, -134, ROUGE, 14)
+	boutonGrenade = bouton("Grenade", "Grenade", "GRENADE", 70, -341, -130, ROUGE, 14)
 	boutonGrenade.Objet.Activated:Connect(grenader)
+	boutonSpecial = bouton("Special", "Filet", "SPÉCIAL", 66, -322, -198, ORANGE, 14)
+	boutonSpecial.Objet.Activated:Connect(specialer)
 	boutonMode = bouton("Mode", "Rafale", "RAFALE", 58, -232, -232, C.Acier, 13)
 	boutonMode.Objet.Activated:Connect(changerMode)
 	boutonTir.Objet.Activated:Connect(tirer)
@@ -710,10 +771,12 @@ local function ecouter()
 	local function evenement(nom: string): RemoteEvent
 		return ReplicatedStorage:WaitForChild(nom) :: RemoteEvent
 	end
-	evenement("TirVu").OnClientEvent:Connect(function(modele: Model?, n: number, origine: Vector3, direction: Vector3)
+	evenement("TirVu").OnClientEvent:Connect(function(modele: Model?, n: number, origine: Vector3, direction: Vector3, source: Model?)
 		if modele then
-			EffetsController.tir(`{modele.Name}/{n}`, origine, direction, modele)
-			AnimationController.reculer(modele)
+			EffetsController.tir(modele, n, origine, direction, source)
+			if not source then
+				AnimationController.reculer(modele)
+			end
 		end
 	end)
 	local function mien(modele: Model?): boolean
@@ -746,17 +809,22 @@ local function ecouter()
 	end
 	-- Un laser atteint un robot : la carrosserie s'illumine, fond et recule.
 	local function bruler(auteur: Model?, cible: Model, position: Vector3, info: Touche, force: number)
+		local canon = if auteur then canonDe(auteur) else nil
+		local balle, teinte = canon ~= nil and canon.Balles == true, if auteur then EffetsController.teinte(auteur) else nil
 		local r, a = cible.PrimaryPart, if auteur then auteur.PrimaryPart else nil
 		local vers = if r and a then r.Position - a.Position else Vector3.new(0, -1, 0)
 		vers = if vers.Magnitude > 0.1 then vers.Unit else Vector3.new(0, -1, 0)
 		if info.Bloque then
 			EffetsController.parade(position, -vers)
 		else
-			local place = AnimationController.encaisser(cible, position, vers, force, force > 0.5 or math.random() < 0.35)
-			if force > 0.5 then
-				EffetsController.impactRobot(place, -vers, info.Arrachee)
+			local gros = if canon then canon.Gros else 1
+			local place = AnimationController.encaisser(cible, position, vers, if balle then force * math.clamp(gros * 0.7, 0.35, 1) else force, force > 0.5 or math.random() < 0.35)
+			if balle then
+				EffetsController.impactBalle(place, -vers, false, nil, gros)
+			elseif force > 0.5 then
+				EffetsController.impactRobot(place, -vers, info.Arrachee, teinte)
 			else
-				EffetsController.ronger(place, -vers)
+				EffetsController.ronger(place, -vers, teinte)
 			end
 			if info.Arrachee then
 				EffetsController.arrachage(place)
@@ -764,7 +832,7 @@ local function ecouter()
 		end
 		if mien(cible) then
 			PilotageController.pousser(info.Poussee or Vector3.zero)
-			VisionController.secouer(if info.Bloque then 0.2 else 0.25 + 0.35 * force)
+			VisionController.secouer((if info.Bloque then 0.2 else 0.25 + 0.35 * force) / (if canon then (canon.Plombs or 1) ^ 0.6 else 1))
 		end
 	end
 	evenement("ImpactVu").OnClientEvent:Connect(function(modele: Model?, n: number, position: Vector3, normale: Vector3, cible: Model?, info: Touche)
@@ -774,7 +842,41 @@ local function ecouter()
 			feler(modele, cible, position, info)
 			touche(modele, cible, info, 0.35)
 		elseif aMontrer then
-			EffetsController.impactLaser(position, normale)
+			if modele and canonDe(modele).Balles then
+				EffetsController.impactBalle(position, normale, true)
+			else
+				EffetsController.impactLaser(position, normale, nil, if modele then EffetsController.teinte(modele) else nil)
+			end
+		end
+	end)
+	-- Capacités : ici, ce qui arrive au joueur lui-même ; le reste est dans CapaciteController.
+	evenement("CapaciteVue").OnClientEvent:Connect(function(modele: Model?, etape: string, d: any)
+		if not modele then
+			return
+		elseif d.Traine and d.Tire and mien(d.Tire) then
+			PilotageController.trainer(d.Traine, d.Haut)
+			VisionController.secouer(0.6)
+		elseif mien(modele) and (etape == "Ferme" or etape == "Ouvre") then
+			VisionController.secouer(0.35)
+		end
+		for _, t in d.Touches or (if d.Cible then { d } else {}) do
+			local cible: Model? = t.Cible
+			local r = if cible then cible.PrimaryPart else nil
+			if not (cible and r) then
+				continue
+			end
+			local vers = if modele.PrimaryPart then (r.Position - modele.PrimaryPart.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+			vers = if vers.Magnitude > 0.1 then vers.Unit else Vector3.xAxis
+			if t.Bloque then
+				EffetsController.parade(d.Place or r.Position - vers * 4 + Vector3.yAxis * 2, -vers)
+			elseif etape == "Ouvre" then
+				EffetsController.impact(r.Position - vers * 2.5 + Vector3.yAxis * 1.5, t.Lourd)
+			end
+			touche(modele, cible, t, 0.5)
+			if mien(cible) then
+				PilotageController.pousser(t.Poussee or Vector3.zero)
+				VisionController.secouer(if t.Bloque then 0.3 else 0.7)
+			end
 		end
 	end)
 	evenement("RayonVu").OnClientEvent:Connect(function(modele: Model?, point: Vector3, cible: Model?, info: Touche?)
@@ -981,6 +1083,7 @@ function CombatController.demarrer()
 	appui("Laser", tirer)
 	appui("Mode", changerMode)
 	appui("Grenade", grenader)
+	appui("Capacite", specialer)
 	PreferencesController.lier("Remettre", function(etat)
 		if etat == Enum.UserInputState.Begin then
 			if ViseeController.tir() then

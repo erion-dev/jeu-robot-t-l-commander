@@ -67,6 +67,9 @@ local function monterEpave(fiche: Instance, dossier: Instance): { Piece }?
 	local assemblage = RobotPieces.assembler(dossier, source, "Arachnide", RobotPieces.habit(fiche), pattes)
 	local pose: any = Epave.pose(pattes)
 	RobotPieces.sortir(assemblage.Rails, pose.Sortie)
+	for _, piece in assemblage.Pieces do
+		RobotPieces.balancer(piece, -0.75, if piece.Queue then piece.Queue.Cote * 0.35 else 0) -- les queues du scorpion pendent
+	end
 	RobotPieces.grossir(assemblage.Pieces, k)
 	local pieces = {}
 	for _, piece in assemblage.Pieces do

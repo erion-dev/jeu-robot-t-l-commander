@@ -134,7 +134,7 @@ dossiers.Parent, robots.Parent = monde, monde
 
 -- Les modèles, comme ModeleService les range.
 local modeles = ecran.creer("Folder", { Name = "ModelesRobots" })
-for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche" } do
+for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Chassis = "Robots/ChassisFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche" } do
 	local dossier = ecran.creer("Folder", { Name = nom })
 	for _, x in ecran.charger(`src/shared/{chemin}.luau`).Pieces do
 		local p = ecran.creer("Part")
@@ -484,5 +484,100 @@ for p, cadre in debout do
 	assert(p.Parent and (p.CFrame.Position - cadre.Position).Magnitude < 1e-3, `{p.Name} n'est pas revenu`)
 end
 assert(#ecran.tous(monde) <= avantTout + 40, `des objets restent : {#ecran.tous(monde) - avantTout}`)
+-- ---- Les trois robots, leurs capacités et les canons à balles, à l'écran : tout se montre, rien ne reste.
+do
+	local Modifs = ecran.charger("src/shared/Robots/Modifs.luau")
+	local Capacites = ecran.charger("src/shared/Robots/Capacites.luau")
+	local Effets = ecran.charger(CO .. "EffetsController.luau")
+	local entendre
+	ecran.communs.CapaciteVue = { OnClientEvent = { Connect = function(_, faire)
+		entendre = faire
+	end } }
+	ecran.charger(CO .. "CapaciteController.luau").demarrer()
+	ecran.charger(CO .. "EclatController.luau").demarrer()
+	monde.CurrentCamera.CFrame = C(carte.Centre + V(place.X + 48, 20, place.Z))
+	local faits: { [string]: any } = {}
+	local x = 0
+	for chassis, canon in { Arachnide = "Autocanon", Scorpion = "Pompe", Crabe = "Precision" } do
+		x += 24
+		local e = table.clone(Modifs.Defaut)
+		e.Chassis, e.Canon, e.Coque, e.Laser = chassis, canon, "Or", if chassis == "Crabe" then "Azur" else "Vert"
+		local m = robot(chassis, place.X + x, place.Z - 24, 1)
+		m:SetAttribute("Equipement", Modifs.ecrire(e))
+		Animation.rhabiller(m)
+		faits[chassis] = m
+	end
+	avancer(1)
+	local function pieces(m: any, motif: string): { any }
+		local t = {}
+		for _, p in monde.Visuels:WaitForChild(m.Name):WaitForChild("Coque"):GetChildren() do
+			if p.Name:match(motif) then
+				table.insert(t, p)
+			end
+		end
+		return t
+	end
+	local ara, sco, cra = faits.Arachnide, faits.Scorpion, faits.Crabe
+	assert(#Animation.dards(sco) == 2 and #Animation.dards(ara) == 0, "deux queues au scorpion")
+	assert(#pieces(cra, "Volet") > 0 and #pieces(ara, "Volet") == 0, "des volets au crabe")
+	local eclaires = 0
+	for _, p in monde:GetChildren() do
+		local lampe = if p.Name == "Eclat" then p:FindFirstChildWhichIsA("PointLight") else nil
+		eclaires += if lampe and lampe.Enabled then 1 else 0
+	end
+	assert(eclaires == 3, `trois robots en or, {eclaires} éclairés`)
+	local avant = #ecran.tous(monde)
+	local reposVolet, reposDard = pieces(cra, "Volet")[1].CFrame, Animation.dards(sco)[1]
+	local ici = ara.PrimaryPart.Position
+
+	entendre(ara, "Part", { Genre = "Filet", Numero = 1, Depart = ici, Vers = V(1, 0, 0) })
+	avancer(0.2)
+	assert(#monde.Capacites:GetChildren() == 1, "le filet vole")
+	sco:SetAttribute("Entrave", Capacites.Filet.Allure)
+	entendre(ara, "Touche", { Genre = "Filet", Numero = 1, Place = ici + V(20, 0, 0), Cible = sco, Zone = "Corps", Arrachee = false, Bloque = false, Poussee = V(0, 0, 0), Lourd = false, Duree = 1 })
+	avancer(0.5)
+	local filet = monde.Capacites:GetChildren()[1]
+	assert((filet.Position - sco.PrimaryPart.Position).Magnitude < 1, "il enveloppe sa proie")
+	sco:SetAttribute("Entrave", nil)
+	avancer(1)
+	assert(#monde.Capacites:GetChildren() == 0, "le filet est parti")
+
+	entendre(sco, "Part", { Genre = "Harpon", Numero = 2, Depart = sco.PrimaryPart.Position, Vers = V(1, 0, 0) })
+	avancer(0.12)
+	assert((Animation.dards(sco)[1] - reposDard).Magnitude > 1.5, "les queues frappent")
+	assert(#monde.Capacites:GetChildren() == 2, "deux dards")
+	entendre(sco, "Touche", { Genre = "Harpon", Numero = 2, Place = cra.PrimaryPart.Position, Cible = cra, Zone = "Corps", Arrachee = false, Bloque = false, Poussee = V(0, 0, 0), Lourd = false, Tire = cra, Traine = { Reste = 0.5 } })
+	avancer(3)
+	assert(#monde.Capacites:GetChildren() == 0, "les dards sont rentrés")
+	entendre(sco, "Part", { Genre = "Harpon", Numero = 3, Depart = sco.PrimaryPart.Position, Vers = V(1, 0, 0) })
+	avancer(0.3)
+	entendre(sco, "Rate", { Genre = "Harpon", Numero = 3, Place = sco.PrimaryPart.Position + V(50, 0, 0) })
+	avancer(2.5)
+	assert(#monde.Capacites:GetChildren() == 0, "raté : les dards rentrent aussi")
+
+	cra:SetAttribute("Carapace", true)
+	entendre(cra, "Ferme", { Genre = "Carapace" })
+	avancer(0.4)
+	local ferme = pieces(cra, "Volet")[1].CFrame
+	assert((ferme.LookVector - reposVolet.LookVector).Magnitude > 0.2, "les volets se dressent")
+	cra:SetAttribute("Carapace", nil)
+	entendre(cra, "Ouvre", { Genre = "Carapace", Part = 0.8, Touches = {} })
+	avancer(1)
+	assert((pieces(cra, "Volet")[1].CFrame.LookVector - reposVolet.LookVector).Magnitude < 0.1, "ils se rouvrent")
+
+	-- Chaque canon tire ses balles, ses plombs ; un tir renvoyé garde l'allure du tireur.
+	for _, m in { ara, sco, cra, petit } do
+		Effets.tir(m, 1, m.PrimaryPart.Position + V(0, 4, 0), V(0, 0, 1))
+	end
+	Effets.tir(cra, -1, cra.PrimaryPart.Position + V(0, 4, 0), V(0, 0, 1), ara)
+	avancer(0.05)
+	Effets.impactBalle(ici, V(0, 1, 0), true)
+	Effets.impactBalle(ici, V(0, 1, 0), false, nil, 2)
+	for nom, son in { Autocanon = 1, Pompe = 1, Precision = 1, Ricochet = 1, Filet = 1, FiletPrend = 1, FiletRompt = 1, Harpon = 2, HarponPrend = 1, HarponRetour = 1, CarapaceFerme = 1, CarapaceOuvre = 1 } do
+		assert((bruits[nom] or 0) >= son, `{nom} : pas entendu`)
+	end
+	avancer(9)
+	assert(#ecran.tous(monde) <= avant + 40, `des effets restent : {#ecran.tous(monde) - avant}`)
+end
 print(`géant : OK, {nomCarte} : {#elements} éléments ({vus} avec un modèle), {plus} morceaux au plus en même temps`)
 process.exit(0)

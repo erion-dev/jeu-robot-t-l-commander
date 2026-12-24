@@ -23,6 +23,7 @@ local Pilote = require(ReplicatedStorage.Shared.Robots.Pilote)
 local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local CarteService = require(script.Parent.CarteService)
+local CapaciteService = require(script.Parent.CapaciteService)
 local CombatService = require(script.Parent.CombatService)
 local MembreService = require(script.Parent.MembreService)
 local PiloteService = require(script.Parent.PiloteService)
@@ -33,6 +34,7 @@ local RobotService = {}
 local CONTROLE = 0.25 -- secondes entre deux vérifications
 local VITESSE = Arachnide.Vitesse * Arachnide.Course * 1.35 -- studs/s, avec toutes ses pattes : il court, et le réseau saccade
 local MARGE_STUDS = 3
+local MARGE_TRAINE = 14 -- tiré par la chaîne d'un harpon
 local MARGE_COUP = 6 -- en plus, juste après avoir été repoussé
 local MARGE_DASH = 11 -- en plus, juste après un élan
 local DUREE_DASH = 0.8 -- secondes : l'élan, puis le temps de freiner
@@ -313,6 +315,7 @@ local function verifier(joueur: Player, suivi: Suivi)
 	local marge = MARGE_STUDS
 		+ (if CombatService.pousse(modele) then MARGE_COUP else 0)
 		+ (if maintenant - suivi.Dash < DUREE_DASH then elan else 0)
+		+ (if CapaciteService.traine(modele) then MARGE_TRAINE else 0)
 	local p = suivi.Racine.Position - suivi.Carte.Centre
 	local trajet = (suivi.Racine.Position - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.

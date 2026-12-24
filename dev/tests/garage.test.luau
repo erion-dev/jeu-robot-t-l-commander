@@ -50,7 +50,7 @@ ecran.modules[C .. "DecorController.luau"] = { arene = function()
 end }
 ecran.modules[C .. "SonController.luau"] = { jouer = rien }
 ecran.modules[C .. "ViseeController.luau"] = { liberer = rien }
-ecran.modules[C .. "AnimationController.luau"] = { rhabiller = function()
+ecran.modules[C .. "AnimationController.luau"] = { piquer = function() end, rhabiller = function()
 	montages += 1
 end }
 ecran.modules[C .. "RobotPieces.luau"] = { forme = function(parent)

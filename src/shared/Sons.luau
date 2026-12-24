@@ -249,6 +249,91 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9117873165, 9117872810 }, Force = 0.35, Haut = { 1.1, 1.2 }, Fin = 1.2 }, -- une machine s'éteint
 		},
 	},
+	-- ---- Les canons à balles
+	Autocanon = { -- rafale sèche et lourde
+		Voix = 8,
+		Loin = 260,
+		Couches = {
+			{ Ids = { 9116922596, 9116922611 }, Force = 0.32, Haut = { 1, 1.1 }, Fin = 0.22 }, -- mitrailleuse rotative
+			{ Ids = { 9114711210, 9114710646, 9114715210 }, Force = 0.5, Haut = { 0.8, 0.9 }, Fin = 0.6 }, -- coup de 9 mm
+		},
+	},
+	Pompe = { -- une gerbe de plombs
+		Voix = 4,
+		Loin = 320,
+		Couches = {
+			{ Ids = { 9112912106, 9112910526, 9112912168 }, Force = 0.8, Haut = { 0.85, 0.95 }, Fin = 1.6 }, -- fusil de chasse
+			{ Ids = { 9126009589, 9126009582 }, Force = 0.3, Haut = { 1.2, 1.3 }, Fin = 0.7 }, -- caisson de basse
+		},
+	},
+	Precision = { -- un seul coup, qu'on entend de loin
+		Voix = 3,
+		Loin = 700,
+		Couches = {
+			{ Ids = { 9113193653, 9113193315, 9113193651, 9113177810 }, Force = 0.9, Haut = { 0.78, 0.85 }, Fin = 2 }, -- fusil, coup unique
+			{ Ids = { 9114698296 }, Force = 0.5, Haut = { 0.85, 0.9 }, Fin = 1.2 }, -- calibre 50
+		},
+	},
+	Ricochet = {
+		Voix = 4,
+		Loin = 190,
+		Couches = { { Ids = { 9118168612, 9118168610, 9118168943, 9118168962, 9118168320 }, Force = 0.5, Haut = { 0.95, 1.1 }, Fin = 1.1 } }, -- balle qui ricoche
+	},
+	BalleTouche = {
+		Voix = 5,
+		Loin = 170,
+		Couches = { { Ids = { 9119651984, 9119651814, 9119652357, 9119652214 }, Force = 0.55, Haut = { 0.9, 1.05 }, Fin = 0.8 } }, -- balle sur une plaque de métal
+	},
+	-- ---- Ce que chaque robot est seul à savoir faire
+	Filet = {
+		Loin = 240,
+		Couches = {
+			{ Ids = { 9120629100, 9120629110, 9120629317 }, Force = 0.8, Haut = { 0.85, 0.95 } }, -- jet de toile
+			{ Ids = { 9113058196, 9113059828 }, Force = 0.35, Haut = { 1.2, 1.3 }, Fin = 0.6 }, -- coup de piston à air comprimé
+		},
+	},
+	FiletPrend = {
+		Loin = 220,
+		Couches = {
+			{ Ids = { 9113760351, 9113760542 }, Force = 0.55, Haut = { 1, 1.1 }, Fin = 1.1 }, -- chaîne secouée
+			{ Ids = { 9114236191, 9114236564 }, Force = 0.4, Haut = { 0.8, 0.9 }, Fin = 0.8 }, -- petits arcs électriques
+		},
+	},
+	FiletRompt = {
+		Loin = 170,
+		Voix = 3,
+		Couches = { { Ids = { 9117879477, 9117879142 }, Force = 0.35, Haut = { 0.75, 0.85 }, Fin = 0.5 } }, -- claquement de ligne
+	},
+	Harpon = {
+		Loin = 260,
+		Couches = {
+			{ Ids = { 9117053526 }, Force = 0.8, Haut = { 0.7, 0.75 } }, -- cloueuse pneumatique
+			{ Ids = { 9113760230, 9113760225, 9113760085 }, Force = 0.6, Haut = { 1.1, 1.2 }, Fin = 0.9 }, -- chaîne qui file
+		},
+	},
+	HarponPrend = {
+		Loin = 260,
+		Couches = {
+			{ Ids = { 9116669895, 9116670377, 9116669793 }, Force = 0.8, Haut = { 0.8, 0.9 }, Fin = 1.2 }, -- plaque de métal frappée
+			{ Ids = { 9113766302 }, Force = 0.55, Haut = { 1.2, 1.3 }, Retard = 0.05, Fin = 1.2 }, -- treuil qui tire
+		},
+	},
+	HarponRetour = { Loin = 180, Couches = { { Ids = { 9113760351, 9113760542 }, Force = 0.5, Haut = { 1.1, 1.2 }, Fin = 0.9 } } }, -- chaîne qui revient
+	CarapaceFerme = {
+		Loin = 240,
+		Couches = {
+			{ Ids = { 9113455345, 9113455338 }, Force = 0.8, Haut = { 1.05, 1.15 }, Fin = 1.3 }, -- vérins, métal qui tombe en place
+			{ Ids = { 9118478468 }, Force = 0.35, Haut = { 1.2, 1.2 }, Fin = 0.8 }, -- robot qui se transforme
+		},
+	},
+	CarapaceOuvre = {
+		Loin = 380,
+		Couches = {
+			{ Ids = { 9125578547, 9125578550 }, Force = 0.55, Fin = 1.4 }, -- vapeur lâchée d'un coup
+			{ Ids = { 9114363540, 9114363528 }, Force = 0.75, Haut = { 1.05, 1.15 }, Fin = 1.8 }, -- explosion sourde
+			{ Ids = { 9126009589, 9126009582 }, Force = 0.6 }, -- caisson de basse
+		},
+	},
 	Marque = { -- confirmation pour le tireur : petite, nette
 		Voix = 3,
 		Couches = { { Ids = { 9120102763, 9120098454, 9120104199 }, Force = 0.35, Haut = { 1, 1.05 }, Fin = 0.2 } }, -- interrupteur industriel, claquement sec

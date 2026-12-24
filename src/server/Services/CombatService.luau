@@ -6,6 +6,7 @@
 --   Bouclier (0 à 100), BouclierCasse (brisé, pas encore revenu), Etourdi (sonné par son bouclier brisé),
 --   Chaleur (0 à 100, nil : froid), Surchauffe (ni coup ni laser tant qu'il n'a pas refroidi),
 --   Eliminations (robots détruits sans l'être soi-même), Grenades (prêtes à lancer), Equipe (son camp dans une partie, voir Modes),
+--   Capacite, CapaciteRepos, Entrave, Carapace (voir CapaciteService),
 --   Outils (outil au bout de chaque patte, voir Modifs), Ralenti (touché par un canon cryo),
 --   Vitre (0 à 100, ce qui reste de la vitre du pilote ; 0 : il est à découvert ; nil : ce robot n'a pas de poste),
 --   Captif, CaptifArme (le joueur à pied que tient sa pince, voir PiloteService),
@@ -19,15 +20,18 @@ local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
 local Armes = require(Robots.Armes)
+local Capacites = require(Robots.Capacites)
 local Combat = require(Robots.Combat)
 local Epave = require(Robots.Epave)
 local Equilibre = require(Robots.Equilibre)
 local Membre = require(Robots.Membre)
 local Modes = require(ReplicatedStorage.Shared.Modes)
+local Conduite = require(Robots.Conduite)
 local Modifs = require(Robots.Modifs)
 local Pilote = require(Robots.Pilote)
 local Taille = require(Robots.Taille)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local CapaciteService = require(script.Parent.CapaciteService)
 local DemolitionService = require(script.Parent.DemolitionService)
 local MembreService = require(script.Parent.MembreService)
 local PiloteService = require(script.Parent.PiloteService)
@@ -96,12 +100,13 @@ type Robot = {
 	Rage: boolean, -- le géant, blessé
 	Pietine: number, -- dernière fois que le géant lui a marché dessus
 	Avant: Vector3, -- où il était au dernier contrôle
-	Pousser: ((Vector3, number?) -> ())?, -- robot IA : conduit par le serveur
+	Pousser: ((Vector3, number?, Conduite.Traine?) -> ())?, -- robot IA : conduit par le serveur
 	Agi: number, -- dernière action, ou dernier coup reçu : arrête une émote
 	Refaire: () -> (),
 }
 type Lame = { Auteur: Robot, Position: Vector3, Vers: Vector3, Reste: number, Touches: { [Model]: boolean } }
-type Projectile = { Tireur: Robot, Numero: number, Position: Vector3, Direction: Vector3, Fin: number }
+-- `Renvoi` : ce tir a rebondi sur la carapace d'un crabe ; force qui lui reste.
+type Projectile = { Tireur: Robot, Numero: number, Position: Vector3, Direction: Vector3, Fin: number, Renvoi: number?, Canon: Modifs.Canon, Parcouru: number }
 
 local robots: { [Model]: Robot } = {}
 local projectiles: { Projectile } = {}
@@ -158,6 +163,9 @@ end
 
 -- Il pousse les autres, et on ne le bouscule presque pas.
 local function peser(r: Robot, poussee: Vector3): Vector3
+	if CapaciteService.ferme(r.Modele) then
+		return poussee * Capacites.Carapace.Bouscule
+	end
 	return if r.Taille > 1 then poussee * Taille.Geant.Poussee else poussee
 end
 
@@ -214,9 +222,10 @@ local function greffer(r: Robot, i: number, origine: string?)
 	r.Modele:SetAttribute(`Patte{i}`, r.Origines[i])
 end
 
-local function blindage(r: Robot, patte: number?): Modifs.Blindage
+-- L'équipement d'où vient cette patte ; nil : le robot lui-même.
+local function equipement(r: Robot, patte: number?): Modifs.Equipement
 	local origine = if patte then r.Origines[patte] else nil
-	return Modifs.blindage(if origine then Modifs.lire(origine) else r.Equipement)
+	return if origine then Modifs.lire(origine) else r.Equipement
 end
 
 -- La patte `i` quitte le robot et devient un objet : la même patte, avec son outil, son blindage et ses couleurs.
@@ -232,7 +241,7 @@ local function detacher(r: Robot, i: number, vitesse: number): MembreService.Obj
 	local dehors = r.Racine.CFrame:VectorToWorldSpace(Equilibre.pied(i).Unit) :: Vector3
 	return MembreService.creer("Patte", Arachnide.Pattes[i].Cote, horsMur(r, r.Racine.Position + (dehors * 4 + Vector3.new(0, 1, 0)) * r.Taille), dehors * vitesse + Vector3.new(0, 20, 0), {
 		Taille = if r.Taille > 1 then r.Taille else nil,
-		Outil = Modifs.outil(r.Outils, i),
+		Outil = Modifs.bout(r.Outils, i),
 		Equipement = origine,
 	})
 end
@@ -262,6 +271,7 @@ end
 -- `fin` : ce qui est arrivé à son pilote à découvert, « Tue » dans son siège ou « Sorti » par une pince ; nil : c'est le robot qui est cassé.
 local function detruire(r: Robot, auteur: Robot?, fin: string?)
 	r.Tete = 0
+	CapaciteService.arreter(r)
 	lacher(r)
 	local epave = laisserEpave(r, auteur, fin ~= nil)
 	if r.Carcasse then
@@ -310,12 +320,16 @@ local function detruire(r: Robot, auteur: Robot?, fin: string?)
 end
 
 local function desequilibrer(r: Robot, force: number)
+	if CapaciteService.ferme(r.Modele) then
+		force *= Capacites.Carapace.Bouscule
+	end
 	r.Jauge = math.max(0, r.Jauge - Equilibre.choc(force, r.Etat.Stabilite) * (if r.Taille > 1 then Taille.Geant.Choc else 1))
 end
 
 -- (Une fonction : l'analyse de types se trompe sur un test direct de `r.Bloque`.)
+-- Dans sa carapace, un crabe ne peut rien faire non plus.
 local function enGarde(r: Robot): boolean
-	return r.Bloque
+	return r.Bloque or CapaciteService.ferme(r.Modele)
 end
 
 -- Met à jour la garde : impossible en tombant, bouclier brisé, tenu par une pince ou sans patte. Une carcasse n'a pas de bouclier.
@@ -327,6 +341,7 @@ local function garder(r: Robot)
 		and not r.Carcasse
 		and not r.Bouclier.Casse
 		and not r.Modele:GetAttribute("Prise")
+		and not CapaciteService.ferme(r.Modele)
 	r.Bloque = bloque
 	r.Modele:SetAttribute("Bloque", if bloque then true else nil)
 end
@@ -367,7 +382,7 @@ end
 
 -- Ce coup, qui avance vers `attaque`, est-il arrêté par la garde ? `force` : ses dégâts entiers, qui usent le bouclier.
 local function pare(r: Robot, attaque: Vector3, force: number): boolean
-	if not enGarde(r) then
+	if not r.Bloque then
 		return os.clock() - r.Bouclier.Brise < 0.05 -- le coup qui le brise est encore arrêté en entier
 	end
 	local site = (r.Modele:GetAttribute("ViseeSite") or 0) :: number
@@ -409,10 +424,15 @@ local function blesser(r: Robot, auteur: Robot, zone: Zone, degats: number, patt
 	end
 	-- Son blindage ; ce qui arrache une patte d'un coup passe toujours, et la zone use tout le monde pareil.
 	if degats < Combat.ViePatte and auteur ~= r then
-		degats *= blindage(r, if zone == "Patte" then patte else nil).Subit
+		degats *= Modifs.subit(equipement(r, if zone == "Patte" then patte else nil))
 	end
 	if auteur ~= r then
 		degats /= resistance(r)
+	end
+	if auteur ~= r and CapaciteService.ferme(r.Modele) then
+		-- La carapace couvre tout : ni patte arrachée, ni vitre, et presque rien ne passe.
+		zone = if zone == "Tete" then "Tete" else "Corps"
+		degats = CapaciteService.encaisser(r, math.min(degats, Combat.ViePatte))
 	end
 	if zone == "Tete" then
 		r.Tete = math.max(0, r.Tete - degats * (if r.Corps <= 0 then Combat.TeteExposee else 1))
@@ -481,28 +501,41 @@ local function reculer(cible: Robot, direction: Vector3, force: number, bloque: 
 end
 
 -- Touché par un canon cryo : il ralentit un moment.
-local function refroidir(tireur: Robot, cible: Robot, bloque: boolean)
-	if Modifs.canon(tireur.Equipement).Ralentit and not bloque and vivant(cible) and cible.Taille == 1 then
+local function refroidir(canon: Modifs.Canon, cible: Robot, bloque: boolean)
+	if canon.Ralentit and not bloque and vivant(cible) and cible.Taille == 1 then
 		cible.Ralenti = os.clock() + Modifs.Gel.Duree
 		cible.Modele:SetAttribute("Ralenti", true)
 	end
 end
 
+-- La carapace d'un crabe renvoie ce tir : il est à lui maintenant.
+local renvois = 0
+local function renvoyer(r: Robot, p: Projectile, place: Vector3)
+	renvois -= 1 -- des numéros à part : ceux des joueurs sont positifs
+	local d = Capacites.ricochet(p.Direction, math.random() * 2 - 1, math.random() * 2 - 1)
+	table.insert(projectiles, { Tireur = r, Numero = renvois, Position = place + d * 1.5, Direction = d, Fin = os.clock() + Combat.Duree, Renvoi = Capacites.Carapace.Renvoi, Canon = p.Canon, Parcouru = p.Parcouru })
+	evenements.TirVu:FireAllClients(r.Modele, renvois, place + d * 1.5, d, p.Tireur.Modele) -- il garde l'allure de celui qui l'a tiré
+end
+
 local function toucher(p: Projectile, resultat: RaycastResult)
-	local canonTireur = Modifs.canon(p.Tireur.Equipement)
+	local canonTireur = p.Canon
 	local modele = resultat.Instance:FindFirstAncestorOfClass("Model")
 	local r = modele and robots[modele]
 	local arrachee, bloque, zone, poussee = false, false, "Corps" :: Zone, nil :: Vector3?
 	if r and os.clock() >= r.Protege then
 		local patte
 		zone, patte = zoneDe(resultat.Instance)
-		local degats = (Combat.Rafale.Degats :: { [string]: number })[zone] * canonTireur.Force * p.Tireur.Force
+		local degats = (Combat.Rafale.Degats :: { [string]: number })[zone] * canonTireur.Force * Modifs.portee(canonTireur, p.Parcouru) * p.Tireur.Force * (p.Renvoi or 1)
 		bloque = pare(r, p.Direction, degats)
 		zone = abriter(r, zone, bloque)
-		desequilibrer(r, (if bloque then 3 else 4) * canonTireur.Poussee)
-		arrachee = blesser(r, p.Tireur, zone, degats * (if bloque then Combat.Parade else 1), patte)
-		poussee = reculer(r, p.Direction, Combat.Rafale.Poussee * canonTireur.Poussee, bloque)
-		refroidir(p.Tireur, r, bloque)
+		desequilibrer(r, (if bloque then 3 else 4) * canonTireur.Poussee / (canonTireur.Plombs or 1) ^ 0.6)
+		arrachee = blesser(r, p.Tireur, zone, degats * (if bloque then canonTireur.Perce or Combat.Parade else 1), patte)
+		poussee = reculer(r, p.Direction, Combat.Rafale.Poussee * canonTireur.Poussee / (canonTireur.Plombs or 1) ^ 0.6, bloque)
+		if CapaciteService.ferme(r.Modele) and not p.Renvoi then
+			bloque = true -- à l'écran, il ricoche
+			renvoyer(r, p, resultat.Position)
+		end
+		refroidir(p.Canon, r, bloque)
 	else
 		r = nil
 		heurter(p.Tireur, resultat.Position, 1.6)
@@ -522,9 +555,10 @@ local function avancerProjectiles(dt: number)
 	local maintenant = os.clock()
 	for i = #projectiles, 1, -1 do
 		local p = projectiles[i]
-		local delta = p.Direction * Combat.Vitesse * dt
+		local delta = p.Direction * (p.Canon.Vitesse or Combat.Vitesse) * dt
 		local touche = workspace:Spherecast(p.Position, Combat.Rayon * p.Tireur.Taille, delta, rayonPour(p.Tireur))
 		ligne(p.Tireur, p.Position, p.Position + p.Direction * (if touche then touche.Distance else delta.Magnitude))
+		p.Parcouru += if touche then touche.Distance else delta.Magnitude
 		if touche then
 			toucher(p, touche)
 		end
@@ -548,6 +582,9 @@ local function chauffer(r: Robot, mode: Combat.Mode)
 		return
 	end
 	echauffer(r, Combat.Surchauffe.Laser)
+	if Modifs.canon(r.Equipement).Balles then
+		mode = "Rafale"
+	end
 	local salve = Combat.salve(mode, maintenant, Modifs.canon(r.Equipement))
 	r.Salve = salve
 	r.Tir = salve.Fin + Modifs.canon(r.Equipement).Recharge
@@ -582,7 +619,10 @@ local function brulerVers(r: Robot, depart: Vector3, d: Vector3)
 		zone = abriter(cible, zone, bloque)
 		desequilibrer(cible, 1.5)
 		info = { Zone = zone, Bloque = bloque, Arrachee = blesser(cible, r, zone, degats * (if bloque then Combat.Parade else 1), patte), Poussee = reculer(cible, d, Combat.Continu.Poussee, bloque) }
-		refroidir(r, cible, bloque)
+		if CapaciteService.ferme(cible.Modele) then
+			info.Bloque = true
+		end
+		refroidir(Modifs.canon(r.Equipement), cible, info.Bloque)
 	elseif touche then
 		heurter(r, touche.Position, 1.6)
 	end
@@ -614,14 +654,17 @@ local function tirer(r: Robot, origine: any, direction: any, numero: number)
 			evenements.TirVu:FireClient(joueur, r.Modele, numero, depart, d)
 		end
 	end
-	local p = { Tireur = r, Numero = numero, Position = depart, Direction = d, Fin = os.clock() + Combat.Duree }
+	local arme = Modifs.canon(r.Equipement)
 	-- De la tourelle à la bouche : un mur ou un robot collé au canon arrête déjà le tir.
 	local tourelle = Combat.tourelle(r.Racine.Position, r.Taille)
 	local touche = workspace:Spherecast(tourelle, Combat.Rayon * r.Taille, depart - tourelle, rayonPour(r))
-	if touche then
-		toucher(p, touche)
-	else
-		table.insert(projectiles, p)
+	for k, vers in Modifs.plombs(arme, numero, d) do
+		local p: Projectile = { Tireur = r, Numero = Modifs.plomb(arme, numero, k), Position = depart, Direction = vers, Fin = os.clock() + Combat.Duree, Canon = arme, Parcouru = 0 }
+		if touche then
+			toucher(p, touche)
+		else
+			table.insert(projectiles, p)
+		end
 	end
 end
 
@@ -848,7 +891,7 @@ local function porterCoup(r: Robot, massue: MembreService.Objet?, vers: Vector3,
 		-- D'où vient le robot, pas où il regarde : un coup de travers reste un coup de face.
 		local ligne = (cible.Racine.Position - r.Racine.Position) * Vector3.new(1, 0, 1)
 		local degats = (Combat.Coup :: { [string]: number })[zone] * force * (if arme and zone == "Patte" then arme.Patte else 1) * (if zone == "Patte" then outil.Patte else outil.Force)
-		local epines = blindage(cible, if zone == "Patte" then patte else nil).Epines
+		local epines = Modifs.blindage(equipement(cible, if zone == "Patte" then patte else nil)).Epines
 		local choc = 12 + Combat.ChocCoup * force + outil.Choc + (if arme then arme.Choc else 0)
 		local arrachee, bloque, poussee = assener(r, cible, zone, patte, if ligne.Magnitude > 0.5 then ligne.Unit else vers, degats, choc, vers * Combat.Poussee * force * outil.Poussee, outil.Perce)
 		if lourd and not bloque and vivant(cible) then
@@ -954,7 +997,7 @@ local function arracher(r: Robot)
 	local cible: Robot?, patte: number?, record = nil, nil, math.huge
 	for _, autre in robots do
 		-- Les pattes d'un géant sont trop grosses pour une pince ordinaire.
-		if maintenant >= r.Arrache and ennemis(r, autre) and vivant(autre) and maintenant >= autre.Protege and autre.Taille <= r.Taille then
+		if maintenant >= r.Arrache and ennemis(r, autre) and vivant(autre) and not CapaciteService.ferme(autre.Modele) and maintenant >= autre.Protege and autre.Taille <= r.Taille then
 			local i, ecart = Equilibre.saisissable(autre.Racine.CFrame, autre.Etat.Absentes, r.Racine.Position, regard(r), r.Taille)
 			local loin = entre(r, autre).Magnitude > Combat.PorteeRompue * r.Taille
 			if i and not loin and ecart < record then
@@ -1375,7 +1418,7 @@ local function equilibrer()
 			r.Modele:SetAttribute("Gele", nil)
 		end
 		if not r.Carcasse then
-			Combat.rechargerBouclier(r.Bouclier, enGarde(r), maintenant, PAS_EQUILIBRE)
+			Combat.rechargerBouclier(r.Bouclier, r.Bloque, maintenant, PAS_EQUILIBRE)
 			montrerBouclier(r)
 		end
 		Combat.refroidir(r.Chaleur, maintenant, ecoule)
@@ -1411,15 +1454,15 @@ local function equilibrer()
 end
 
 -- `refaire` : appelé un moment après la destruction d'un robot IA.
-function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (), pousser: ((Vector3, number?) -> ())?, force: number?)
+function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (), pousser: ((Vector3, number?, Conduite.Traine?) -> ())?, force: number?)
 	local pattes = {}
 	for i in Arachnide.Pattes do
 		pattes[i] = Combat.ViePatte
 	end
-	local equipement = Modifs.lire(modele:GetAttribute("Equipement"))
+	local porte = Modifs.lire(modele:GetAttribute("Equipement"))
 	local r: Robot = {
-		Equipement = equipement,
-		Outils = Modifs.outils(equipement),
+		Equipement = porte,
+		Outils = Modifs.outils(porte),
 		Carcasse = false,
 		Origines = {},
 		Ralenti = 0,
@@ -1478,6 +1521,7 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Refaire = refaire,
 	}
 	robots[modele] = r
+	CapaciteService.inscrire(r)
 	modele:SetAttribute("Outils", r.Outils)
 	ecrire(r)
 	vitrer(r)
@@ -1505,6 +1549,7 @@ function CombatService.carcasse(modele: Model, pattes: string, outils: string, o
 	local maintenant = os.clock()
 	r.Carcasse, r.Tete, r.Corps, r.Outils = true, x.Tete, x.Corps, outils
 	modele:SetAttribute("Carcasse", true)
+	CapaciteService.inscrire(r)
 	modele:SetAttribute("Outils", outils)
 	for i in r.Pattes do
 		local la = pattes:sub(i, i) ~= "0"
@@ -1614,7 +1659,7 @@ function CombatService.subir(modele: Model, x: Subi, auteur: Model?): boolean
 	end
 	local autre = if auteur then robots[auteur] elseif r.Par and os.clock() - r.ParQuand < COUPABLE then robots[r.Par] else nil
 	local par: Robot = if autre and ennemis(autre, r) then autre else r
-	local part = if par == r then blindage(r).Subit / resistance(r) else 1
+	local part = if par == r then Modifs.subit(r.Equipement) / resistance(r) else 1
 	r.Pousse = os.clock()
 	if x.Choc then
 		desequilibrer(r, x.Choc)
@@ -1696,7 +1741,7 @@ end
 
 function CombatService.allure(modele: Model): number
 	local r = robots[modele]
-	return if r then r.Etat.Allure * Modifs.blindage(r.Equipement).Allure * (if r.Ralenti > 0 then Modifs.Gel.Allure else 1) * (if r.Rage then Taille.Geant.Rage.Vitesse else 1) else 1
+	return if r then r.Etat.Allure * Modifs.allure(r.Equipement) * (if r.Ralenti > 0 then Modifs.Gel.Allure else 1) * (if r.Rage then Taille.Geant.Rage.Vitesse else 1) * CapaciteService.allure(modele) else 1
 end
 
 -- Hauteur au-dessus du sol, 0 quand il marche.
@@ -1835,6 +1880,23 @@ function CombatService.demarrer()
 		evenements[nom] = e
 	end
 	rayonSol.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
+	CapaciteService.demarrer({
+		Robots = robots,
+		De = robotDe,
+		Vivant = vivant,
+		Libre = function(r: Robot): boolean
+			local maintenant = os.clock()
+			return vivant(r) and maintenant >= math.max(r.Gele, r.Releve, r.Etourdi) and r.Etat.Restantes > 0 and not r.Prise and not r.Modele:GetAttribute("Prise") and (not r.Bloque or Capacites.de(r.Equipement) == "Carapace")
+		end,
+		Proteger = retirerProtection,
+		Rayon = rayonPour,
+		Assener = assener :: any,
+		Autour = autour,
+		Ligne = ligne,
+		Souffler = souffler,
+		Heurter = heurter,
+		Garder = garder,
+	})
 	evenements.Charger.OnServerEvent:Connect(function(joueur: Player, mode: any)
 		local r = robotDe(joueur)
 		if r and (mode == "Rafale" or mode == "Continu") then

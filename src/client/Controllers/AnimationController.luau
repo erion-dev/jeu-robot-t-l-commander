@@ -12,6 +12,7 @@ local Visee = require(Robots.Visee)
 local Equilibre = require(Robots.Equilibre)
 local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
+local ChassisFiche = require(Robots.ChassisFiche)
 local Cinematique = require(Robots.Cinematique)
 local Gestes = require(Robots.Gestes)
 local Membre = require(Robots.Membre)
@@ -101,6 +102,9 @@ type Visuel = {
 	Bond: number, -- hauteur sautée pour ce coup
 	Pivote: number, -- angle dont le corps a tourné sur lui-même
 	Appui: number,
+	Volets: number, -- carapace : 0 ouverte, 1 fermée
+	Piqure: number, -- 1 quand les queues frappent, puis revient à 0
+	Teinte: Color3, -- couleur de ses tirs
 	EmoteVu: string?, -- la dernière demandée (attribut du robot)
 	Emote: string?, -- celle qu'il joue
 	EmoteDebut: number,
@@ -340,6 +344,7 @@ local function monter(modele: Model)
 	contour.Adornee = coque
 	contour.Parent = dossier
 	local brasier = if k > 1 then EffetsController.brasier(pieces, k) else nil
+	local teinte = EffetsController.teinte(modele)
 	local boule = bouche(0.1, Enum.Material.Neon)
 	local foyer = bouche(4.5, Enum.Material.SmoothPlastic)
 	local lampe = Instance.new("PointLight")
@@ -420,6 +425,9 @@ local function monter(modele: Model)
 		Bond = 0,
 		Pivote = 0,
 		Appui = 0,
+		Volets = 0,
+		Piqure = 0,
+		Teinte = teinte,
 		EmoteVu = nil,
 		Emote = nil,
 		EmoteDebut = 0,
@@ -439,9 +447,9 @@ local function monter(modele: Model)
 		Voyants = assemblage.Voyants,
 		Rails = assemblage.Rails,
 		Sortie = 0,
-		Lueur = EffetsController.lueur(boule),
+		Lueur = EffetsController.lueur(boule, teinte),
 		Foyer = foyer,
-		Aspire = EffetsController.aspirer(foyer, k),
+		Aspire = EffetsController.aspirer(foyer, k, teinte),
 		Vapeur = EffetsController.vapeur(boule),
 		Ecran = EffetsController.ecran(dossier),
 		Elan = false,
@@ -551,6 +559,26 @@ function AnimationController.reculer(modele: Model)
 	end
 end
 
+-- Le scorpion lance son harpon : ses queues frappent vers l'avant.
+function AnimationController.piquer(modele: Model)
+	local v = visuels[modele]
+	if v then
+		v.Piqure = 1
+	end
+end
+
+-- Bout des deux queues du scorpion, tel qu'on le voit ; vide pour un autre robot.
+function AnimationController.dards(modele: Model): { Vector3 }
+	local v = visuels[modele]
+	local liste = {}
+	for _, piece in if v then v.Pieces else {} do
+		if piece.Queue and piece.Part.Name:match("_Corps$") then
+			table.insert(liste, piece.Part.CFrame * (piece.Queue.Dedans:Inverse() * ChassisFiche.Axes.Dard))
+		end
+	end
+	return liste
+end
+
 -- Bout du canon affiché.
 function AnimationController.bouche(modele: Model): CFrame?
 	local v = visuels[modele]
@@ -608,13 +636,14 @@ local function eclairer(v: Visuel)
 	if etat ~= v.CanonEtat then
 		if etat == "Chauffe" and v.CanonEtat then
 			SonController.jouer("Charge", v.Boule)
-			EffetsController.focaliser(v.Foyer, Combat.Chauffe, v.K)
+			EffetsController.focaliser(v.Foyer, Combat.Chauffe, v.K, v.Teinte)
 		end
 		v.CanonEtat, v.CanonQuand = etat, maintenant
 		v.Aspire.Enabled = etat == "Chauffe"
 	end
 	local t = maintenant - v.CanonQuand
 	local chauffe = if etat == "Chauffe" then math.clamp(t / Combat.Chauffe, 0, 1) elseif etat == "Tir" then 1 else 0
+	v.Teinte = Modifs.laser(v.Habit.Equipement)
 	local part = if etat == "Vide" then t / Modifs.canon(v.Habit.Equipement).Recharge elseif etat == "Chauffe" then chauffe else 1
 	local chaud = v.Modele:GetAttribute("Surchauffe") == true
 	if chaud ~= v.Vapeur.Enabled then
@@ -634,7 +663,7 @@ local function eclairer(v: Visuel)
 			voyant.Color = if allume then couleur else v.Couleurs.Noyau
 			voyant.Material = if allume then Enum.Material.Neon else Enum.Material.Metal
 		end
-		v.Lampe.Color = if chauffe > 0 then CYAN else AMBRE
+		v.Lampe.Color = if chauffe > 0 then v.Teinte else AMBRE
 	end
 	local vibre = 1 + 0.15 * math.sin(maintenant * 60)
 	EffetsController.luire(v.Lueur, chauffe * vibre * v.K)
@@ -1121,7 +1150,10 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	end
 	tendre(v, absentes, dt, resultat)
 	-- Garde : les deux pattes de devant se lèvent côte à côte derrière un écran d'énergie.
-	v.Garde = math.clamp(v.Garde + (if v.Modele:GetAttribute("Bloque") then dt else -dt) / 0.14, 0, 1)
+	-- La carapace du crabe : il se tasse derrière ses deux grandes pinces, volets dressés, sans écran.
+	local ferme = v.Modele:GetAttribute("Carapace") == true
+	v.Volets = math.clamp(v.Volets + (if ferme then dt / 0.13 else -dt / 0.2), 0, 1)
+	v.Garde = math.clamp(v.Garde + (if ferme or v.Modele:GetAttribute("Bloque") then dt else -dt) / 0.14, 0, 1)
 	local _, siteMoi = ViseeController.regard(v.Vraie)
 	local site = siteMoi or (v.Modele:GetAttribute("ViseeSite") or 0) :: number
 	v.GardeHaute = math.clamp(v.GardeHaute + (if Combat.gardeHaute(site) then dt else -dt) / 0.16, 0, 1)
@@ -1169,7 +1201,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	local pivote = leve * 1.05 -- levé, il penche en arrière : il couvre le devant et le dessus
 	local face = regard * math.cos(pivote) + HAUT * math.sin(pivote)
 	local dessus = HAUT * math.cos(pivote) - regard * math.sin(pivote)
-	EffetsController.tenirEcran(v.Ecran, grand(v, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus)), doux(v.Garde), ((v.Modele:GetAttribute("Bouclier") or 100) :: number) / Combat.Bouclier.Vie, v.K)
+	EffetsController.tenirEcran(v.Ecran, grand(v, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus)), doux(v.Garde) * (1 - v.Volets), ((v.Modele:GetAttribute("Bouclier") or 100) :: number) / Combat.Bouclier.Vie, v.K)
 	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
 	local par = if saisie then visuels[saisie.Par] else nil
@@ -1430,6 +1462,7 @@ local function afficher(image: number)
 		v.Flash *= math.exp(-7 * dt)
 		v.Secousse *= math.exp(-7 * dt)
 		v.Hoche *= math.exp(-9 * dt)
+		v.Piqure = math.max(v.Piqure - dt / 0.42, 0)
 		local givre = v.Modele:GetAttribute("Ralenti") == true -- touché par un canon cryo : il givre
 		v.Contour.Enabled = v.Flash > 0.04 or givre
 		v.Contour.FillColor = if givre then GIVRE else CLAIR
@@ -1467,7 +1500,7 @@ local function afficher(image: number)
 		if not film then
 			emote, part = emoter(v, dt)
 		end
-		local baisse = if film then film.Baisse elseif chute or not etat.Debout then 1.9 else math.max(v.Appui, 1.1 * mou)
+		local baisse = if film then film.Baisse elseif chute or not etat.Debout then 1.9 else math.max(v.Appui, 1.1 * mou, 1.5 * doux(v.Volets))
 		if emote then
 			penche += emote.Penche * part
 			baisse += emote.Baisse * part
@@ -1540,6 +1573,17 @@ local function afficher(image: number)
 				RobotPieces.tourner(piece, if piece.Patte then v.Gestes[piece.Patte] ~= nil else tire, dt)
 			elseif piece.Manche then
 				RobotPieces.pencher(piece, v.MancheG, v.MancheD)
+			elseif piece.Volet then
+				-- Au repos, ils respirent à peine ; fermés d'un coup sec, ils dépassent un peu.
+				RobotPieces.fermer(piece, doux(v.Volets) + 0.1 * math.sin(math.pi * v.Volets) + 0.02 * math.sin(maintenant * 1.5 + v.Rang))
+			elseif piece.Queue then
+				local coup = math.sin(math.pi * math.clamp(v.Piqure, 0, 1) ^ 1.6)
+				local vite = v.Racine.CFrame:VectorToObjectSpace(v.Racine.AssemblyLinearVelocity)
+				RobotPieces.balancer(
+					piece,
+					0.05 * math.sin(maintenant * 1.7 + piece.Queue.Cote) + 0.62 * coup + math.clamp(vite.Z, -30, 30) * 0.006 - 0.35 * mou,
+					0.05 * math.sin(maintenant * 1.1 + 2 * piece.Queue.Cote) - math.clamp(vite.X, -30, 30) * 0.007
+				)
 			end
 			local repere = if piece.Patte then s.Pattes[piece.Patte][piece.Segment] else s[piece.Segment] or vise[piece.Segment]
 			table.insert(parts, piece.Part)

@@ -73,7 +73,7 @@ local function robot(nom: string, x: number, attributs: { [string]: any }): any
 	m.Parent = robots
 	return m
 end
-local moi = robot("1", 0, { Pilote = 42, Titre = "Moi" })
+local moi = robot("1", 0, { Pilote = 42, Titre = "Moi", Capacite = "Pret" })
 local lui = robot("2", 20, { Titre = "Étincelle", Tete = 20, PattesPourcent = "100,80,0,45,100,20,100,100", Pattes = "99099999", Eliminations = 2 })
 
 -- ---- Ce qui n'est pas de l'interface est imité
@@ -269,7 +269,7 @@ photo("Abîmé, un marteau en main, une grenade prête", PC)
 -- En surchauffe : la jauge le dit, le viseur n'est plus prêt, et l'aide propose de bloquer, ou de s'écarter sans bouclier. Refroidi, plus rien.
 do
 	local panneau = gui:WaitForChild("Etat")
-	assert(pourcents(panneau) == "Équilibre Turbos Chaleur", pourcents(panneau))
+	assert(pourcents(panneau) == "Équilibre Turbos Chaleur Filet", pourcents(panneau))
 	moi:SetAttribute("Chaleur", 100)
 	moi:SetAttribute("Surchauffe", true)
 	lui:SetAttribute("Surchauffe", true)
@@ -291,7 +291,7 @@ do
 	tenu = {}
 	moi:SetAttribute("Grenades", 1)
 	image()
-	assert(pourcents(panneau) == "Équilibre Turbos Chaleur" and not pourcents(aide:WaitForChild("Conseils")):find("surchauffe"))
+	assert(pourcents(panneau) == "Équilibre Turbos Chaleur Filet" and not pourcents(aide:WaitForChild("Conseils")):find("surchauffe"))
 end
 
 -- Étiquette au-dessus de l'autre robot.
@@ -323,7 +323,30 @@ for _, b in gui:GetChildren() do
 		boutons += 1
 	end
 end
-assert(boutons == 10)
+assert(boutons == 11)
+-- Chaque robot a sa capacité, un canon à balles n'a pas de rayon à choisir, et la jauge se remplit pendant le repos.
+do
+	local special, jauges = gui:WaitForChild("Special"), gui:WaitForChild("Etat")
+	local Modifs = ecran.charger("src/shared/Robots/Modifs.luau")
+	for chassis, nom in { Arachnide = "Filet", Scorpion = "Harpon", Crabe = "Carapace" } do
+		local e = table.clone(Modifs.Defaut)
+		e.Chassis, e.Canon = chassis, if chassis == "Crabe" then "Pompe" else "Standard"
+		moi:SetAttribute("Equipement", Modifs.ecrire(e))
+		image()
+		assert(pourcents(jauges) == `Équilibre Turbos Chaleur {nom}`, pourcents(jauges))
+		assert(gui:WaitForChild("Mode").Visible == (chassis ~= "Crabe"), `{chassis} : bouton du laser`)
+	end
+	moi:SetAttribute("Capacite", "Vide")
+	moi:SetAttribute("CapaciteRepos", 9)
+	image()
+	assert(special.Visible)
+	moi:SetAttribute("Capacite", nil)
+	image()
+	assert(not special.Visible, "sans capacité, pas de bouton")
+	moi:SetAttribute("Capacite", "Pret")
+	moi:SetAttribute("Equipement", nil)
+	image()
+end
 assert(lire(gui:WaitForChild("Arracher").Texte) == "LANCER" and not sien.Visible)
 tenu = nil
 moi:SetAttribute("Grenades", 0)

@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Robots = ReplicatedStorage.Shared.Robots
 local Modifs = require(Robots.Modifs)
 local BossFiche = require(Robots.BossFiche)
+local ChassisFiche = require(Robots.ChassisFiche)
 local ModifsFiche = require(Robots.ModifsFiche)
 local Pilote = require(Robots.Pilote)
 local Taille = require(Robots.Taille)
@@ -19,7 +20,10 @@ local TYPES = {
 export type Rotor = { Centre: CFrame, Dedans: CFrame, Axe: Vector3, Angle: number, Repos: number, Vif: number, Allure: number }
 -- `Manche` : -1 celui de gauche, 1 celui de droite.
 export type Manche = { Cote: number, Centre: CFrame, Dedans: CFrame }
-export type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number?, Rotor: Rotor?, Manche: Manche? }
+-- `Volet` (pétale de la carapace du crabe) : il se dresse sur sa charnière. `Queue` (du scorpion) : elle balance et frappe.
+export type Volet = { Base: CFrame, Dedans: CFrame, Ferme: number }
+export type Queue = { Base: CFrame, Dedans: CFrame, Cote: number }
+export type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number?, Rotor: Rotor?, Manche: Manche?, Volet: Volet?, Queue: Queue? }
 -- `Pattes` : équipement des pattes prises à un autre robot ; elles gardent leur blindage et leurs couleurs. `Geant` : il porte son armure.
 export type Habit = { Geant: boolean, Equipement: Modifs.Equipement, Outils: string, Poste: boolean, Vitre: number, Pattes: { [number]: Modifs.Equipement } }
 export type Assemblage = {
@@ -76,6 +80,7 @@ function RobotPieces.source(nom: string, geant: boolean?): Instance?
 		return nil
 	end
 	arrivee("Modifs", ModifsFiche.Pieces, 15) -- sans elles, le robot se montre quand même, sans ses modifications
+	arrivee("Chassis", ChassisFiche.Pieces, 15) -- sans elles, tous sont des arachnides
 	if geant then
 		arrivee("Boss", BossFiche.Pieces, 15)
 	end
@@ -191,6 +196,73 @@ local function monterModif(parent: Instance, nom: string, segment: string, patte
 	end
 end
 
+-- Pièces d'un autre robot que l'arachnide (tools/modeles/chassis.py), posées sur ce segment. Les volets et les queues vont par plusieurs.
+local function monterChassis(parent: Instance, nom: string, segment: string, patte: number?, habit: Habit, liste: { Piece })
+	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild("Chassis")
+	local axes = ChassisFiche.Axes :: { [string]: Vector3 }
+	for _, piece in if source then source:GetChildren() else {} do
+		if piece:GetAttribute("Segment") ~= nom then
+			continue
+		end
+		local function poser(): Piece
+			local p = copier(parent, piece, segment, patte, habit)
+			p.Machoire = if nom:match("Int$") then -1 elseif nom:match("Ext$") then 1 else nil
+			table.insert(liste, p)
+			return p
+		end
+		if nom:match("Volet$") then
+			for n, v in Modifs.Volets do
+				local axe = axes[`Volet{n - 1}`]
+				for _, cote in if v.Angle == 0 then { 1 } else { 1, -1 } do
+					local p = poser()
+					p.Volet = { Base = CFrame.new(axe.X * cote, axe.Y, axe.Z) * CFrame.Angles(0, -cote * math.rad(v.Angle), 0), Dedans = p.Place, Ferme = v.Ferme }
+					RobotPieces.fermer(p, 0)
+				end
+			end
+		elseif nom:match("Queue$") then
+			for _, cote in { 1, -1 } do
+				local p = poser()
+				p.Queue = { Base = CFrame.new(axes.Queue.X * cote, axes.Queue.Y, axes.Queue.Z) * CFrame.Angles(0, 0, -cote * Modifs.Queues.Penche), Dedans = p.Place, Cote = cote }
+				RobotPieces.balancer(p, 0, 0)
+			end
+		else
+			poser()
+		end
+	end
+end
+
+-- Volet de la carapace : `part`, de 0 (ouvert, couché au-dessus des pattes) à 1 (dressé).
+function RobotPieces.fermer(piece: Piece, part: number)
+	local v = piece.Volet
+	if v then
+		piece.Place = v.Base * CFrame.Angles(v.Ferme * part, 0, 0) * v.Dedans
+	end
+end
+
+-- Queue du scorpion : `avant` la penche vers l'avant (elle frappe), `cote` sur le côté. En radians.
+function RobotPieces.balancer(piece: Piece, avant: number, cote: number)
+	local q = piece.Queue
+	if q then
+		piece.Place = q.Base * CFrame.Angles(-avant, 0, cote) * q.Dedans
+	end
+end
+
+-- Ce robot est-il autre chose qu'une arachnide, et ses pièces sont-elles arrivées ?
+local function chassis(nom: string?): any
+	local source = (ReplicatedStorage :: any).ModelesRobots:FindFirstChild("Chassis")
+	return if source and nom then Modifs.PiecesChassis[nom] else nil
+end
+
+-- Une pièce de l'arachnide que ce robot remplace par la sienne.
+local function remplacee(nom: string): boolean
+	for _, motif in Modifs.Cache do
+		if nom:match(motif) then
+			return true
+		end
+	end
+	return false
+end
+
 -- Un manche du poste de pilotage suit la main du pilote.
 function RobotPieces.pencher(piece: Piece, gauche: Vector2, droite: Vector2)
 	local m = piece.Manche
@@ -220,19 +292,32 @@ local function montages(habit: Habit): { { string } }
 	return liste
 end
 
--- Pièces d'une patte de ce côté (D ou G), avec son outil (nil : une pince) et ce qui est monté dessus. `robot` : tout ce que porte le robot.
-function RobotPieces.membre(parent: Instance, source: Instance, cote: string, i: number?, outil: string?, robot: Habit, liste: { Piece })
+-- Pièces d'une patte de ce côté (D ou G), avec ce qu'elle porte au bout (Modifs.bout ; nil : une pince) et ce qui est monté dessus.
+-- `robot` : tout ce que porte le robot.
+function RobotPieces.membre(parent: Instance, source: Instance, cote: string, i: number?, bout: string?, robot: Habit, liste: { Piece })
 	local habit = table.clone(robot)
 	habit.Equipement = if i then robot.Pattes[i] or robot.Equipement else robot.Equipement
+	local autre = chassis(habit.Equipement.Chassis)
+	local griffe = chassis(Modifs.Griffes[bout or ""])
+	local outil = if Modifs.Griffes[bout or ""] then nil else bout
+	local leger = habit.Equipement.Blindage == "Leger"
 	for _, piece in source:GetChildren() do
 		local segment = piece:GetAttribute("Segment") :: string
-		local cachee = (outil and piece.Name:match("_Pince_")) or (habit.Equipement.Blindage == "Leger" and piece.Name:match("_Cuisse_Coque$"))
+		local cachee = ((outil or griffe) and piece.Name:match("_Pince_")) or (leger and piece.Name:match("_Cuisse_Coque$")) or (autre and remplacee(piece.Name))
 		if segment:sub(-1) == cote and not cachee then
 			table.insert(liste, copier(parent, piece, segment:sub(1, -2), i, habit))
 		end
 	end
 	for _, nom in if outil then Modifs.PiecesOutil[outil] else {} do
 		monterModif(parent, nom, "Pince", i, habit, liste)
+	end
+	for _, m in if griffe then griffe.Pince else {} do
+		monterChassis(parent, m[1], m[2], i, habit, liste)
+	end
+	for _, m in if autre then autre.Patte else {} do
+		if not (leger and m[2] == "Cuisse") then
+			monterChassis(parent, m[1], m[2], i, habit, liste)
+		end
 	end
 	if habit.Geant then
 		for _, liste2 in { Modifs.Armure.Patte, if outil then {} else Modifs.Armure.Pince } do
@@ -250,16 +335,17 @@ end
 
 -- Pièces de la patte `i`, ajoutées à `liste`.
 function RobotPieces.patte(parent: Instance, source: Instance, nom: string, i: number, habit: Habit, liste: { Piece })
-	RobotPieces.membre(parent, source, RobotPieces.genre(nom).Reglages.Pattes[i].Cote, i, Modifs.outil(habit.Outils, i), habit, liste)
+	RobotPieces.membre(parent, source, RobotPieces.genre(nom).Reglages.Pattes[i].Cote, i, Modifs.bout(habit.Outils, i), habit, liste)
 end
 
 -- Tout le robot, sauf les pattes absentes (texte de Combat.texte ; nil : aucune ne manque).
 function RobotPieces.assembler(parent: Instance, source: Instance, nom: string, habit: Habit, pattes: string?): Assemblage
 	local reglages = RobotPieces.genre(nom).Reglages
 	local pieces: { Piece } = {}
+	local autre = chassis(habit.Equipement.Chassis)
 	for _, piece in source:GetChildren() do
 		local segment = piece:GetAttribute("Segment") :: string
-		if not segment:match("[DG]$") then
+		if not segment:match("[DG]$") and not (autre and remplacee(piece.Name)) then
 			table.insert(pieces, copier(parent, piece, segment, nil, habit))
 		end
 	end
@@ -267,6 +353,9 @@ function RobotPieces.assembler(parent: Instance, source: Instance, nom: string, 
 		if not pattes or pattes:sub(i, i) ~= "0" then
 			RobotPieces.patte(parent, source, nom, i, habit, pieces)
 		end
+	end
+	for _, m in if autre then autre.Corps else {} do
+		monterChassis(parent, m[1], m[2], nil, habit, pieces)
 	end
 	for _, m in montages(habit) do
 		if m[2] ~= "Cuisse" and m[2] ~= "Tibia" then

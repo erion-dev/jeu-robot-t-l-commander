@@ -12,7 +12,10 @@ local Turbo = require(script.Parent.Turbo)
 
 -- `Passe` : il vient de ressortir d'un passage ; à celui qui le lit de l'effacer.
 -- `Bon` : sa dernière place sûre sur la carte, au niveau des pieds, hors de tout mur. `Court` : il est en train de courir.
-export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3?, Court: boolean, Passe: boolean? }
+-- `Traine` : la chaîne d'un harpon le tire.
+export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3?, Court: boolean, Passe: boolean?, Traine: Traine? }
+-- Vers un robot (`Vers`) ou un point du décor, jusqu'à `Arret` studs de lui, pendant `Reste` secondes au plus.
+export type Traine = { Vers: BasePart?, Point: Vector3?, Vitesse: number, Arret: number, Reste: number }
 -- Où il roule : les murs de la carte (calculés) et de quoi trouver le sol (rayon qui ne voit que les blocs). Un géant a les siens
 -- (Conduite.corps, et sans ce qu'il casse) : pour lui, seul le sol qui tient toujours est du sol.
 export type Lieu = { Murs: Murs.Murs, Rayon: RaycastParams }
@@ -96,7 +99,29 @@ function Conduite.pousser(c: Conduite, poussee: Vector3)
 	c.Vitesse += poussee
 end
 
--- Peut-il sauter ou s'élancer ? Pas en tombant, tenu, sonné, en garde ou sans aucune patte.
+-- La chaîne d'un harpon le tire. `haut` : vitesse vers le haut, pour atteindre un point plus haut que lui.
+function Conduite.trainer(c: Conduite, traine: Traine, haut: number?)
+	c.Traine = table.clone(traine) -- chacun compte son propre temps
+	c.Turbo.Dash = 0
+	if haut and haut > 0 then
+		Turbo.lancer(c.Turbo, haut)
+	end
+end
+
+-- Vitesse que la chaîne lui donne ; nil : elle vient de lâcher.
+local function tirer(c: Conduite, r: BasePart, dt: number): Vector3?
+	local t = c.Traine :: Traine
+	t.Reste -= dt
+	local but = if t.Vers then t.Vers.Position else t.Point
+	local ecart = if but then (but - r.Position) * PLAT else Vector3.zero
+	local modele = r.Parent :: Instance
+	if t.Reste <= 0 or not but or (t.Vers and not t.Vers.Parent) or ecart.Magnitude <= t.Arret or modele:GetAttribute("Prise") or modele:GetAttribute("Carapace") then
+		return nil
+	end
+	return ecart.Unit * math.min(t.Vitesse, (ecart.Magnitude - t.Arret) / math.max(dt, 1e-3) + 4)
+end
+
+-- Peut-il sauter ou s'élancer ? Pas en tombant, tenu, sonné, en garde, dans un filet ou sans aucune patte.
 -- Celui qui tient une patte peut s'élancer (`elan`) : c'est ainsi qu'il l'arrache d'un coup.
 local function libre(modele: Instance, elan: boolean?): boolean
 	return not (
@@ -106,6 +131,8 @@ local function libre(modele: Instance, elan: boolean?): boolean
 		or modele:GetAttribute("Bloque")
 		or modele:GetAttribute("Etourdi")
 		or modele:GetAttribute("Gele")
+		or modele:GetAttribute("Carapace")
+		or modele:GetAttribute("Entrave")
 	) and Equilibre.etat(modele:GetAttribute("Pattes") :: string?).Restantes > 0
 end
 
@@ -178,21 +205,22 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	local corpsRobot = Conduite.corps(k)
 	local debout = Reglages.Racine.Hauteur * k -- hauteur de son centre
 
-	local allure = etat.Allure * (if modele:GetAttribute("Prise") then PRISE else 1) * Modifs.blindage(Modifs.lire(modele:GetAttribute("Equipement"))).Allure
+	local allure = etat.Allure * (if modele:GetAttribute("Prise") then PRISE else 1) * Modifs.allure(Modifs.lire(modele:GetAttribute("Equipement")))
 	if modele:GetAttribute("Ralenti") then
 		allure *= Modifs.Gel.Allure -- touché par un canon cryo
 	end
 	if geant and modele:GetAttribute("Rage") then
 		allure *= geant.Rage.Vitesse
 	end
+	allure *= (modele:GetAttribute("Entrave") or 1) :: number -- dans un filet
 	if modele:GetAttribute("Bloque") then
 		allure *= Combat.AllureGarde
 	end
 	if chute then
 		allure = math.min(allure, TOMBE)
 	end
-	if modele:GetAttribute("Etourdi") or modele:GetAttribute("Gele") then
-		allure, voulu = 0, Vector3.zero -- bouclier brisé, ou partie pas encore commencée : il ne peut rien faire
+	if modele:GetAttribute("Etourdi") or modele:GetAttribute("Gele") or modele:GetAttribute("Carapace") then
+		allure, voulu = 0, Vector3.zero -- bouclier brisé, carapace fermée, ou partie pas encore commencée : il ne peut rien faire
 	end
 	c.Court = courir == true and voulu.Magnitude > 0.5 and etat.Debout and not (chute or modele:GetAttribute("Prise") or modele:GetAttribute("Bloque"))
 	local vitesse = Reglages.Vitesse * (if c.Court then (if geant then geant.Course else Reglages.Course) elseif geant then geant.Vitesse else 1)
@@ -245,7 +273,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		Turbo.lancer(c.Turbo, Pieges.Tremplin.Vitesse)
 	end
 	local montee, coince = Turbo.avancer(c.Turbo, dt, turbo == true and libre(modele), haut, plafond, if c.Turbo.Air then dos(modele, r) else nil)
-	if montee and not modele:GetAttribute("Prise") then
+	if montee and not modele:GetAttribute("Prise") and not modele:GetAttribute("Entrave") then
 		allure = math.max(allure, 0.7) * 1.15 -- en l'air, les pattes ne comptent plus
 	end
 
@@ -264,18 +292,30 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	elseif c.Vitesse.Magnitude > VITE then
 		c.Vitesse *= math.exp(-9 * dt)
 	end
+	local traine = if c.Traine then tirer(c, r, dt) else nil
+	if traine then
+		c.Vitesse = traine
+	elseif c.Traine then
+		c.Traine = nil
+		if c.Vitesse.Magnitude > Reglages.Vitesse then
+			c.Vitesse = c.Vitesse.Unit * Reglages.Vitesse -- au bout de la chaîne, il s'arrête presque net
+		end
+	end
 	if coince then
 		c.Vitesse += CFrame.Angles(0, c.Lacet, 0).LookVector * 16 -- posé sur un robot : il glisse à côté
 	end
-	if (elan or not montee) and not modele:GetAttribute("Prise") then
-		c.Vitesse = ecarter(modele, r, c.Vitesse, if elan then ESPACE_ELAN else ESPACE)
+	if (elan or traine or not montee) and not modele:GetAttribute("Prise") then
+		c.Vitesse = ecarter(modele, r, c.Vitesse, if elan or traine then ESPACE_ELAN else ESPACE)
 	end
 
 	-- Jamais dans un mur, quelle que soit la vitesse ; son corps s'arrête tout de suite, sans attendre que le moteur freine.
 	local _, permise, gene = lieu.Murs:conduire(place, place, c.Vitesse, dt, corpsRobot)
 	if gene then
 		c.Vitesse = permise
-		if elan then
+		if traine and permise.Magnitude < 12 then
+			c.Traine = nil -- un mur l'arrête
+		end
+		if elan or traine then
 			c.Turbo.Dash = 0
 			if c.Vitesse.Magnitude > Reglages.Vitesse then
 				c.Vitesse = c.Vitesse.Unit * Reglages.Vitesse

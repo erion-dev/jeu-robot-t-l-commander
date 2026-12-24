@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Robots = ReplicatedStorage.Shared.Robots
 local Arachnide = require(Robots.Arachnide)
+local Capacites = require(Robots.Capacites)
 local Cerveau = require(Robots.Cerveau)
 local Armes = require(Robots.Armes)
 local Combat = require(Robots.Combat)
@@ -27,6 +28,7 @@ local Pieges = require(ReplicatedStorage.Shared.Cartes.Pieges)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Relief = require(ReplicatedStorage.Shared.Cartes.Relief)
 local CarteService = require(script.Parent.CarteService)
+local CapaciteService = require(script.Parent.CapaciteService)
 local CombatService = require(script.Parent.CombatService)
 local DemolitionService = require(script.Parent.DemolitionService)
 local MembreService = require(script.Parent.MembreService)
@@ -77,6 +79,7 @@ type Pilote = {
 	Envoi: number,
 	Dash: number,
 	Saut: number,
+	Capacite: number, -- prochain moment où il pense à sa capacité
 	Jet: number, -- lance ce qu'il porte à partir de ce moment
 	Remet: number, -- ou se remet la patte qu'il porte
 	Porte: boolean,
@@ -136,11 +139,13 @@ function IAService.creer(carte: Plan.Carte, numeroNiveau: number, options: Optio
 				p.Fini()
 			end
 		end
-	end, function(poussee, haut)
+	end, function(poussee, haut, traine)
 		local p = pilotes[nom]
 		if p and p.Modele == modele then
 			Conduite.pousser(p.Conduite, poussee)
-			if haut then
+			if traine then
+				Conduite.trainer(p.Conduite, traine, haut)
+			elseif haut then
 				Turbo.rebondir(p.Conduite.Turbo, haut)
 			end
 		end
@@ -172,6 +177,7 @@ function IAService.creer(carte: Plan.Carte, numeroNiveau: number, options: Optio
 		Envoi = 0,
 		Dash = os.clock() + math.min(niveau.Dash, 1e6),
 		Saut = os.clock() + math.min(niveau.Saut * 0.6, 1e6),
+		Capacite = os.clock() + 3 + 4 * alea(),
 		Jet = 0,
 		Remet = math.huge,
 		Porte = false,
@@ -330,6 +336,45 @@ local function secouer(p: Pilote, dt: number): boolean
 		CombatService.jeter(p.Modele, Combat.direction(p.Lacet, 0.5))
 	end
 	return true
+end
+
+-- Il se sert de ce que son robot est seul à savoir faire : le filet et le harpon de loin, la carapace quand on l'attaque.
+local function utiliser(p: Pilote, but: BasePart, vers: Vector3, reste: number, distance: number, direct: boolean, choc: number)
+	local maintenant = os.clock()
+	local n = p.Niveau
+	if maintenant < p.Capacite then
+		return
+	end
+	p.Capacite = maintenant + 0.35
+	local modele = p.Modele
+	local genre = Capacites.de(Modifs.lire(modele:GetAttribute("Equipement")))
+	if modele:GetAttribute("Carapace") then
+		-- Fermé : il s'ouvre dès qu'il a de quoi rendre et quelqu'un à qui le rendre.
+		if distance < Capacites.Carapace.Souffle - 2 and CapaciteService.stocke(modele) > 26 then
+			CapaciteService.lancer(modele, p.Lacet, 0)
+		end
+		return
+	elseif not CapaciteService.pret(modele) or maintenant < p.Garde and genre ~= "Carapace" then
+		return
+	end
+	local cible = but.Parent :: Instance
+	if genre == "Carapace" then
+		local vise = cible:GetAttribute("Canon")
+		local menace = maintenant - choc < 0.6 or (distance < 45 and (vise == "Tir" or vise == "Chauffe") and direct)
+		if menace and distance < 45 and hasard:NextNumber() < n.Capacite then
+			CapaciteService.lancer(modele, p.Lacet, 0)
+		end
+	elseif direct and math.abs(reste) < 0.2 and not cible:GetAttribute("Carapace") and not modele:GetAttribute("Prise") then
+		local filet = genre == "Filet"
+		if distance > (if filet then 11 else 17) and distance < (if filet then 46 else 44) and hasard:NextNumber() < n.Capacite then
+			-- Il vise là où sa cible va être.
+			local temps = vers.Magnitude / (if filet then Capacites.Filet.Vitesse else Capacites.Harpon.Vitesse)
+			local v = but.AssemblyLinearVelocity * Vector3.new(1, 0, 1) * temps * (0.6 + 0.4 * n.Capacite)
+			local la = vers + v
+			local ecart = Vector2.new(hasard:NextNumber() * 2 - 1, hasard:NextNumber() * 2 - 1) * n.Erreur * 0.7
+			CapaciteService.lancer(modele, math.atan2(-la.X, -la.Z) + ecart.X, math.atan2(la.Y, math.max((la * Vector3.new(1, 0, 1)).Magnitude, 0.1)) + ecart.Y * 0.3)
+		end
+	end
 end
 
 local function penser(p: Pilote, dt: number)
@@ -526,7 +571,9 @@ local function penser(p: Pilote, dt: number)
 		local coup, loin = place - moi, if k > 1 then Taille.ecart(moi, 1, but.Position, k, Arachnide.Racine.Hauteur).Magnitude else distance
 		CombatService.frapper(p.Modele, math.atan2(-coup.X, -coup.Z), Combat.site(zone, loin, k))
 	end
-	if maintenant >= p.Tir and not chaud and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
+	utiliser(p, but, vers, reste, distance, direct, choc)
+	local ferme = but.Parent ~= nil and but.Parent:GetAttribute("Carapace") == true -- tirer dans une carapace, c'est se tirer dessus
+	if maintenant >= p.Tir and not chaud and not (ferme and n.Capacite > 0.5) and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
 			p.Tir = maintenant + math.max((if traque then math.min(n.Tir, TIR) else n.Tir) * (0.8 + 0.4 * alea()), Modifs.canon(Modifs.lire(p.Modele:GetAttribute("Equipement"))).Recharge + 2.5)
 			p.ViseVitre = vitre ~= nil and alea() < n.ViseTete * 0.7

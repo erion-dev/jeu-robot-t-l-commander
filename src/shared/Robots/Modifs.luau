@@ -25,9 +25,16 @@ export type Canon = {
 	Recharge: number, -- secondes entre deux salves
 	Gros: number, -- taille du projectile à l'écran
 	Ralentit: boolean?,
+	Balles: boolean?, -- de vraies balles : jamais de rayon continu
+	Vitesse: number?, -- studs par seconde, à la place de Combat.Vitesse
+	Plombs: number?, Gerbe: number?, -- plusieurs projectiles à chaque tir, et leur écart (radians)
+	Loin: { number }?, -- à partir de quelle distance la force baisse, où elle arrête de baisser, et ce qu'il en reste
+	Perce: number?, -- part des dégâts qui passe à travers la garde (0,2 d'habitude)
 }
 export type Turbos = { Nom: string, Plus: string, Moins: string, Vol: number, Plafond: number, Montee: number, Saut: number, Repos: number, Plein: number }
 export type Blindage = { Nom: string, Plus: string, Moins: string, Subit: number, Allure: number, Epines: number, Charge: number }
+-- `Subit`, `Allure` : s'ajoutent à ceux du blindage. `Capacite` : ce que ce robot est seul à savoir faire (Robots/Capacites).
+export type Chassis = { Nom: string, Plus: string, Moins: string, Subit: number, Allure: number, Capacite: string }
 export type Emplacement = { Cle: string, Nom: string, Choix: { string } }
 
 local Modifs = {}
@@ -61,6 +68,18 @@ Modifs.Canons = {
 	Obusier = { Nom = "Obusier", Plus = "2 tirs énormes qui repoussent", Moins = "Long à recharger, rayon faible", Coups = 2, Ecart = 0.5, Force = 3.3, Rayon = 0.75, Poussee = 3, Recharge = 8, Gros = 2 },
 	Mitrailleur = { Nom = "Mitrailleur", Plus = "15 tirs à la suite", Moins = "Chaque tir est faible", Coups = 15, Ecart = 0.075, Force = 0.46, Rayon = 0.9, Poussee = 0.4, Recharge = 6.5, Gros = 0.7 },
 	Cryo = { Nom = "Canon cryo", Plus = "Gèle : l'autre ralentit", Moins = "Moins de dégâts", Coups = 6, Ecart = 0.1, Force = 0.65, Rayon = 0.7, Poussee = 0.6, Recharge = 6, Gros = 1, Ralentit = true },
+	Autocanon = {
+		Nom = "Autocanon", Plus = "Balles très rapides, faciles à placer", Moins = "Pas de rayon continu", Balles = true, Vitesse = 680,
+		Coups = 10, Ecart = 0.095, Force = 0.62, Rayon = 1, Poussee = 0.7, Recharge = 6, Gros = 0.9,
+	},
+	Pompe = {
+		Nom = "Canon à pompe", Plus = "3 décharges terribles de près", Moins = "Presque rien de loin, pas de rayon", Balles = true, Vitesse = 520,
+		Coups = 3, Ecart = 0.42, Plombs = 8, Gerbe = 0.055, Loin = { 22, 62, 0.3 }, Force = 0.31, Rayon = 1, Poussee = 0.75, Recharge = 6.5, Gros = 0.6,
+	},
+	Precision = {
+		Nom = "Canon de précision", Plus = "Une balle énorme qui perce la garde", Moins = "Un seul tir, pas de rayon", Balles = true, Vitesse = 1100,
+		Coups = 1, Ecart = 0.5, Force = 5.4, Rayon = 1, Poussee = 5, Recharge = 7, Gros = 1.8, Perce = 0.6,
+	},
 } :: { [string]: Canon }
 Modifs.Gel = { Allure = 0.6, Duree = 2.2 } -- robot touché par le canon cryo
 
@@ -78,11 +97,19 @@ Modifs.Blindages = {
 	Pointes = { Nom = "Pointes", Plus = "Blesse qui te frappe, dash plus violent", Moins = "Un peu lourd", Subit = 1, Allure = 0.94, Epines = 4, Charge = 1.6 },
 } :: { [string]: Blindage }
 
+-- Les robots. Tous ont le même squelette, les mêmes pinces et la même vie : seuls changent leur forme, leur poids et leur capacité.
+Modifs.Chassis = {
+	Arachnide = { Nom = "Arachnide", Plus = "Lance un filet qui ralentit", Moins = "Moyen partout", Subit = 1, Allure = 1, Capacite = "Filet" },
+	Scorpion = { Nom = "Scorpion", Plus = "Rapide, son harpon attire l'autre", Moins = "Plus fragile", Subit = 1.12, Allure = 1.08, Capacite = "Harpon" },
+	Crabe = { Nom = "Crabe", Plus = "Solide, sa carapace renvoie les coups", Moins = "Plus lent", Subit = 0.88, Allure = 0.88, Capacite = "Carapace" },
+} :: { [string]: Chassis }
+
 local OUTILS = { "Pince", "Marteau", "Scie", "Foreuse", "Poing", "Fourche" }
 Modifs.Emplacements = {
+	{ Cle = "Chassis", Nom = "Robot", Choix = { "Arachnide", "Scorpion", "Crabe" } },
 	{ Cle = "Droite", Nom = "Bras droit", Choix = OUTILS },
 	{ Cle = "Gauche", Nom = "Bras gauche", Choix = OUTILS },
-	{ Cle = "Canon", Nom = "Canon", Choix = { "Standard", "Obusier", "Mitrailleur", "Cryo" } },
+	{ Cle = "Canon", Nom = "Canon", Choix = { "Standard", "Obusier", "Mitrailleur", "Cryo", "Autocanon", "Pompe", "Precision" } },
 	{ Cle = "Turbos", Nom = "Turbos", Choix = { "Standard", "Reacteurs", "Propulseurs", "Verins" } },
 	{ Cle = "Blindage", Nom = "Blindage", Choix = { "Standard", "Lourd", "Leger", "Pointes" } },
 } :: { Emplacement }
@@ -149,10 +176,32 @@ Modifs.Zones = {
 			{ Cle = "Rose", Nom = "Rose", Couleur = Color3.fromRGB(255, 80, 190) },
 		} :: { Teinte },
 	},
+	{
+		-- Les tirs : rafale, rayon, charge du canon, traînée des balles. Celle d'origine : bleue, givrée au canon cryo.
+		Cle = "Laser", Nom = "Tirs",
+		Teintes = {
+			{ Cle = "Azur", Nom = "D'origine", Couleur = Color3.fromRGB(40, 190, 255) },
+			{ Cle = "Rouge", Nom = "Rouge", Couleur = Color3.fromRGB(255, 40, 34) },
+			{ Cle = "Corail", Nom = "Corail", Couleur = Color3.fromRGB(255, 96, 78) },
+			{ Cle = "Orange", Nom = "Orange", Couleur = Color3.fromRGB(255, 128, 20) },
+			{ Cle = "Or", Nom = "Or", Couleur = Color3.fromRGB(255, 196, 44) },
+			{ Cle = "Jaune", Nom = "Jaune", Couleur = Color3.fromRGB(246, 255, 60) },
+			{ Cle = "Citron", Nom = "Citron vert", Couleur = Color3.fromRGB(166, 255, 40) },
+			{ Cle = "Vert", Nom = "Vert", Couleur = Color3.fromRGB(40, 255, 84) },
+			{ Cle = "Menthe", Nom = "Menthe", Couleur = Color3.fromRGB(60, 255, 186) },
+			{ Cle = "Cyan", Nom = "Cyan", Couleur = Color3.fromRGB(30, 244, 255) },
+			{ Cle = "Bleu", Nom = "Bleu", Couleur = Color3.fromRGB(44, 92, 255) },
+			{ Cle = "Indigo", Nom = "Indigo", Couleur = Color3.fromRGB(94, 60, 255) },
+			{ Cle = "Violet", Nom = "Violet", Couleur = Color3.fromRGB(168, 64, 255) },
+			{ Cle = "Magenta", Nom = "Magenta", Couleur = Color3.fromRGB(255, 44, 232) },
+			{ Cle = "Rose", Nom = "Rose", Couleur = Color3.fromRGB(255, 104, 178) },
+			{ Cle = "Blanc", Nom = "Blanc", Couleur = Color3.fromRGB(232, 240, 255) },
+		} :: { Teinte },
+	},
 } :: { { Cle: string, Nom: string, Teintes: { Teinte } } }
 
 -- Ordre du texte : ajouter seulement à la fin, les choix des joueurs sont gardés sous cette forme.
-local ORDRE = { "Droite", "Gauche", "Canon", "Turbos", "Blindage", "Coque", "Noyau", "Lumiere" }
+local ORDRE = { "Droite", "Gauche", "Canon", "Turbos", "Blindage", "Coque", "Noyau", "Lumiere", "Chassis", "Laser" }
 local permis: { [string]: { [string]: Color3 | boolean } } = {}
 local metaux: { [string]: boolean } = {}
 Modifs.Defaut = {} :: Equipement
@@ -168,7 +217,7 @@ for _, z in Modifs.Zones do
 	Modifs.Defaut[z.Cle] = z.Teintes[1].Cle
 	for _, t in z.Teintes do
 		permis[z.Cle][t.Cle] = t.Couleur
-		metaux[t.Cle] = t.Metal
+		metaux[`{z.Cle}/{t.Cle}`] = t.Metal
 	end
 end
 
@@ -211,16 +260,59 @@ end
 function Modifs.canon(e: Equipement): Canon
 	return Modifs.Canons[e.Canon]
 end
+-- Couleur de ses tirs.
+local GIVRE = Color3.fromRGB(150, 236, 255)
+function Modifs.laser(e: Equipement): Color3
+	local couleur, origine = Modifs.couleur(e, "Laser")
+	return if origine and Modifs.canon(e).Ralentit then GIVRE else couleur
+end
+-- Directions des projectiles d'un tir : une seule, ou la gerbe d'un canon à pompe. Le numéro du tir en fixe le dessin, le même partout.
+function Modifs.plombs(canon: Canon, numero: number, direction: Vector3): { Vector3 }
+	local n = canon.Plombs or 1
+	if n == 1 then
+		return { direction }
+	end
+	local cote = direction:Cross(Vector3.yAxis)
+	cote = if cote.Magnitude > 1e-3 then cote.Unit else Vector3.xAxis
+	local haut = cote:Cross(direction)
+	local liste = {}
+	for k = 1, n do
+		-- Un au milieu, les autres autour, en deux cercles ; le tout tourne à chaque tir.
+		local a = numero * 2.4 + k * 2 * math.pi / (n - 1)
+		local r = if k == n then 0 else (canon.Gerbe or 0) * (if k % 2 == 0 then 1 else 0.55)
+		liste[k] = (direction + cote * math.cos(a) * r + haut * math.sin(a) * r).Unit
+	end
+	return liste
+end
+-- Numéro d'un projectile de la gerbe : ceux d'un même tir se suivent.
+function Modifs.plomb(canon: Canon, numero: number, k: number): number
+	return if (canon.Plombs or 1) == 1 then numero else numero * 16 + k
+end
+-- Ce qui reste de la force d'un tir après `parcouru` studs.
+function Modifs.portee(canon: Canon, parcouru: number): number
+	local l = canon.Loin
+	return if l then 1 - (1 - l[3]) * math.clamp((parcouru - l[1]) / (l[2] - l[1]), 0, 1) else 1
+end
 function Modifs.turbos(e: Equipement): Turbos
 	return Modifs.Turbos[e.Turbos]
 end
 function Modifs.blindage(e: Equipement): Blindage
 	return Modifs.Blindages[e.Blindage]
 end
+function Modifs.chassis(e: Equipement): Chassis
+	return Modifs.Chassis[e.Chassis]
+end
+-- Dégâts reçus et vitesse, tout compris : le robot et son blindage.
+function Modifs.subit(e: Equipement): number
+	return Modifs.blindage(e).Subit * Modifs.chassis(e).Subit
+end
+function Modifs.allure(e: Equipement): number
+	return Modifs.blindage(e).Allure * Modifs.chassis(e).Allure
+end
 
 -- Couleur d'une zone, vrai si c'est celle d'origine, et vrai si elle est métallisée.
 function Modifs.couleur(e: Equipement, zoneCle: string): (Color3, boolean, boolean)
-	return permis[zoneCle][e[zoneCle]] :: Color3, e[zoneCle] == Modifs.Defaut[zoneCle], metaux[e[zoneCle]] == true
+	return permis[zoneCle][e[zoneCle]] :: Color3, e[zoneCle] == Modifs.Defaut[zoneCle], metaux[`{zoneCle}/{e[zoneCle]}`] == true
 end
 
 -- Outils des huit pattes, une lettre par patte.
@@ -228,18 +320,33 @@ local lettres: { [string]: string } = {}
 for nom, o in Modifs.Outils do
 	lettres[o.Lettre] = nom
 end
+-- Les deux grandes pinces du scorpion et du crabe : elles servent comme des pinces, mais une patte arrachée garde les siennes.
+Modifs.Griffes = { PinceScorpion = "Scorpion", PinceCrabe = "Crabe" } :: { [string]: string }
+local LETTRES_GRIFFES = { PinceScorpion = "D", PinceCrabe = "C" } :: { [string]: string }
+for nom, lettre in LETTRES_GRIFFES do
+	lettres[lettre] = nom
+end
 Modifs.Pinces = ("P"):rep(8)
 function Modifs.outils(e: Equipement): string
-	return Modifs.Outils[e.Droite].Lettre .. Modifs.Outils[e.Gauche].Lettre .. ("P"):rep(6)
+	local function bras(choix: string): string
+		return if choix == "Pince" then LETTRES_GRIFFES[`Pince{e.Chassis}`] or "P" else Modifs.Outils[choix].Lettre
+	end
+	return bras(e.Droite) .. bras(e.Gauche) .. ("P"):rep(6)
+end
+-- Ce que porte la patte `i`, grandes pinces comprises ; nil : une pince ordinaire.
+function Modifs.bout(outils: string?, i: number?): string?
+	local nom = if outils and i then lettres[outils:sub(i, i)] else nil
+	return if nom == "Pince" then nil else nom
 end
 -- Nom de l'outil de la patte `i` ; nil : une pince.
 function Modifs.outil(outils: string?, i: number?): string?
 	local nom = if outils and i then lettres[outils:sub(i, i)] else nil
-	return if nom == "Pince" then nil else nom
+	return if nom == "Pince" or (nom and Modifs.Griffes[nom]) then nil else nom
 end
+-- `nom` : de Modifs.bout.
 function Modifs.changer(outils: string, i: number, nom: string?): string
-	local o = Modifs.Outils[nom or "Pince"] or Modifs.Outils.Pince
-	return outils:sub(1, i - 1) .. o.Lettre .. outils:sub(i + 1)
+	local lettre = LETTRES_GRIFFES[nom or ""] or (Modifs.Outils[nom or "Pince"] or Modifs.Outils.Pince).Lettre
+	return outils:sub(1, i - 1) .. lettre .. outils:sub(i + 1)
 end
 
 -- Équipement au hasard d'un robot IA : `chance` (0 à 1) de changer chaque pièce. Il choisit toujours ses couleurs.
@@ -261,17 +368,38 @@ end
 -- ses yeux rouges sont les mêmes pour tous.
 function Modifs.geant(e: Equipement): Equipement
 	local g = table.clone(e)
-	g.Turbos, g.Blindage = "Standard", "Standard"
-	g.Coque, g.Noyau, g.Lumiere = "NoirMetal", "Graphite", "Rouge"
+	g.Chassis, g.Turbos, g.Blindage = "Arachnide", "Standard", "Standard"
+	g.Coque, g.Noyau, g.Lumiere, g.Laser = "NoirMetal", "Graphite", "Rouge", "Rouge"
 	return g
 end
 
 -- Pièces 3D à monter (tools/modeles/modifs.py) : modèle, et segment du robot qui les porte.
 Modifs.Montages = {
-	Canon = { Obusier = { { "Obusier", "Canon" } }, Mitrailleur = { { "Mitrailleur", "Canon" }, { "MitrailleurBarillet", "Canon" } }, Cryo = { { "Cryo", "Canon" } } },
+	Canon = {
+		Obusier = { { "Obusier", "Canon" } }, Mitrailleur = { { "Mitrailleur", "Canon" }, { "MitrailleurBarillet", "Canon" } }, Cryo = { { "Cryo", "Canon" } },
+		Autocanon = { { "Autocanon", "Canon" } }, Pompe = { { "Pompe", "Canon" } }, Precision = { { "Precision", "Canon" } },
+	},
 	Turbos = { Reacteurs = { { "Reacteurs", "Corps" } }, Propulseurs = { { "Propulseurs", "Corps" } }, Verins = { { "Verins", "Tibia" } } },
 	Blindage = { Lourd = { { "Epaule", "Cuisse" }, { "Plastron", "Corps" } }, Pointes = { { "Pointes", "Cuisse" }, { "Herse", "Corps" } } },
 } :: { [string]: { [string]: { { string } } } }
+-- Ce que chaque robot a de différent (tools/modeles/chassis.py) : ses pièces, montées à la place de celles de l'arachnide (`Cache`, des
+-- motifs de noms). `Pince` : celles des deux grandes pattes de devant, sauf si elles portent un outil.
+Modifs.PiecesChassis = {
+	Scorpion = {
+		Corps = { { "ScorpionTete", "Tete" }, { "ScorpionSocle", "Corps" }, { "ScorpionQueue", "Corps" } },
+		Patte = { { "ScorpionCuisse", "Cuisse" }, { "ScorpionTibia", "Tibia" } },
+		Pince = { { "ScorpionGant", "Pince" }, { "ScorpionExt", "Pince" }, { "ScorpionInt", "Pince" } },
+	},
+	Crabe = {
+		Corps = { { "CrabeTete", "Tete" }, { "CrabeSocle", "Corps" }, { "CrabeVolet", "Corps" } },
+		Patte = { { "CrabeCuisse", "Cuisse" }, { "CrabeTibia", "Tibia" } },
+		Pince = { { "CrabeGant", "Pince" }, { "CrabeExt", "Pince" }, { "CrabeInt", "Pince" } },
+	},
+} :: { [string]: { Corps: { { string } }, Patte: { { string } }, Pince: { { string } } } }
+Modifs.Cache = { "^Tete_Coque$", "^Tete_Phares$", "^Tete_Lumiere$", "_Cuisse_Coque$", "_Tibia_Coque$", "_Tibia_Lumiere$" }
+Modifs.Queues = { Penche = 0.24 } -- les deux queues du scorpion s'écartent de la vitre
+-- Volets du crabe : angle de chacun autour du corps (degrés ; un de chaque côté, sauf devant), et de combien il se dresse, fermé.
+Modifs.Volets = { { Angle = 0, Ferme = 1.45 }, { Angle = 47, Ferme = 1.45 }, { Angle = 94, Ferme = 1.25 }, { Angle = 137, Ferme = 1.25 } }
 -- L'armure du géant. La griffe remplace un outil : elle ne va que sur une pince.
 Modifs.Armure = {
 	Corps = { { "BossCrane", "Tete" }, { "BossCouronne", "Corps" }, { "BossGueule", "Corps" } },

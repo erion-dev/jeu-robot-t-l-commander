@@ -46,7 +46,9 @@ local ICONES = {
 	"Araignee", "Libre", "Duel", "Equipes", "Royale", "Roi", "Chacun", "Survie", "Touches", "Camera", "Viseur", "Son", "Equilibre", "Turbo", "Robot", "Serie",
 	"Fermer", "Aide", "Choisi", "Retour", "Emote", "Garage", "Peinture", "Pince", "Marteau", "Scie", "Foreuse", "Poing", "Fourche", "Main", "Musique", "Coupe",
 	"Tour", "Haltere", "Colere", "Dodo", "Montrer", "Assis", "Flocon", "Plume", "Pointes", "Verin", "Boss",
+	"Filet", "Harpon", "Carapace", "Scorpion", "Crabe", "Balles", "Cartouche", "Precision", "Eclair",
 }
+local COLONNES = 9 -- icônes par ligne dans l'image (tools/interface.py)
 local ARENES = { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare" }
 
 local function adresse(nom: string): string
@@ -127,7 +129,7 @@ end
 
 function Habillage.dessiner(image: ImageLabel, icone: string)
 	local i = (table.find(ICONES, icone) or error(`pas d'icône {icone}`)) - 1
-	image.ImageRectOffset = Vector2.new(i % 7 * 104 + 4, i // 7 * 104 + 4)
+	image.ImageRectOffset = Vector2.new(i % COLONNES * 104 + 4, i // COLONNES * 104 + 4)
 end
 
 -- `place` : le centre de l'icône.
@@ -348,8 +350,8 @@ function Habillage.grand(ecran: Vector2): number
 	return math.clamp(ecran.Y / 860, 1, 1.4)
 end
 
--- Les jauges du bas (équilibre, turbos, chaleur) : leur taille, leur échelle, et la hauteur qu'elles prennent en bas de l'écran.
-Habillage.Jauges = Vector2.new(324, 79)
+-- Les jauges du bas (équilibre, turbos, chaleur, capacité) : leur taille, leur échelle, et la hauteur qu'elles prennent en bas de l'écran.
+Habillage.Jauges = Vector2.new(324, 100)
 function Habillage.jauges(ecran: Vector2, tactile: boolean, reglage: number): (number, number)
 	local _, _, large = Habillage.doigt(ecran, reglage)
 	local k = if tactile then math.min(large / Habillage.Jauges.X, 0.85) else Habillage.grand(ecran)

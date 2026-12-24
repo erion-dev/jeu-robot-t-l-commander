@@ -257,6 +257,88 @@ def cryo():
     return p
 
 
+def douille(x, y, z, long=1.5, r=0.24):
+    """Une balle dans sa bande : la douille et l'ogive."""
+    return [(O, rond([(-0.75, r * 0.9), (-0.7, r), (0.25, r), (0.45, r * 0.62)], 10, "x", (x, y, z))), (S, rond([(0.4, r * 0.55), (0.75, r * 0.5), (1.05, r * 0.12)], 10, "x", (x, y, z)))]
+
+
+def autocanon():
+    """Deux tubes jumelés dans un carter blindé, un tambour dessous et sa bande de balles."""
+    p = Piece()
+    p(C, prisme([(-1.75, -0.75), (-1.35, -1.25), (1.35, -1.25), (1.75, -0.75), (1.75, 0.75), (1.35, 1.25), (-1.35, 1.25), (-1.75, 0.75)], 6.2, 8.9, "y", 0.12))
+    p(H, bloc(-1.2, 1.2, 6.7, 8.5, 1.2, 1.42, 0.06))
+    p(O, prisme([(-1.82, -0.8), (-1.4, -1.32), (1.4, -1.32), (1.82, -0.8), (1.82, 0.8), (1.4, 1.32), (-1.4, 1.32), (-1.82, 0.8)], 8.15, 8.45, "y", 0.04))
+    for s in (-1, 1):
+        tube = [(8.6, 0.42), (12.2, 0.42), (12.3, 0.62), (13.7, 0.62), (13.85, 0.5), (13.85, 0.27), (13.2, 0.27)]
+        p(N, rond(tube[:5] + [(13.85, 0.1)], 16, "y", (s * 0.86, 0, 0)))
+        p(K, rond([(13.8, 0.2), (13.9, 0.27), (13.94, 0.1)], 12, "y", (s * 0.86, 0, 0)))
+        for y in (9.4, 10.2, 11.0):  # manchon ajouré
+            p(S, rond([(y - 0.18, 0.44), (y - 0.13, 0.6), (y + 0.13, 0.6), (y + 0.18, 0.44)], 14, "y", (s * 0.86, 0, 0)))
+        for a in range(4):  # évents du frein de bouche
+            p(K, va(tourne(bloc(-0.1, 0.1, 12.65, 13.35, 0.58, 0.66, 0.02), a * TAU / 4 + TAU / 8, "y"), s * 0.86))
+    p(C, bloc(-1.5, 1.5, 10.55, 10.75, -0.75, 0.75, 0.06), bloc(-1.5, 1.5, 12.0, 12.2, -0.72, 0.72, 0.06))
+    # Tambour, sous la culasse.
+    p(N, rond([(-1.15, 1.25), (-1.0, 1.55), (1.0, 1.55), (1.15, 1.25)], 20, "x", (0, 4.2, -2.0)))
+    for x in (-0.55, 0.55):
+        p(C, rond([(x - 0.16, 1.5), (x - 0.12, 1.68), (x + 0.12, 1.68), (x + 0.16, 1.5)], 20, "x", (0, 4.2, -2.0)))
+    p(O, rond([(1.12, 0.75), (1.28, 0.7), (1.34, 0.4)], 16, "x", (0, 4.2, -2.0)), rond([(-1.34, 0.4), (-1.28, 0.7), (-1.12, 0.75)], 16, "x", (0, 4.2, -2.0)))
+    for k in range(6):
+        t = k / 5
+        for classe, m in douille(-0.15, 5.3 + 1.7 * t, -1.35 + 0.75 * t * t, r=0.25):
+            p(classe, m)
+    p.luit(bloc(-0.9, 0.9, 6.02, 6.24, -0.12, 0.12, 0.04), bloc(-0.35, 0.35, 7.0, 8.0, 1.4, 1.5, 0.04))
+    return p
+
+
+def pompe():
+    """Gros tube court à bouche évasée, garde coulissante et cartouches sur le flanc."""
+    p = Piece()
+    p(C, rond([(5.4, 0.95), (5.6, 1.4), (7.8, 1.4), (8.0, 1.15)], 20, "y"))
+    p(N, couronne([(7.8, 0.8), (7.8, 1.12), (11.6, 1.12), (12.0, 1.35), (13.3, 1.85), (13.5, 1.75), (13.3, 1.5), (12.3, 1.05), (11.6, 0.8)], 24, "y"))
+    p(O, couronne([(12.9, 1.66), (12.95, 1.8), (13.25, 1.93), (13.3, 1.8)], 24, "y"))
+    p(K, *[tourne(prisme([(-0.16, 11.9), (0.16, 11.9), (0.22, 12.9), (-0.22, 12.9)], 1.28, 1.72, "z", 0.03), a * TAU / 8, "y") for a in range(8)])
+    # Tube à cartouches et garde striée, dessous.
+    p(S, rond([(5.0, 0.4), (5.2, 0.55), (11.2, 0.55), (11.5, 0.35)], 14, "y", (0, 0, -1.75)))
+    p(H, rond([(8.0, 0.7), (8.15, 0.95), (10.5, 0.95), (10.65, 0.7)], 14, "y", (0, 0, -1.75)))
+    for y in np.arange(8.45, 10.4, 0.42):
+        p(N, rond([(y - 0.08, 0.9), (y - 0.05, 1.03), (y + 0.05, 1.03), (y + 0.08, 0.9)], 14, "y", (0, 0, -1.75)))
+    p(C, bloc(-0.42, 0.42, 10.9, 11.4, -2.0, -0.9, 0.08), bloc(-0.45, 0.45, 5.5, 6.3, -2.1, -0.9, 0.08))
+    p(N, bloc(-0.28, 0.28, 5.9, 11.5, 1.08, 1.5, 0.06))  # rail
+    for y in np.arange(6.3, 11.3, 0.6):
+        p(S, bloc(-0.34, 0.34, y, y + 0.28, 1.46, 1.62, 0.03))
+    for s in (-1, 1):  # cartouches en réserve
+        p(N, bloc(*sorted((s * 1.35, s * 1.62)), 5.6, 7.9, -0.75, 0.75, 0.05))
+        for k in range(4):
+            q = (s * 1.86, 5.95 + k * 0.54, 0)
+            p(O, rond([(-0.72, 0.2), (-0.68, 0.24), (-0.3, 0.24), (-0.26, 0.21)], 10, "z", q))
+            p(C, rond([(-0.28, 0.215), (0.6, 0.215), (0.68, 0.14)], 10, "z", q))
+    p.luit(couronne([(12.05, 0.55), (12.05, 0.98), (12.25, 0.98), (12.25, 0.55)], 20, "y"))
+    return p
+
+
+def precision():
+    """Long rail : deux mâchoires qui guident une balle, des bobines, une lunette."""
+    p = Piece()
+    p(C, prisme([(-1.15, -0.5), (-0.7, -1.2), (0.7, -1.2), (1.15, -0.5), (1.15, 0.6), (0.7, 1.15), (-0.7, 1.15), (-1.15, 0.6)], 5.2, 8.2, "y", 0.12))
+    for s in (-1, 1):
+        rail = [(7.8, -0.55), (15.6, -0.42), (16.6, -0.1), (16.6, 0.2), (15.8, 0.62), (7.8, 0.75)]
+        p(N, prisme(rail, *sorted((s * 0.42, s * 0.86)), "x", 0.06))
+        p(C, prisme([(8.6, -0.3), (12.6, -0.22), (13.0, 0.1), (12.6, 0.45), (8.6, 0.5)], *sorted((s * 0.84, s * 1.02)), "x", 0.04))
+        p(O, prisme([(14.4, -0.25), (15.0, -0.22), (15.25, 0.4), (14.65, 0.42)], *sorted((s * 0.84, s * 0.95)), "x", 0.02))
+        p.luit(prisme([(8.4, 0.02), (15.4, 0.06), (15.4, 0.2), (8.4, 0.2)], *sorted((s * 0.34, s * 0.44)), "x", 0.0))
+    for y in (8.7, 10.3, 11.9, 13.5):  # bobines
+        p(N, couronne([(y - 0.3, 0.92), (y - 0.3, 1.15), (y - 0.2, 1.24), (y + 0.2, 1.24), (y + 0.3, 1.15), (y + 0.3, 0.92)], 8, "y"))
+        p(S, *[tourne(bloc(-0.12, 0.12, y - 0.12, y + 0.12, 1.2, 1.34, 0.03), a * TAU / 4, "y") for a in range(4)])
+    # Lunette.
+    p(H, rond([(4.6, 0.45), (4.75, 0.62), (5.5, 0.62), (5.8, 0.42), (7.6, 0.42), (7.9, 0.66), (8.9, 0.66), (9.0, 0.5)], 16, "y", (0, 0, 2.15)))
+    p(N, bloc(-0.22, 0.22, 5.9, 6.3, 1.05, 1.85, 0.05), bloc(-0.22, 0.22, 7.2, 7.6, 1.05, 1.85, 0.05))
+    p.luit(rond([(8.92, 0.42), (9.02, 0.5), (9.06, 0.2)], 14, "y", (0, 0, 2.15)))
+    # Chargeur et contrepoids.
+    p(N, prisme([(5.6, -1.1), (7.4, -1.1), (7.1, -2.9), (5.3, -2.9)], -0.45, 0.45, "x", 0.08))
+    p(O, prisme([(5.42, -2.4), (7.18, -2.4), (7.12, -2.7), (5.37, -2.7)], -0.5, 0.5, "x", 0.03))
+    return p
+
+
 # ---- Turbos
 
 def reacteurs():
@@ -635,7 +717,8 @@ def manche():
 PIECES = (("Marteau", marteau), ("Scie", scie), ("ScieLame", lame), ("Foreuse", foreuse), ("ForeuseForet", foret), ("Poing", poing), ("Fourche", fourche),
           ("Obusier", obusier), ("Mitrailleur", mitrailleur), ("MitrailleurBarillet", barillet), ("Cryo", cryo),
           ("Reacteurs", reacteurs), ("Propulseurs", propulseurs), ("Verins", verins),
-          ("Epaule", epaule), ("Plastron", plastron), ("Pointes", pointes), ("Herse", herse), ("Poste", poste), ("PosteManche", manche), ("Vitre", vitre))
+          ("Epaule", epaule), ("Plastron", plastron), ("Pointes", pointes), ("Herse", herse), ("Poste", poste), ("PosteManche", manche), ("Vitre", vitre),
+          ("Autocanon", autocanon), ("Pompe", pompe), ("Precision", precision))
 AXES = {"ScieLame": LAME, "ForeuseForet": FORET, "MitrailleurBarillet": BARILLET, "PosteManche": MANCHE}
 
 

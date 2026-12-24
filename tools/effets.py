@@ -53,6 +53,17 @@ ecrire("Volute", nuage * .95, np.dstack([g] * 3))
 # Faisceau : profil d'un rayon, identique sur toute la longueur (en travers : de haut en bas).
 ecrire("Faisceau", np.repeat((np.exp(-(y[:, :1] / .3) ** 2) * pas(1, .75, np.abs(y[:, :1]))), 64, 1))
 
+# Chaîne : un maillon de face et un de profil, qui se répètent dans la longueur (de gauche à droite).
+l, h = 128, 64
+yy, xx = np.mgrid[0:h, 0:l]
+u, v = (xx + .5) / l, ((yy + .5) / h - .5) * 2
+def maillon(centre, demi, large, epais):
+    d = np.hypot(np.maximum(np.abs((u - centre + .5) % 1 - .5) * 4 - demi, 0), v * .98)
+    return pas(large, large - .1, d) * pas(epais - .1, epais, d)
+face, profil = maillon(.25, .62, .8, .42), pas(.3, .2, np.abs(v)) * pas(.36, .33, np.abs((u - .75 + .5) % 1 - .5))
+relief = np.clip(.72 - .5 * v, .35, 1)
+ecrire("Chaine", np.maximum(face, profil), np.dstack([np.where(profil > face, relief * 1.1, relief)] * 3))
+
 # Cratère vu de dessus : sol brisé en plaques, enfoncées vers le centre, et fissures droites qui partent du bord.
 n = 1024
 x, y, r, a = grille(n)

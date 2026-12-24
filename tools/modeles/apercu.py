@@ -18,6 +18,7 @@ for x in ("poses", "dossier"): a.add_argument(x)
 a.add_argument("--images"); a.add_argument("--vue", default="persp"); a.add_argument("--res", type=int, default=700)
 a.add_argument("--qualite", type=int, default=16); a.add_argument("--cadre", type=float, default=17); a.add_argument("--part", default="0/1"); a.add_argument("--schema", action="store_true")
 a.add_argument("--modifs", default="", help="pièces de Modifs.glb à monter : Marteau:1,Scie:2,Obusier,Epaule,Poste")
+a.add_argument("--chassis", default="", help="Scorpion ou Crabe, au lieu de l'arachnide ; Crabe:1 : carapace fermée")
 a.add_argument("--vitre", type=int, default=100, help="ce qui reste de la vitre du poste, en pour cent (avec Vitre dans --modifs)")
 a.add_argument("--teintes", default="", help="couleurs du garage, 0 à 255 : Coque=40/92/196,Noyau=38/52/96,Lumiere=40/215/255 ; métallisée : Coque=255/186/58/m")
 a = a.parse_args()
@@ -113,6 +114,32 @@ for fichier in ("Modifs", "Boss") if a.modifs else ():
         if sur == "Pince" and fichier == "Modifs":  # l'outil remplace les mâchoires
             for o in [o for o, s2, q, _ in objs if q == pattes[0] and re.search("_Pince_(Int|Ext)", o.name)]:
                 objs = [x for x in objs if x[0] is not o]; bpy.data.objects.remove(o)
+    for o in neufs.values(): bpy.data.objects.remove(o)
+# châssis : mêmes places que dans RobotPieces (Modifs.PiecesChassis)
+if a.chassis:
+    nom, ferme = (a.chassis.split(":") + ["0"])[:2]; ferme = float(ferme)
+    avant = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Chassis.glb"))
+    neufs = {o.name: o for o in bpy.data.objects if o not in avant}
+    texte = open(os.path.join(ROOT, "src/shared/Robots/ChassisFiche.luau"), encoding="utf-8").read()
+    axes = {n: Vector([float(x) for x in v.split(",")]) for n, v in re.findall(r"(\w+) = Vector3.new\(([^)]*)\),\n", texte[:texte.index("Pieces")])}
+    for o in [o for o, s2, q, _ in objs if re.search("^(Tete_Coque|Tete_Phares|Tete_Lumiere|._Cuisse_Coque|._Tibia_Coque|._Tibia_Lumiere)", o.name) or (q is not None and q < 2 and "_Pince_" in o.name)]:
+        objs = [x for x in objs if x[0] is not o]; bpy.data.objects.remove(o)
+    mm = texture("Chassis/Tout", TEINTES.get("Coque")) or M["Coque"]
+    for n, seg, c in re.findall(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', texte):
+        if not seg.startswith(nom): continue
+        genre = seg[len(nom):]; sur = {"Tete": "Tete", "Cuisse": "Cuisse", "Tibia": "Tibia", "Gant": "Pince", "Ext": "Pince", "Int": "Pince"}.get(genre, "Corps")
+        d = neufs[n].data; d.materials.clear(); d.materials.append(M["Accent"] if n.endswith("Lumiere") else mm)
+        centre = B @ Matrix.Translation(Vector([float(x) for x in c.split(",")])) @ B.inverted()
+        places = [Matrix()]
+        if genre == "Queue": places = [B @ Matrix.Translation(Vector((s2 * axes["Queue"].x, axes["Queue"].y, axes["Queue"].z))) @ B.inverted() @ Matrix.Rotation(s2 * .24, 4, "Y") for s2 in (1, -1)]
+        if genre == "Volet":
+            places = []
+            for k, deg in enumerate((0, 47, 94, 137)):
+                for s2 in (1, -1) if deg else (1,):
+                    v = axes[f"Volet{k}"]
+                    places.append(B @ Matrix.Translation(Vector((s2 * v.x, v.y, v.z))) @ B.inverted() @ Matrix.Rotation(-s2 * math.radians(deg), 4, "Z") @ Matrix.Rotation(ferme * (1.45 if deg < 90 else 1.25), 4, "X"))
+        for q in range(8) if sur in ("Cuisse", "Tibia") else (0, 1) if sur == "Pince" else (None,):
+            for pl in places: objs.append((lien(n, d), sur + ("D" if q is not None else ""), q, pl @ centre))
     for o in neufs.values(): bpy.data.objects.remove(o)
 # turbos et voyants du canon : mêmes places que dans RobotPieces
 import bmesh

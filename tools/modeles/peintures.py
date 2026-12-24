@@ -5,7 +5,7 @@
   python3 tools/envoyer_modele.py --nues        les envoie sur Roblox
   python3 tools/envoyer_modele.py --chromes     celles des couleurs métallisées
 """
-import json, os, struct
+import json, os, struct, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -13,8 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TEXTURES = os.path.join(ROOT, "assets", "textures")
 
 
-def triangles(nom):
-    """Triangles dépliés de chaque pièce du modèle : [(nom de la pièce, uv (n, 3, 2))]."""
+def triangles(nom, normales=False):
+    """Triangles dépliés de chaque pièce du modèle : [(nom de la pièce, uv (n, 3, 2))] ; avec leurs normales (n, 3, 3), Y en haut."""
     with open(os.path.join(ROOT, "assets", "models", f"{nom}.glb"), "rb") as f:
         f.read(12)
         n, _ = struct.unpack("<II", f.read(8))
@@ -36,7 +36,9 @@ def triangles(nom):
         if "mesh" in noeud:
             for p in g["meshes"][noeud["mesh"]]["primitives"]:
                 if "TEXCOORD_0" in p["attributes"]:
-                    sortie.append((noeud["name"], lire(p["attributes"]["TEXCOORD_0"])[lire(p["indices"])[:, 0]].reshape(-1, 3, 2)))
+                    rang = lire(p["indices"])[:, 0]
+                    uv = lire(p["attributes"]["TEXCOORD_0"])[rang].reshape(-1, 3, 2)
+                    sortie.append((noeud["name"], uv, lire(p["attributes"]["NORMAL"])[rang].reshape(-1, 3, 3)) if normales else (noeud["name"], uv))
     return sortie
 
 
@@ -67,25 +69,47 @@ def nue(nom, jeu, garde, clair, mecaniques):
     print(f"{nom}_{jeu} : coques {np.median(sortie[(part > 0.9) & (m < 0.5)]):.0f}", f"mécanique {np.median(sortie[m > 0.5]):.0f}" if mecaniques else "")
 
 
-def chrome(nom, jeu):
-    """Version polie, pour l'or et les autres couleurs métallisées : claire, tout en métal, lisse. Joints et rayures restent un peu."""
+# Reflet peint d'un métal poli, selon l'inclinaison de la surface (-1 : dessous, 1 : dessus) : ciel clair, ligne d'horizon sombre et nette,
+# puis la lumière renvoyée par le sol. Dans une carte fermée ou sur un téléphone, Roblox n'a presque rien à refléter : sans lui, l'or est mat.
+REFLET = ((-1, .62), (-.62, .82), (-.3, 1.0), (-.12, .84), (-.03, .54), (.08, .6), (.22, .98), (.45, 1.0), (.72, 1.0), (1, .95))
+
+
+def reflets(nom, large, garde):
+    fond = Image.new("L", (large, large), 215)
+    dessin = ImageDraw.Draw(fond)
+    for piece, uv, n in triangles(nom, True):
+        if garde(piece):
+            m = n.mean(1)
+            m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-6)
+            v = np.interp(m[:, 1] + .07 * m[:, 0], *zip(*REFLET))
+            for t, gris in zip(uv * large, (v * 255).astype(int)):
+                dessin.polygon([tuple(p) for p in t], fill=int(gris), outline=int(gris))
+    return np.asarray(fond.filter(ImageFilter.GaussianBlur(large / 900)), np.float32) / 255
+
+
+def chrome(nom, jeu, garde=lambda p: True):
+    """Version polie, pour l'or et les autres couleurs métallisées : claire, en métal, très lisse. Joints et rayures restent un peu."""
     def lire(genre):
         return np.asarray(Image.open(os.path.join(TEXTURES, f"{nom}_{jeu}_{genre}.png")).convert("L"), np.float32) / 255
 
     def ecrire(genre, x):
         Image.fromarray(np.stack([(x * 255).clip(0, 255).astype(np.uint8)] * 3, axis=2)).save(os.path.join(TEXTURES, f"{nom}_{jeu}_Chrome_{genre}.png"))
     x = lire("Nue_Couleur") / .96
-    ecrire("Couleur", .97 * x ** .5)
-    ecrire("Metal", np.full_like(lire("Metal"), 1))
-    ecrire("Rugosite", .1 + .32 * lire("Rugosite"))
+    ecrire("Couleur", 1.06 * x ** .28 * reflets(nom, x.shape[0], garde))
+    ecrire("Metal", np.full_like(lire("Metal"), .82))  # un peu de sa propre couleur reste, même sans rien autour à refléter
+    ecrire("Rugosite", .05 + .16 * lire("Rugosite"))
     print(f"{nom}_{jeu} : version polie")
 
 
 if __name__ == "__main__":
     def patte(p):
         return p.startswith(("D_", "G_"))
-    nue("Arachnide", "Tronc", lambda p: not patte(p), 1.45, True)
-    nue("Arachnide", "Pattes", patte, 1.45, True)
-    nue("Modifs", "Tout", lambda p: True, 1.6, False)
-    for nom, jeu in (("Arachnide", "Tronc"), ("Arachnide", "Pattes"), ("Modifs", "Tout")):
-        chrome(nom, jeu)
+    if "--chromes" not in sys.argv:  # seulement les versions polies
+        nue("Arachnide", "Tronc", lambda p: not patte(p), 1.45, True)
+        nue("Arachnide", "Pattes", patte, 1.45, True)
+        nue("Modifs", "Tout", lambda p: True, 1.6, False)
+        nue("Chassis", "Tout", lambda p: True, 1.6, False)
+    chrome("Arachnide", "Tronc", lambda p: not patte(p))
+    chrome("Arachnide", "Pattes", patte)
+    chrome("Modifs", "Tout")
+    chrome("Chassis", "Tout")

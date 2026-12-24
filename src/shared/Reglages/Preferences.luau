@@ -58,6 +58,7 @@ Preferences.Actions = {
 	{ Cle = "Dash", Texte = "Foncer (dash)", Clavier = "Q", Manette = "ButtonB" }, -- Q : par sa place, la touche A d'un clavier français
 	{ Cle = "Sprint", Texte = "Courir (maintenir)", Clavier = "LeftShift", Manette = "ButtonR1" },
 	{ Cle = "Mode", Texte = "Changer de laser", Clavier = "C", Manette = "DPadRight" },
+	{ Cle = "Capacite", Texte = "Capacité du robot", Clavier = "R", Manette = "ButtonR3" },
 	{ Cle = "Grenade", Texte = "Grenade", Clavier = "T", Manette = "DPadUp" },
 	{ Cle = "Remettre", Texte = "Remettre une patte, piloter une carcasse", Clavier = "G", Manette = "DPadDown" },
 	{ Cle = "Emote", Texte = "Émotes", Clavier = "V", Manette = "ButtonY" },
