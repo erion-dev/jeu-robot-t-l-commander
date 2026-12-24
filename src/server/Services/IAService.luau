@@ -462,6 +462,9 @@ local function penser(p: Pilote, dt: number)
 	if #p.Carte.Laves > 0 and not p.Conduite.Turbo.Air then
 		voulu = Pieges.bord(p.Carte, moi - centre - Vector3.new(0, Arachnide.Racine.Hauteur, 0), voulu) or voulu -- ça brûle : dehors
 	end
+	if p.Carte.Train and n.Allure >= 1 and not p.Conduite.Turbo.Air then
+		voulu = Pieges.ecart(p.Carte, moi - centre, voulu, workspace:GetServerTimeNow()) or voulu -- le train : pas le robot le plus facile
+	end
 	-- Loin de là où il va, il court comme un joueur ; pas le plus facile. Une fois parti, il court jusqu'à être tout près.
 	local reste = if vers3 then ((vers3 - moi) * Vector3.new(1, 0, 1)).Magnitude else 0
 	local court = if traque then reste > 7 else n.Allure >= 1 and reste > (if p.Conduite.Court then 16 else 26)

@@ -385,6 +385,16 @@ for _, mode in Modes.Liste do
 	local grands: { string } = {}
 	local casses = 0
 	local debout, brule = 0, 0 -- secondes de tous les robots, et celles passées dans la lave
+	local trains = 0 -- robots fauchés par le train
+	local annoncer = serveur.annonce
+	serveur.annonce = function(nom, genre, ou, touches, ...)
+		if nom == "PiegeVu" and genre == "Train" and ou == nomCarte then
+			trains += #touches
+		end
+		if annoncer then
+			annoncer(nom, genre, ou, touches, ...)
+		end
+	end
 	local rage: number?, reste = nil, "" -- du géant : quand il enrage, ce qui lui reste
 	local function regarder()
 		for _, id in { joueurs[1].UserId, 999 } do
@@ -443,6 +453,10 @@ for _, mode in Modes.Liste do
 	if #Liste.Cartes[nomCarte].Laves > 0 then
 		print(`   dans la lave : {math.round(brule / debout * 1000) / 10} % du temps`)
 	end
+	if Liste.Cartes[nomCarte].Train then
+		print(`   le train : {trains} touchés, {math.round(duree / Liste.Cartes[nomCarte].Train.Toutes)} passages`)
+	end
+	serveur.annonce = annoncer
 	print(`   à pied : {morts} fois tué, {montees} carcasses, {math.round(attente)} s au plus, {math.round(delaisse)} s avec un joueur pour chasseur`)
 	assert(attente < 60, `{mode.Nom} : {attente} s à pied`)
 	morts, montees, attente, delaisse = 0, 0, 0, 0
@@ -471,6 +485,7 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 	assert(#serveur.robots() == combien, "le robot IA est encore là")
 	local HAUT = Vector3.new(0, 4.2, 0)
 	local longs, nombre = 0, 0
+	local portee = if carte.Glisse then 32 else 20 -- sur la glace, il glisse encore après l'élan
 	for _, pattes in { "99999999", "90909000" } do
 		for _, retard in { 0, 0.1, 0.25, 0.4 } do
 			for _, devant in { "personne", "adversaire", "allié" } do
@@ -485,8 +500,8 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 				local sens = nil
 				for a = 0, 6.2, 0.1 do
 					local vers = Vector3.new(math.sin(a), 0, math.cos(a))
-					local arrive = lieu.Murs:aller(de, de + vers * 27, Murs.Robot)
-					if (arrive - de):Dot(vers) > 26.9 then
+					local arrive = lieu.Murs:aller(de, de + vers * (portee + 7), Murs.Robot)
+					if (arrive - de):Dot(vers) > portee + 6.9 then
 						sens = vers
 						break
 					end
@@ -523,7 +538,7 @@ if not choisi or choisi == "Tous" or choisi == "Elans" then
 				local perdu = avant - (if cible then cible:GetAttribute("Corps") else 0)
 				if devant == "personne" then
 					assert(recul < 0.5, `{cas} : le serveur le ramène de {recul} studs`)
-					assert(loin > 10 and loin < 20, `{cas} : dash de {loin} studs`)
+					assert(loin > 10 and loin < portee, `{cas} : dash de {loin} studs`)
 					longs += loin
 					nombre += 1
 				else

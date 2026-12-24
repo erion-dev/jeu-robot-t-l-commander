@@ -28,13 +28,13 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau`, `surchauffe.test.luau`, `demolition.test.luau`, `geant.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau`, `surchauffe.test.luau`, `demolition.test.luau`, `geant.test.luau`, `chasse.test.luau`, `pieges.test.luau`, `capacites.test.luau`, `equilibre.test.luau`, `effets.test.luau` et `appareil.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
 ## Cartes
-- Un hangar (`Hangar`, où l'on arrive à pied) et six arènes : `Arene`, `Casse`, `Fonderie`, `Entrepot` (sous-sol de béton sans fin, création originale), `Abysses` (base au fond de l'océan) et
-  `Niveau0` (bureaux jaunes sans fin, création originale). Une carte = un module de `src/shared/Cartes/`
+- Un hangar (`Hangar`, où l'on arrive à pied) et huit arènes : `Arene`, `Casse`, `Fonderie`, `Entrepot` (sous-sol de béton sans fin, création originale), `Abysses` (base au fond de l'océan),
+  `Niveau0` (bureaux jaunes sans fin, création originale), `Banquise` (brise-glace pris dans la glace) et `Gare` (métro abandonné). Une carte = un module de `src/shared/Cartes/`
   écrit avec `Plan` (pur) : blocs, pièces du décor, robots géants, lampes, départs, places de pilotes, largages d'armes, ambiance. L'ajouter
   aussi dans `Liste` et, pour y aller, donner un portail au hangar.
 - Taille : arènes doublées deux fois à la demande de l'utilisateur, 135 000 à 175 000 studs² où marcher. Les éléments doivent grandir avec elles, sinon ils semblent trop petits.
@@ -47,11 +47,17 @@
   `murs.test.luau` lance des centaines de dashs et de parties du vrai code dans chaque carte ; à relancer dès qu'on touche au mouvement ou à une carte, avec plusieurs tirages (3e argument) : les
   cas rares ne sortent qu'une fois sur des milliers. Deux règles en viennent : un corps bien placé ne prend jamais une sortie plus lointaine que son pas (elle est de l'autre côté du mur), et un
   robot qui retombe entre deux murs trop proches reste posé dessus (`Conduite`).
+- Particularités (demande de l'utilisateur : une par arène, dite dans le vote et à l'arrivée par `Texte`). Règles dans `Cartes/Pieges` (pur, le même calcul pour le serveur, la conduite et les écrans) :
+  tremplins (Arene), barils qui explosent (Casse), lave qui brûle (Fonderie), panne de courant (Entrepot), eau (Abysses), passages d'un mur à l'autre (Niveau0), glace (Banquise, `Glisse`), métro
+  (Gare, `Train`). `PiegeService` décide des dégâts, `PiegesController`, `TrainController` et `EffetsCarte` montrent. Panne et train suivent l'heure du serveur. Les robots IA évitent la lave et la voie.
+  Nouvelle arène : lui en donner une, son portail (`PORTAILS`), sa photo (`Habillage.ARENES`, `tools/interface.py --photos`) et, si besoin, son lot de pièces (`banquise.py`, `gare.py`). `pieges.test`.
+- `Toits` : deux hauteurs de plafond (Entrepot, Niveau0). Choix de l'utilisateur : le haut plafond seulement en combat de boss, bas le reste du temps (`Plan.lever`, attribut `Leve`, `DecorController`).
+- `Sol` (Neige, Terre, Eau, Moquette) : couleur de la poussière et bruit des pas. `Ambiance.Echo` : écho du lieu (`SonController.ambiance`) ; `Ambiance.Rayons` : rayons du soleil.
 - `Eau` : carte sous l'eau (`Turbo.Eau` : sauts plus hauts et chutes plus lentes ; lumière, reflets et bulles par `DecorController.noyer`). Décor des abysses : `tools/modeles/abysse.py`, puis
   `envoyer_modele.py Abysse`. Ce qui nage (baleine, poissons) et leurs queues : `Cartes/Nage.luau` (pur). Dans `Plan`, une « Queue » se pose juste après son corps.
 - `Carte.Zone` : centre du cercle à tenir (mode Roi de la zone), libre sur 10 studs. Il faut au moins 12 places pour poser des robots (départs et largages). Vérifié par `partie.test`.
 - `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; un tube haut éclaire jusqu'au sol grâce à `DESCENTE`
-  (`DecorController` : Roblox n'éclaire pas à plus de 60 studs), et ne tombe jamais avec le décor. L'Entrepôt et le Niveau 0 sont très hauts, à la demande de l'utilisateur ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : bruit de fond (un nom de `Sons`).
+  (`DecorController` : Roblox n'éclaire pas à plus de 60 studs), et ne tombe jamais avec le décor ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : bruit de fond (un nom de `Sons`).
 - Hauteurs (testées) : un robot passe par-dessus jusqu'à 2,6 studs (`Plan.Marche`) ; un abri fait 4,6 ou plus (`Plan.Couvert`) ; rien entre les deux.
 - `CarteService` (serveur) construit tout dans `workspace.Arene.<carte>`, à 3000 studs l'une de l'autre, et déplace les joueurs (attribut `Carte`
   du joueur et des robots ; portails, événement `RetourHangar`). Un robot n'existe que dans une arène. Les pièces du décor y sont des boîtes
@@ -74,6 +80,7 @@
 - Tous les sons passent par `SonController` (groupe `PreferencesController.sons()`, volume). Sensibilité du stick et du doigt : `Regard`.
 - Viseur : `Viseur` (pur, testé) donne le dessin de chaque forme, le code à partager (`MR1...`), le hasard et la lecture d'un lien d'image ; `Reticule` le montre, en jeu
   et dans le menu. Nouvelle forme, couleur ou option : toujours à la fin des listes (`Formes`, `Couleurs`, `ORDRE`), sinon les codes déjà donnés changent de sens.
+  Trois viseurs gardés par joueur (`ViseursGardes`), modèles tout faits, couleur sur un ennemi, halo, contour, pulsation, recul.
   Image d'un joueur : montrée par `rbxthumb` (un décal ne marche pas avec `rbxassetid`), vérifiée par `mettreImage`, vue par lui seul ; un point la remplace tant qu'elle n'est
   pas là. Galerie : `tools/viseurs.py` puis `envoyer_modele.py --viseurs`.
 - Menu sans Studio : `dev/tests/menu.test.luau` fait tourner le vrai code sur un faux écran (`lib/ecran`) et appuie sur tout ; image avec `tools/apercu_menu.py`.
@@ -105,6 +112,13 @@
   garde le sien. Une patte reprise à un autre robot reste exactement la sienne : outil, blindage, couleurs (attribut `Patte<i>` : l'équipement d'où elle vient ; `pieces.test`). Un outil ne saisit rien : sans pince, on n'arrache pas. Nouvelle pièce : à la fin des listes, avec sa forme dans `modifs.py`, son icône et son texte.
 - Formes : `python3 tools/modeles/modifs.py` puis `envoyer_modele.py Modifs`. `RobotPieces` les monte. Les couleurs multiplient une peinture sans teinte (textures `_Nue`) ;
   les métallisées (`Teinte.Metal` : or, bronze...) une peinture polie (`_Chrome`, `peintures.py`, `envoyer_modele.py --chromes`). Le noir est un vrai noir (7, 7, 9).
+- Trois robots (`Modifs.Chassis`, emplacement « Robot » du garage), même squelette et même DA : l'arachnide lance un filet, le scorpion un harpon, le crabe ferme sa carapace (`Capacites`, pur ;
+  `CapaciteService` ; `CapaciteController` ; touche R, R3, SPÉCIAL au doigt). Formes : `python3 tools/modeles/chassis.py` (long : en tâche de fond) puis `envoyer_modele.py Chassis`. `capacites.test`.
+  Équilibre : `equilibre.test Chassis Scorpion Crabe 24 4` ; aucun ne doit gagner plus de deux duels sur trois. Pareil pour les canons.
+- Canons à balles : Autocanon, Pompe, Precision (`Balles` dans `Modifs.Canons`) ; les autres tirent au laser. Couleur des tirs : zone `Laser` des couleurs (« Tirs » au garage), pour le laser comme pour
+  les traçantes ; elle suit partout par `EffetsController.teinte`.
+- Métallisées : l'utilisateur les trouvait ternes. Les reflets sont peints dans la texture `_Chrome`, et `EclatController` promène une petite lampe entre la caméra et le robot : Roblox éclaire mal le métal
+  dans une carte fermée.
 - Garage : dans le hangar, à gauche (`Carte.Garage` : plateau et plaque au sol). `GarageController` montre sur chaque écran le robot de son joueur (modèle local `RobotGarage`, attributs
   `Film` et `Socle`), l'ouvre quand on marche sur la plaque ou par le bouton du haut, et garde le choix dans la préférence `Robot`. Il sert au prochain robot. Les robots IA en tirent
   un au hasard. `garage.test` appuie sur tout.
@@ -114,8 +128,9 @@
   que le robot bouge, agit ou est touché. Un robot IA fête une destruction. `emotes.test` : chaque pince arrive où elle doit, rien n'entre dans le sol, aucun saut.
 
 ## Interface
-- Tout l'écran a la DA du robot : acier sombre, coins coupés, liseré orange, bandes de danger. `Habillage` (client) est le seul endroit qui connaît les couleurs, les polices
-  (Sarpanch pour les titres, Titillium Web pour le reste ; Gotham n'existe plus chez Roblox), les plaques, boutons, jauges et icônes. Nouvel écran : passer par lui, jamais de
+- Tout l'écran a la DA du robot, en net : acier sombre uni, coins coupés, traits fins orange ; plus de boulons ni de bandes rayées (« plus beau, plus clean »). `Habillage` (client) est le seul endroit
+  qui connaît les couleurs, les polices (Rajdhani pour les titres, Barlow pour le reste, `grossir` règle la taille de chacune ; Gotham n'existe plus chez Roblox), les traits (`filet`), l'ouverture d'un menu
+  (`surgir`), le bruit des boutons (`Bruit`), les plaques, boutons, jauges et icônes. Nouvel écran : passer par lui, jamais de
   `Frame` ou de bouton nu.
 - Images : `python3 tools/interface.py` dessine `assets/interface/` (`--photos dossier` : vignettes des arènes), puis `envoyer_modele.py --interface [noms]`. `Schema` vient de
   `tools/modeles/apercu.py --schema`.
@@ -234,13 +249,15 @@
 - Clic gauche (R2, COUP) : bref = coup ; maintenu = la pince reste ouverte devant pour saisir (`CombatController.attaquer`). E et X aussi.
 - Pattes qui ne se croisent pas : garde côte à côte (`gestes`), pieds de chaque robot de son côté (`Voisins` dans
   `Demarche`), robots écartés de 9,5 studs (`Conduite.ecarter`). Mesuré dans `combat.test.luau`.
-- Effets : un éclat bref, une forme nette, un reste qui s'efface. Feu et fumée : planches de 64 images (`Anime`). `LEGER`
-  réduit sur téléphone. Secousse : `VisionController.secouer` (jamais de lacet ni de site). Textures de `tools/effets.py` envoyées par `tools/envoyer_modele.py --effets`. Pas de textures
+- Effets : un éclat bref, une forme nette, un reste qui s'efface. Feu et fumée : planches de 64 images (`Anime`). Recettes communes dans `EffetsController.Outils` (`gerbe` : traits brûlants, `dome` : bulle de
+  choc). `effets.test` les joue tous, vérifie qu'ils rangent tout et donne ce que chacun coûte. Arc rouge ou bleu autour du viseur (`VisionController.indiquer`) : d'où vient le coup. Secousse : `VisionController.secouer` (jamais de lacet ni de site). Textures de `tools/effets.py` envoyées par `tools/envoyer_modele.py --effets`. Pas de textures
   de particules de Roblox. Cratère : `EffetsController.atterrir`, visuel seulement (aucun effet sur la marche).
 - Choix de l'utilisateur : effets petits et fins, robot gris et non blanc (le blanc éblouissait). Seuls les anneaux qui montrent la
   portée d'une attaque ont leur vraie taille (`anneau`, `zone`).
 - Ombres : soleil à 15 h et `ShadowSoftness` dans `default.project.json` ; `OmbreController` ajoute des taches sous le corps et les pieds,
   car un téléphone ne calcule pas les vraies ombres ; les creux et dessous sont assombris dans la peinture.
+- Fluidité : `Appareil.leger()` dit si l'appareil peine (téléphone, ou images trop lentes pendant quelques secondes ; réglage « Effets visuels »). Tout nouvel effet s'en sert (`LEGER`, tenu à jour par
+  `Appareil.suivre`), et ne dessine pas ce qui est loin ou dans le dos (`visible`). Les robots loin ou derrière la caméra ne sont recalculés qu'une image sur deux ou trois.
 - Zones touchées : parts invisibles `ZoneTete` et `ZonePatte1` à `8`, soudées à la racine.
 - Sons : de vrais enregistrements (choix de l'utilisateur) de la bibliothèque Pro Sound Effects de Roblox, gratuite dans les jeux Roblox. Table `src/shared/Sons.luau` (couches, prises, volume,
   coupe) ; `SonController.jouer(nom, où, hauteur, force)`. `python3 tools/sons.py` vérifie ids et noms, `python3 tools/sons.py "mots"` cherche dans la bibliothèque. Jamais d'id inventé.

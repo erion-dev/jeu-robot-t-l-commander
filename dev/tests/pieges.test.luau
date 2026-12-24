@@ -224,6 +224,12 @@ for nom, c in Cartes do
 		assert(not nez or math.abs(nez) <= x.Course + x.Long + 1)
 	end
 	assert(annonce / 2 >= 3 and passe / 2 > 1.5 and passe / 2 < 9 and dehors == 0, `{nom} : train {passe / 2} s`)
+	-- Un robot IA quitte la voie quand le train s'annonce, et n'y descend pas.
+	local voie, quai = x.Cadre.Position + x.Cadre.LookVector * 2, x.Cadre.Position + x.Cadre.LookVector * (x.Large / 2 + 8)
+	local versVoie = -x.Cadre.LookVector
+	assert((Pieges.ecart(c, voie, versVoie, 0.5) :: Vector3):Dot(x.Cadre.LookVector) > 0.9, "il reste sur la voie")
+	assert(math.abs((Pieges.ecart(c, quai, versVoie, 0.5) :: Vector3):Dot(versVoie)) < 0.01, "il descend devant le train")
+	assert(not Pieges.ecart(c, quai, x.Cadre.LookVector, 0.5) and not Pieges.ecart(c, voie, versVoie, x.Toutes - 1), "il a peur pour rien")
 	local m = robot(c, x.Cadre.Position)
 	local cote = robot(c, x.Cadre.Position + x.Cadre.LookVector * (x.Large / 2 + 12))
 	serveur.avancer(Combat.Protection + 0.4)

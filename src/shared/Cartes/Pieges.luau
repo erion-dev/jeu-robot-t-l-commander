@@ -125,6 +125,23 @@ function Pieges.fauche(c: Plan.Carte, p: Vector3, t: number, large: number): boo
 	return math.abs(q.Z) < x.Large / 2 + large and q.Y < x.Haut and q.Y > -4 and devant > -large and devant < x.Long + large
 end
 
+-- Le train est annoncé, ou arrive : par où quitter la voie, ou longer le quai pour qui allait y descendre. nil : rien à craindre.
+function Pieges.ecart(c: Plan.Carte, p: Vector3, voulu: Vector3, t: number): Vector3?
+	local x = c.Train
+	local nez, sens, attente = Pieges.train(c, t)
+	if not x or not (nez or attente) then
+		return nil
+	end
+	local q, bord = x.Cadre:PointToObjectSpace(p), x.Large / 2 + 5
+	if nez and (nez - q.X) * sens > x.Long + 8 then
+		return nil -- il est passé
+	elseif math.abs(q.Z) < bord then
+		return -x.Cadre.LookVector * (if q.Z < 0 then -1 else 1)
+	end
+	local v = x.Cadre:VectorToObjectSpace(voulu)
+	return if math.abs(q.Z) < bord + 7 and v.Z * q.Z < 0 then x.Cadre.RightVector * v.X else nil
+end
+
 -- Vaut-il mieux ne pas marcher là ? Pour les robots IA.
 function Pieges.evite(c: Plan.Carte, p: Vector3): boolean
 	return Pieges.lave(c, p)
