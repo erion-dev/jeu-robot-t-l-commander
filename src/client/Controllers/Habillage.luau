@@ -348,6 +348,14 @@ function Habillage.grand(ecran: Vector2): number
 	return math.clamp(ecran.Y / 860, 1, 1.4)
 end
 
+-- Les jauges du bas (équilibre, turbos, chaleur) : leur taille, leur échelle, et la hauteur qu'elles prennent en bas de l'écran.
+Habillage.Jauges = Vector2.new(324, 79)
+function Habillage.jauges(ecran: Vector2, tactile: boolean, reglage: number): (number, number)
+	local _, _, large = Habillage.doigt(ecran, reglage)
+	local k = if tactile then math.min(large / Habillage.Jauges.X, 0.85) else Habillage.grand(ecran)
+	return k, (if tactile then 6 else 10) + Habillage.Jauges.Y * k
+end
+
 -- Échelle des scores du haut, et où commence ce qui vient dessous.
 function Habillage.scores(ecran: Vector2): (number, number)
 	local k = math.clamp(math.min(ecran.X / 900, ecran.Y / 536), 0.68, 1.3)

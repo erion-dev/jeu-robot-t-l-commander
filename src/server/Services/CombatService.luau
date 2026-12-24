@@ -4,6 +4,7 @@
 --   Tete, Corps, Equilibre (0 à 100), Pattes (un chiffre par patte), PattesPourcent (« 100,65,... »),
 --   Chute, Prise (tenu ou tenant), Tient (sa pince tient une patte ennemie), Tend (pince tendue), Bloque, Protege, Detruit, Canon (Pret, Chauffe, Tir, Vide),
 --   Bouclier (0 à 100), BouclierCasse (brisé, pas encore revenu), Etourdi (sonné par son bouclier brisé),
+--   Chaleur (0 à 100, nil : froid), Surchauffe (ni coup ni laser tant qu'il n'a pas refroidi),
 --   Eliminations (robots détruits sans l'être soi-même), Grenades (prêtes à lancer), Equipe (son camp dans une partie, voir Modes),
 --   Outils (outil au bout de chaque patte, voir Modifs), Ralenti (touché par un canon cryo),
 --   Vitre (0 à 100, ce qui reste de la vitre du pilote ; 0 : il est à découvert ; nil : ce robot n'a pas de poste),
@@ -48,6 +49,7 @@ type Robot = {
 	Bloque: boolean,
 	Bouclier: Combat.Bouclier,
 	Etourdi: number, -- sonné jusqu'à cet instant
+	Chaleur: Combat.Chaleur,
 	VeutTendre: boolean,
 	Tend: boolean,
 	Arme: boolean, -- prêt à lancer la patte qu'il porte dès qu'il lâche
@@ -297,6 +299,17 @@ local function montrerBouclier(r: Robot)
 	r.Modele:SetAttribute("BouclierCasse", if r.Bouclier.Casse then true else nil)
 end
 
+local function montrerChaleur(r: Robot)
+	r.Modele:SetAttribute("Chaleur", if r.Chaleur.Niveau > 0 then math.ceil(r.Chaleur.Niveau) else nil)
+	r.Modele:SetAttribute("Surchauffe", if r.Chaleur.Trop then true else nil)
+end
+
+-- Il attaque : il chauffe.
+local function echauffer(r: Robot, force: number)
+	Combat.echauffer(r.Chaleur, force, os.clock())
+	montrerChaleur(r)
+end
+
 -- Son bouclier vient de se briser, ou une fourche l'a paralysé : il reste sur place, sans défense, un court moment.
 local function sonner(r: Robot, duree: number)
 	r.Etourdi = math.max(r.Etourdi, os.clock() + duree)
@@ -362,7 +375,8 @@ local function blesser(r: Robot, auteur: Robot, zone: Zone, degats: number, patt
 			return false
 		end
 		r.Vitre = math.max(0, r.Vitre - degats)
-		r.Decouvert = os.clock() + Combat.Vitre.Repit
+		-- La salve qui la brise ne tue jamais le pilote, même un rayon continu qui dure encore.
+		r.Decouvert = math.max(os.clock() + Combat.Vitre.Repit, if auteur.Salve then auteur.Salve.Fin + 0.3 else 0)
 		vitrer(r)
 	elseif zone == "Patte" and patte and r.Pattes[patte] > 0 then
 		r.Pattes[patte] = math.max(0, r.Pattes[patte] - degats)
@@ -472,9 +486,10 @@ end
 -- Commence à chauffer le canon. La salve entière est comptée d'avance : lâcher plus tôt ne fait rien gagner.
 local function chauffer(r: Robot, mode: Combat.Mode)
 	local maintenant = os.clock()
-	if not vivant(r) or enGarde(r) or r.Salve or maintenant < r.Etourdi or maintenant < r.Tir - 0.15 then
+	if not vivant(r) or enGarde(r) or r.Salve or r.Chaleur.Trop or maintenant < r.Etourdi or maintenant < r.Tir - 0.15 then
 		return
 	end
+	echauffer(r, Combat.Surchauffe.Laser)
 	local salve = Combat.salve(mode, maintenant, Modifs.canon(r.Equipement))
 	r.Salve = salve
 	r.Tir = salve.Fin + Modifs.canon(r.Equipement).Recharge
@@ -770,7 +785,7 @@ end
 
 function frapper(r: Robot, lacet: number, site: number)
 	local maintenant = os.clock()
-	if not vivant(r) or maintenant < r.Releve or r.Prise or r.Tend or enGarde(r) or r.Etat.Restantes == 0 then
+	if not vivant(r) or maintenant < r.Releve or r.Prise or r.Tend or enGarde(r) or r.Chaleur.Trop or r.Etat.Restantes == 0 then
 		return
 	end
 	local massue = MembreService.porte(r.Modele)
@@ -788,6 +803,7 @@ function frapper(r: Robot, lacet: number, site: number)
 	r.Serie = rang
 	r.DernierCoup = maintenant
 	retirerProtection(r)
+	echauffer(r, if rang == 3 then Combat.Surchauffe.Lourd else Combat.Surchauffe.Coup)
 	desequilibrer(r, 3 * (if rang == 3 then Combat.Lourd else 1) * (if arme then arme.Force else 1))
 	evenements.GesteVu:FireAllClients(r.Modele, bras, lacet, rang)
 	-- L'écran du joueur a commencé le geste un peu plus tôt : on rattrape le délai du réseau.
@@ -1189,8 +1205,11 @@ local function retomber(r: Robot)
 	end
 end
 
+local dernierPas = os.clock()
 local function equilibrer()
 	local maintenant = os.clock()
+	local ecoule = maintenant - dernierPas
+	dernierPas = maintenant
 	for _, r in robots do
 		tendre(r)
 		if r.Prise then
@@ -1217,6 +1236,8 @@ local function equilibrer()
 			Combat.rechargerBouclier(r.Bouclier, enGarde(r), maintenant, PAS_EQUILIBRE)
 			montrerBouclier(r)
 		end
+		Combat.refroidir(r.Chaleur, maintenant, ecoule)
+		montrerChaleur(r)
 		if r.Modele:GetAttribute("Etourdi") and maintenant >= r.Etourdi then
 			r.Modele:SetAttribute("Etourdi", nil)
 			r.Jauge = math.max(r.Jauge, Combat.Bouclier.Reste)
@@ -1276,6 +1297,7 @@ function CombatService.inscrire(modele: Model, joueur: Player?, refaire: () -> (
 		Bloque = false,
 		Bouclier = Combat.bouclier(),
 		Etourdi = 0,
+		Chaleur = Combat.chaleur(),
 		VeutTendre = false,
 		Tend = false,
 		Arme = false,
@@ -1415,9 +1437,10 @@ function CombatService.reparer(modele: Model)
 	r.Outils = Modifs.outils(r.Equipement)
 	r.Modele:SetAttribute("Outils", r.Outils)
 	r.Etat = Equilibre.etat(nil)
-	r.Bouclier = Combat.bouclier()
+	r.Bouclier, r.Chaleur = Combat.bouclier(), Combat.chaleur()
 	ecrire(r)
 	montrerBouclier(r)
+	montrerChaleur(r)
 end
 
 -- Hors de la zone (battle royale) : le corps puis la tête s'usent, sans que personne y gagne rien. `patte` : cette patte seulement.

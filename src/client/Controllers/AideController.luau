@@ -122,10 +122,12 @@ function AideController.montrer(piloter: boolean, textes: { [string]: string }, 
 	panneau.Position = if tactile then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 1, -22 - ETAT * grand)
 	taille.Scale = math.clamp((ecran.Y - (if tactile then 60 else 82 + ETAT * grand)) / haut, 0.55, grand)
 	-- La rangée tient au-dessus des jauges, entre les deux schémas du bas (entre les pouces, sur téléphone) : elle rétrécit s'il le faut.
-	local _, milieu, place = Habillage.doigt(ecran, PreferencesController.valeurs().BoutonsTactiles)
+	local boutons = PreferencesController.valeurs().BoutonsTactiles
+	local _, milieu, place = Habillage.doigt(ecran, boutons)
+	local _, jauges = Habillage.jauges(ecran, tactile, boutons)
 	local large = rangee.AbsoluteSize.X / tailleRangee.Scale
-	tailleRangee.Scale = math.clamp((if tactile then place + 30 else ecran.X - 500 * grand) / math.max(large, 1), 0.5, if tactile then 0.8 else grand)
-	rangee.Position = if tactile then UDim2.new(0, milieu, 1, -62) else UDim2.new(0.5, 0, 1, -18 - 58 * grand)
+	tailleRangee.Scale = math.clamp((if tactile then place + 22 else ecran.X - 500 * grand) / math.max(large, 1), 0.5, if tactile then 0.8 else grand)
+	rangee.Position = if tactile then UDim2.new(0, milieu, 1, -6 - jauges) else UDim2.new(0.5, 0, 1, -8 - jauges)
 	if panneau.Visible then
 		for _, l in LISTE do
 			local cle = l[1]

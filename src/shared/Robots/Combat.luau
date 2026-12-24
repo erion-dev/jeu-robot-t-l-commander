@@ -14,7 +14,7 @@ local Combat = {
 	-- Laser : il chauffe (lumière sur le canon), puis tire une salve, au choix du pilote.
 	Chauffe = 0.45,
 	Rafale = { Degats = { Tete = 6, Corps = 7, Patte = 7, Vitre = 9 }, Poussee = 2.6 }, -- `Poussee` : le robot touché recule à chaque tir
-	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2, Vitre = 2.4 }, Poussee = 0.8 }, -- 1,8 seconde
+	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2, Vitre = 2.5 }, Poussee = 0.8 }, -- 1,8 seconde
 	PorteeContinu = 140,
 	-- Écraser un robot en retombant : `Direct` dessus, `Onde` autour du point de chute.
 	ChuteMin = 7.5, -- hauteur minimum : un saut simple (5 studs) ne suffit pas, il faut voler
@@ -24,8 +24,8 @@ local Combat = {
 	-- La vitre autour du pilote, à l'arrière (un robot IA n'en a pas). Brisée, le pilote est à découvert : un coup, un tir ou un choc de ce
 	-- côté le tue, et une pince l'attrape dans son siège. Le robot reste alors là, vide : une épave qui a toutes ses pattes.
 	-- `Charge` : percuté de ce côté ; `Prise`, `Large` : jusqu'où la pince l'attrape ; `Repit` : secondes où rien ne lui arrive, une fois la
-	-- vitre brisée : la même salve ne le tue jamais.
-	Vitre = { Vie = 50, Charge = 16, Prise = 12.5, Large = 4.4, Repit = 0.7 },
+	-- vitre brisée : la même salve ne le tue jamais. Il faut huit coups de pince dans le dos, ou trois salves de laser.
+	Vitre = { Vie = 130, Charge = 16, Prise = 12.5, Large = 4.4, Repit = 0.7 },
 	DegatsArrachee = 8, -- au corps, quand une patte part
 	-- Garde : les pinces levées devant, ou au-dessus en regardant vers le haut, arrêtent presque tout, sauf une prise.
 	SiteHaut = 0.4, -- regard (radians) à partir duquel la garde passe au-dessus
@@ -41,6 +41,17 @@ local Combat = {
 		Retour = 35, -- brisé, on ne peut le relever qu'à partir de là
 		Etourdi = 2.2, -- secondes sans pouvoir bouger ni frapper
 		Reste = 45, -- équilibre rendu : un robot sonné ne tombe pas en plus
+	},
+	-- Chaque coup et chaque laser chauffe le robot. Une dizaine de coups sans s'arrêter, et il surchauffe : plus de coups ni de laser, deux
+	-- secondes environ. Tout le reste marche : bouger, voler, s'élancer, bloquer, saisir, lancer. Un instant sans attaquer suffit à refroidir.
+	Surchauffe = {
+		Max = 100,
+		Coup = 9,
+		Lourd = 14, -- le troisième d'une série
+		Laser = 20, -- il a déjà son propre temps de recharge
+		Pause = 0.8, -- secondes sans attaquer avant qu'il refroidisse : un peu plus qu'entre deux coups de pince
+		Froid = 45, -- points perdus par seconde
+		Retour = 45, -- en surchauffe, il n'attaque de nouveau qu'une fois redescendu là
 	},
 	Vitesse = 450, -- studs par seconde
 	Rayon = 0.5,
@@ -125,6 +136,27 @@ function Combat.rechargerBouclier(b: Bouclier, enGarde: boolean, maintenant: num
 	b.Vie = math.min(x.Vie, b.Vie + x.Vie / x.Plein * dt)
 	if b.Vie >= x.Retour then
 		b.Casse = false
+	end
+end
+
+export type Chaleur = { Niveau: number, Trop: boolean, Dernier: number }
+
+function Combat.chaleur(): Chaleur
+	return { Niveau = 0, Trop = false, Dernier = -math.huge }
+end
+
+-- Une attaque acceptée chauffe le robot : elle va toujours au bout, même si c'est elle qui le fait surchauffer.
+function Combat.echauffer(c: Chaleur, force: number, maintenant: number)
+	c.Niveau = math.min(Combat.Surchauffe.Max, c.Niveau + force)
+	c.Dernier = maintenant
+	c.Trop = c.Trop or c.Niveau >= Combat.Surchauffe.Max
+end
+
+function Combat.refroidir(c: Chaleur, maintenant: number, dt: number)
+	local x = Combat.Surchauffe
+	if maintenant - c.Dernier >= x.Pause then
+		c.Niveau = math.max(0, c.Niveau - x.Froid * dt)
+		c.Trop = c.Trop and c.Niveau > x.Retour
 	end
 end
 

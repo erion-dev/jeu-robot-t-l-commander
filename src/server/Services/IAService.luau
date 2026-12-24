@@ -485,6 +485,7 @@ local function penser(p: Pilote, dt: number)
 		p.Tend = 0
 	end
 	CombatService.tendre(p.Modele, maintenant < p.Tend)
+	local chaud = p.Modele:GetAttribute("Surchauffe") == true -- ni coup ni laser : une ouverture pour l'adversaire
 	if maintenant < p.Tend then
 		p.Coup = math.max(p.Coup, p.Tend + 0.3)
 	elseif porte and distance > 13 and distance < 45 and maintenant >= p.Jet and maintenant >= p.Garde then
@@ -493,7 +494,7 @@ local function penser(p: Pilote, dt: number)
 	elseif not porte and distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
 		p.Prise = maintenant + n.Prise * (if vitre == 0 then 0.4 else 0.8 + 0.5 * alea()) -- un pilote à découvert : il insiste
 		p.Tend = maintenant + 1.4
-	elseif distance < (if arme then arme.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup then
+	elseif distance < (if arme then arme.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup and not chaud then
 		p.Coup = maintenant + math.max(n.Coup * (0.7 + 0.6 * alea()), Combat.RechargeCoup)
 		local tirage = alea()
 		local zone = if tirage < n.ViseTete then "Tete" elseif tirage < n.ViseTete + 0.25 then "Corps" else "Patte"
@@ -502,7 +503,7 @@ local function penser(p: Pilote, dt: number)
 		end
 		CombatService.frapper(p.Modele, math.atan2(-vers.X, -vers.Z), Combat.site(zone, distance))
 	end
-	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
+	if maintenant >= p.Tir and not chaud and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
 			p.Tir = maintenant + math.max((if traque then math.min(n.Tir, TIR) else n.Tir) * (0.8 + 0.4 * alea()), Modifs.canon(Modifs.lire(p.Modele:GetAttribute("Equipement"))).Recharge + 2.5)
 			p.ViseVitre = vitre ~= nil and alea() < n.ViseTete * 0.7

@@ -66,6 +66,8 @@ local schemaMoi: EtatRobot.Schema
 local schemaEnnemi: EtatRobot.Schema
 local echelles: { UIScale } = {}
 local barreEquilibre: Habillage.Jauge
+local barreChaleur: Habillage.Jauge
+local texteChaleur: TextLabel
 local message: TextLabel
 local boutonTir: Habillage.Bouton
 local boutonCoup: Habillage.Bouton
@@ -105,7 +107,7 @@ end
 local function tirer()
 	local modele = ViseeController.tir()
 	local maintenant = os.clock()
-	if not modele or maintenant < prochainTir or modele:GetAttribute("Gele") or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or next(gardes) or PreferencesController.bloque() then
+	if not modele or maintenant < prochainTir or modele:GetAttribute("Gele") or modele:GetAttribute("Detruit") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Surchauffe") or next(gardes) or PreferencesController.bloque() then
 		return
 	end
 	local s = Combat.salve(mode, maintenant, canonDe(modele))
@@ -205,7 +207,7 @@ local function frapper(): boolean
 	local modele = ViseeController.tir()
 	local camera = workspace.CurrentCamera
 	local maintenant = os.clock()
-	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Gele") or modele:GetAttribute("Chute") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
+	if not (modele and camera) or maintenant < prochainCoup or modele:GetAttribute("Gele") or modele:GetAttribute("Chute") or modele:GetAttribute("Etourdi") or modele:GetAttribute("Surchauffe") or modele:GetAttribute("Prise") or next(gardes) or next(tensions) then
 		return false
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
@@ -314,7 +316,7 @@ end
 local function placer(tactile: boolean)
 	local camera = workspace.CurrentCamera
 	local ecran = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-	local k, milieu, large = Habillage.doigt(ecran, PreferencesController.valeurs().BoutonsTactiles)
+	local k, milieu = Habillage.doigt(ecran, PreferencesController.valeurs().BoutonsTactiles)
 	if k ~= grosseur then
 		grosseur = k
 		for _, x in tactiles do
@@ -335,7 +337,7 @@ local function placer(tactile: boolean)
 		EtatRobot.grossir(schemaEnnemi, grand)
 	end
 	panneau.Position = if tactile then UDim2.new(0, milieu, 1, -6) else UDim2.new(0.5, 0, 1, -10)
-	taillePanneau.Scale = if tactile then math.min(large / 324, 0.85) else grand
+	taillePanneau.Scale = Habillage.jauges(ecran, tactile, PreferencesController.valeurs().BoutonsTactiles)
 	cadreSerie.Position = UDim2.new(0.5, 0, 0, select(2, Habillage.scores(ecran))) -- sous les scores
 	tailleSerie.Scale = if tactile then 0.8 else 1
 	message.Position = cadreSerie.Position + UDim2.fromOffset(0, if tactile then 30 else 44)
@@ -352,7 +354,7 @@ local function pilotePres(ici: Vector3, lacet: number): boolean
 	return false
 end
 
-type Moment = { Membre: Instance?, Captif: boolean, Pieton: boolean, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean, Sonne: boolean }
+type Moment = { Membre: Instance?, Captif: boolean, Pieton: boolean, AuSol: Instance?, Patte: boolean, Tend: boolean, Remettre: boolean, Ecraser: boolean, Sonne: boolean, Chaud: boolean }
 
 -- Touches utiles à cet instant : ce qu'on peut faire, jamais ce qui vient de se passer.
 local function conseiller(modele: Model, x: Moment)
@@ -369,6 +371,12 @@ local function conseiller(modele: Model, x: Moment)
 		dis("Dash", "arracher d'un coup", true)
 	elseif modele:GetAttribute("Prise") then
 		dis("Bouger", "t'éloigner pour te dégager", true)
+	elseif x.Chaud then
+		if modele:GetAttribute("Carcasse") or modele:GetAttribute("BouclierCasse") then
+			dis("Dash", "surchauffe : écarte-toi", true)
+		else
+			dis("Bloquer", "surchauffe : bloque en attendant", true)
+		end
 	elseif x.Captif then
 		dis("Lancer", if x.Tend and armeVisee then "lâche pour lancer le pilote !" else "lancer le pilote", true)
 	elseif x.Membre and x.Tend then
@@ -452,7 +460,11 @@ local function rafraichir(dt: number)
 	end
 	attaquer()
 	garder(modele)
+	local chaleur, chaud = (modele:GetAttribute("Chaleur") or 0) :: number, modele:GetAttribute("Surchauffe") == true
 	local charge = 1 - (prochainTir - maintenant) / canonDe(modele).Recharge
+	if chaud then -- la jauge sous le viseur dit quand on pourra de nouveau attaquer
+		charge = math.min(charge, (Combat.Surchauffe.Max - chaleur) / (Combat.Surchauffe.Max - Combat.Surchauffe.Retour), 0.99)
+	end
 	Habillage.allumer(boutonTir, ORANGE, charge >= 1)
 	ViseeController.etat(charge)
 
@@ -474,6 +486,11 @@ local function rafraichir(dt: number)
 
 	local equilibre = ((modele:GetAttribute("Equilibre") or 100) :: number) / 100
 	Habillage.remplir(barreEquilibre, equilibre, if equilibre > 0.35 then BLEU else ROUGE)
+	chaleur /= Combat.Surchauffe.Max
+	Habillage.remplir(barreChaleur, chaleur, if chaud then ROUGE else C.Acier:Lerp(ORANGE, math.clamp(chaleur * 1.6, 0, 1)))
+	texteChaleur.Text = if chaud then "Surchauffe" else "Chaleur"
+	texteChaleur.TextColor3 = if chaud then ROUGE else C.Blanc
+	Habillage.allumer(boutonCoup, ORANGE, not chaud)
 	local carburant, elan = PilotageController.turbo()
 	Habillage.remplir(barreTurbo, carburant, if carburant > 0.3 then Color3.fromRGB(40, 190, 255) else ORANGE)
 	Habillage.allumer(boutonDash, MOUVEMENT, elan >= 1)
@@ -528,25 +545,27 @@ local function rafraichir(dt: number)
 		Remettre = remise,
 		Ecraser = ecrasePret and adversaire ~= nil,
 		Sonne = cible ~= nil and cible:GetAttribute("Etourdi") == true,
+		Chaud = chaud,
 	})
 end
 
 local function interface()
 	local gui = Habillage.ecran("Combat")
-	panneau = Habillage.plaque(gui, "Plaque", UDim2.new(0.5, 0, 1, -10), UDim2.fromOffset(324, 58))
+	panneau = Habillage.plaque(gui, "Plaque", UDim2.new(0.5, 0, 1, -10), UDim2.fromOffset(Habillage.Jauges.X, Habillage.Jauges.Y))
 	panneau.Name = "Etat"
 	panneau.AnchorPoint = Vector2.new(0.5, 1)
 	panneau.Visible = false
 	taillePanneau = Instance.new("UIScale")
 	taillePanneau.Parent = panneau
 
-	local function barre(nom: string, icone: string, y: number): Habillage.Jauge
+	local function barre(nom: string, icone: string, y: number): (Habillage.Jauge, TextLabel)
 		Habillage.icone(panneau, icone, UDim2.fromOffset(25, y), 18, C.Pale)
-		Habillage.texte(panneau, nom, 17, P.Titre, UDim2.fromOffset(40, y - 10), UDim2.fromOffset(84, 20))
-		return Habillage.jauge(panneau, UDim2.fromOffset(126, y - 6), UDim.new(1, -142), 12)
+		local texte = Habillage.texte(panneau, nom, 17, P.Titre, UDim2.fromOffset(40, y - 10), UDim2.fromOffset(84, 20))
+		return Habillage.jauge(panneau, UDim2.fromOffset(126, y - 6), UDim.new(1, -142), 12), texte
 	end
 	barreEquilibre = barre("Équilibre", "Equilibre", 19)
 	barreTurbo = barre("Turbos", "Turbo", 40)
+	barreChaleur, texteChaleur = barre("Chaleur", "Serie", 61)
 	schemaMoi = EtatRobot.nouveau(gui, "MonRobot")
 	schemaEnnemi = EtatRobot.nouveau(gui, "Adversaire")
 	schemaEnnemi.Cadre.AnchorPoint = Vector2.new(1, 1)
@@ -661,12 +680,12 @@ local function etiquette(modele: Model)
 		local part, corps = EtatRobot.vies(modele)
 		local ecran, casse = EtatRobot.bouclier(modele)
 		EtatRobot.remplir(plein2, ecran, casse)
-		detail.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" elseif modele:GetAttribute("Vitre") == 0 then "PILOTE À DÉCOUVERT" else `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
+		detail.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" elseif modele:GetAttribute("Vitre") == 0 then "PILOTE À DÉCOUVERT" elseif modele:GetAttribute("Surchauffe") then "SURCHAUFFE" else `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
 		Habillage.remplir(plein, part, EtatRobot.couleur(part))
 		panneauVie.Enabled = part > 0
 	end
 	vie()
-	for _, nom in { "Tete", "Corps", "Bouclier", "BouclierCasse", "Etourdi", "Vitre" } do
+	for _, nom in { "Tete", "Corps", "Bouclier", "BouclierCasse", "Etourdi", "Vitre", "Surchauffe" } do
 		modele:GetAttributeChangedSignal(nom):Connect(vie)
 	end
 	panneauVie.Parent = racine

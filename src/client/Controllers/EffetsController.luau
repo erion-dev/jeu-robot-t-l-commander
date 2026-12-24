@@ -401,6 +401,17 @@ function EffetsController.fumee(parent: Instance): ParticleEmitter
 	return emetteur(parent, x)
 end
 
+-- Vapeur d'un canon en surchauffe : quelques jets clairs et fins.
+function EffetsController.vapeur(parent: Instance): ParticleEmitter
+	local x = volutes(Color3.fromRGB(214, 220, 230), 1.3)
+	x.Debit = if LEGER then 6 else 12
+	x.Angle = 25
+	x.Vie = { 0.5, 0.8 }
+	x.Vitesse = { 4, 7 }
+	x.Transparence = { 0.35, 0.6, 1 }
+	return emetteur(parent, x)
+end
+
 -- Poussière d'un pied qui se pose.
 function EffetsController.poussiere(parent: Instance): ParticleEmitter
 	return emetteur(parent, { Texture = "Volute", Couleur = Color3.fromRGB(150, 152, 158), Taille = { 0.15, 0.8 }, Transparence = { 0.6, 1 }, Vie = { 0.25, 0.4 }, Vitesse = { 1, 2 }, Angle = 60, Lumiere = 0, Tourne = 30 })

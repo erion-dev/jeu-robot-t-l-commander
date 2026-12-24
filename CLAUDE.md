@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau`, `surchauffe.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -82,7 +82,8 @@
 - Dans une arène, on est dans son robot (attribut `Poste` : siège et manches de `modifs.py`), et on ne le quitte que détruit. `PosteController` assoit le personnage de chaque joueur
   sur chaque écran (`Pilote.asseoir`, pur : mains sur les manches, quel que soit le corps) ; le serveur, lui, le garde ancré au bord. La télécommande ne sert plus qu'à la cinématique.
 - Vitre (`Combat.Vitre`, attribut `Vitre` du robot, pièces `Vitre_*` de `modifs.py`) : elle entoure le pilote et se vise comme une patte. Cassée, tout ce qui touche à cet endroit tue le
-  pilote dans son robot, et une pince vide l'en sort ; le robot reste là, vide. Une seule attaque ne casse pas la vitre et ne tue pas (`Repit`). `vitre.test`.
+  pilote dans son robot, et une pince vide l'en sort ; le robot reste là, vide. La salve qui la casse ne tue pas (`Repit`). Demande de
+  l'utilisateur : elle ne doit pas casser facilement (huit coups de pince dans le dos, trois salves de laser, quel que soit le canon). `vitre.test`.
 - Robot détruit : le pilote en est éjecté et marche dans l'arène, sans courir ; son dash y revient toutes les 5 s seulement, sinon il serait irrattrapable (`PiloteService`, attributs en tête du
   fichier). N'importe quelle pince peut l'attraper, le balancer et le lancer sans le blesser ; il peut se débattre. `SortieController` : notre écran donne seulement sa vitesse à notre corps.
 - Choix de l'utilisateur : son robot neuf ne vient que quand le robot qui l'a fait sortir (attribut `Chasseur`, un nom qui survit à ses robots) l'a tué, d'un seul coup, de n'importe quelle
@@ -186,6 +187,9 @@
   touche (`MembreService.coller`, état `Colle`), suit le robot touché, saute après `Colle` secondes et épargne son lanceur.
 - Élan (`CombatService.elancer`) : il percute le robot devant (`Combat.Charge`) ; en tenant une patte (attribut `Tient`), il
   part en arrière et l'arrache d'un coup (`Combat.Dechirure`).
+- Surchauffe (`Combat.Surchauffe`, attributs `Chaleur` et `Surchauffe`) : coups et lasers chauffent le robot ; dix coups sans s'arrêter, et il ne frappe ni ne tire plus pendant deux secondes
+  environ. Demande de l'utilisateur : empêcher le spam sans handicaper. Tout le reste marche (bouger, bloquer, saisir, lancer, dash), une pause d'une seconde entre deux séries suffit à ne jamais
+  surchauffer, et une attaque partie va au bout. Les robots IA y sont soumis aussi. Jauge « Chaleur » en bas (`Habillage.jauges`), vapeur et voyants rouges au canon. `surchauffe.test`.
 - Touches citées ici : celles de départ, le joueur peut les changer.
 - Le canon du joueur suit la souris sans retard (`Visee.avancer`, `direct`) et garde toujours le lacet de la caméra.
 - Pas de réparation. On se remet une patte arrachée, à soi ou à un autre, telle quelle (G, croix bas) : `CombatService.remettre`, celle qu'on tient ou une au sol

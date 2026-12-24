@@ -99,6 +99,26 @@ do
 	sain("visée")
 end
 
+-- Elle tient : une série de trois dans le dos ne lui en prend que la moitié, et il en faut huit, sans surchauffer. Deux salves de laser ne suffisent pas, quel que soit le canon.
+do
+	local m, a = face(1, 8)
+	for _ = 1, 3 do
+		coup(a, m, "Vitre", 8)
+	end
+	assert(m:GetAttribute("Vitre") >= 50, `une seule série : il reste {m:GetAttribute("Vitre")} % de la vitre`)
+	local coups = 3
+	while m:GetAttribute("Vitre") > 0 do
+		coup(a, m, "Vitre", 8)
+		coups += 1
+		assert(not a:GetAttribute("Surchauffe") and coups < 10, `{coups} coups`)
+	end
+	assert(coups == 8, `{coups} coups pour la briser`)
+	for nom, c in serveur.charger(R .. "Modifs.luau").Canons do
+		assert(2 * c.Coups * c.Force * Combat.Rafale.Degats.Vitre < Combat.Vitre.Vie, `{nom} : la vitre ne tient pas deux salves`)
+	end
+	sain("solide")
+end
+
 -- Le coup qui brise la vitre ne tue pas le pilote, le suivant oui.
 for _, cote in { 1, 0, -1 } do
 	local m, a = face(cote, 8)
@@ -131,9 +151,12 @@ for _, mode in { "Rafale", "Continu" } do
 			local d = (m.PrimaryPart.CFrame * Pilote.Assis - bouche).Unit
 			CombatService.tirer(a, bouche + d * Combat.LongueurBouche, d, i)
 		end
-		assert(not m:GetAttribute("Detruit") or avant == 0 or salves > 1, `{mode} : tuée à travers sa vitre neuve`)
+		assert(not m:GetAttribute("Detruit") or avant == 0, `{mode} : tuée à travers sa vitre`)
+		assert(salves > 2 or m:GetAttribute("Vitre") > 0, `{mode} : brisée en {salves} salves`)
 		assert(m:GetAttribute("Detruit") or m:GetAttribute("Tete") == 100, `{mode} : la tête prend à la place de la vitre`)
-		serveur.avancer(3)
+		repeat
+			serveur.avancer(0.5)
+		until a:GetAttribute("Canon") == "Pret"
 	end
 	assert(ana:GetAttribute("APied") or vus.Meurt == 1, `{mode} : jamais tuée`)
 	print(`{mode} : tuée en {salves} salves dans la vitre`)

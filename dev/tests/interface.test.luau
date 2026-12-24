@@ -199,6 +199,13 @@ local function verifier(taille: { number }): number
 			end
 		end
 	end
+	-- La rangée de conseils se pose sur les jauges, jamais dessus.
+	local jauges, conseils = dossier:WaitForChild("Combat"):WaitForChild("Etat"), dossier:WaitForChild("Aide"):WaitForChild("Conseils")
+	if jauges.Visible and conseils.Visible then
+		local _, haut = place(jauges, taille)
+		local _, _, _, bas = place(conseils, taille)
+		assert(bas <= haut and bas > haut - 14, `les conseils (bas : {bas}) et les jauges (haut : {haut})`)
+	end
 	return #poses
 end
 local function lire(o: any): string
@@ -256,6 +263,34 @@ verifier(PC)
 local aide = dossier:WaitForChild("Aide")
 assert(aide:WaitForChild("Touches").Visible and #aide:WaitForChild("Conseils"):GetChildren() > 2)
 photo("Abîmé, un marteau en main, une grenade prête", PC)
+
+-- En surchauffe : la jauge le dit, le viseur n'est plus prêt, et l'aide propose de bloquer, ou de s'écarter sans bouclier. Refroidi, plus rien.
+do
+	local panneau = gui:WaitForChild("Etat")
+	assert(pourcents(panneau) == "Équilibre Turbos Chaleur", pourcents(panneau))
+	moi:SetAttribute("Chaleur", 100)
+	moi:SetAttribute("Surchauffe", true)
+	lui:SetAttribute("Surchauffe", true)
+	tenu = nil
+	moi:SetAttribute("Grenades", 0)
+	image()
+	assert(pourcents(panneau):find("Surchauffe") and not pourcents(panneau):find("Chaleur"), pourcents(panneau))
+	assert(pourcents(aide:WaitForChild("Conseils")):find("surchauffe : écarte"), pourcents(aide:WaitForChild("Conseils")))
+	moi:SetAttribute("BouclierCasse", nil)
+	image()
+	assert(pourcents(aide:WaitForChild("Conseils")):find("surchauffe : bloque"), pourcents(aide:WaitForChild("Conseils")))
+	assert(pourcents(lui.PrimaryPart:WaitForChild("Etiquette")):find("SURCHAUFFE"))
+	verifier(PC)
+	photo("En surchauffe", PC)
+	moi:SetAttribute("Chaleur", 40)
+	moi:SetAttribute("Surchauffe", nil)
+	moi:SetAttribute("BouclierCasse", true)
+	lui:SetAttribute("Surchauffe", nil)
+	tenu = {}
+	moi:SetAttribute("Grenades", 1)
+	image()
+	assert(pourcents(panneau) == "Équilibre Turbos Chaleur" and not pourcents(aide:WaitForChild("Conseils")):find("surchauffe"))
+end
 
 -- Étiquette au-dessus de l'autre robot.
 local etiquette = lui.PrimaryPart:WaitForChild("Etiquette")

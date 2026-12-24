@@ -162,6 +162,14 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9119651984, 9119651814, 9119652357, 9119652214 }, Force = 0.35, Haut = { 0.85, 1 } }, -- balle sur une plaque de métal
 		},
 	},
+	Surchauffe = { -- trop d'attaques à la suite : le robot lâche sa vapeur
+		Loin = 160,
+		Voix = 2,
+		Couches = {
+			{ Ids = { 9116496050, 9116496074, 9116495722 }, Force = 0.45, Haut = { 0.95, 1.05 }, Fin = 1.8 }, -- air sous pression qui s'échappe d'un tuyau
+			{ Ids = { 9117873165, 9117872810 }, Force = 0.35, Haut = { 1.1, 1.2 }, Fin = 1.2 }, -- une machine s'éteint
+		},
+	},
 	Marque = { -- confirmation pour le tireur : petite, nette
 		Voix = 3,
 		Couches = { { Ids = { 9120102763, 9120098454, 9120104199 }, Force = 0.35, Haut = { 1, 1.05 }, Fin = 0.2 } }, -- interrupteur industriel, claquement sec

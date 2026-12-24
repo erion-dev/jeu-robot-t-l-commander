@@ -110,6 +110,7 @@ type Visuel = {
 	Voyants: { BasePart }, -- lumières sur le canon, de l'arrière vers la bouche
 	Foyer: BasePart,
 	Aspire: ParticleEmitter,
+	Vapeur: ParticleEmitter,
 	Ecran: EffetsController.Ecran,
 	Elan: boolean, -- en plein dash
 	Prochain: { Fantome: number, Arc: number, Sonne: number, Pas: number }, -- instants des effets répétés
@@ -204,6 +205,7 @@ local CLAIR = Color3.fromRGB(255, 205, 150)
 local GIVRE = Color3.fromRGB(150, 236, 255)
 local AMBRE = Color3.fromRGB(255, 140, 30)
 local ORANGE_VIF = Color3.fromRGB(255, 120, 40)
+local ROUGE = Color3.fromRGB(255, 45, 30)
 local BRAISE = Color3.fromRGB(150, 52, 8)
 local VOYANTS = RobotPieces.Voyants
 local TURBOS = RobotPieces.Turbos
@@ -378,6 +380,7 @@ local function monter(modele: Model)
 		Lueur = EffetsController.lueur(boule),
 		Foyer = foyer,
 		Aspire = EffetsController.aspirer(foyer),
+		Vapeur = EffetsController.vapeur(boule),
 		Ecran = EffetsController.ecran(dossier),
 		Elan = false,
 		Prochain = { Fantome = 0, Arc = 0, Sonne = 0, Pas = 0 },
@@ -523,7 +526,8 @@ local function brasDuFilm(v: Visuel, film: Film): { [number]: any }
 	return bras
 end
 
--- Résistances du canon : orange vif prêt, blanches pendant la chauffe, éteintes puis rallumées une à une en recharge.
+-- Résistances du canon : orange vif prêt, blanches pendant la chauffe, éteintes puis rallumées une à une en recharge ; rouges, avec de la
+-- vapeur, en surchauffe.
 local function eclairer(v: Visuel)
 	local etat = (v.Modele:GetAttribute("Canon") or "Pret") :: string
 	local maintenant = os.clock()
@@ -538,11 +542,19 @@ local function eclairer(v: Visuel)
 	local t = maintenant - v.CanonQuand
 	local chauffe = if etat == "Chauffe" then math.clamp(t / Combat.Chauffe, 0, 1) elseif etat == "Tir" then 1 else 0
 	local part = if etat == "Vide" then t / Modifs.canon(v.Habit.Equipement).Recharge elseif etat == "Chauffe" then chauffe else 1
-	local allumes = math.clamp(math.floor(part * VOYANTS + 0.01), 0, VOYANTS)
-	local vu = etat .. allumes
+	local chaud = v.Modele:GetAttribute("Surchauffe") == true
+	if chaud ~= v.Vapeur.Enabled then
+		v.Vapeur.Enabled = chaud
+		if chaud then
+			SonController.jouer("Surchauffe", v.Boule)
+		end
+	end
+	chaud = chaud and chauffe == 0 -- un laser déjà parti va au bout
+	local allumes = if chaud then VOYANTS else math.clamp(math.floor(part * VOYANTS + 0.01), 0, VOYANTS)
+	local vu = if chaud then "Surchauffe" else etat .. allumes
 	if vu ~= v.CanonVu then
 		v.CanonVu = vu
-		local couleur = if etat == "Vide" then BRAISE elseif etat == "Pret" then v.Couleurs.Accent else BLANC
+		local couleur = if chaud then ROUGE elseif etat == "Vide" then BRAISE elseif etat == "Pret" then v.Couleurs.Accent else BLANC
 		for n, voyant in v.Voyants do
 			local allume = n <= allumes
 			voyant.Color = if allume then couleur else v.Couleurs.Noyau
