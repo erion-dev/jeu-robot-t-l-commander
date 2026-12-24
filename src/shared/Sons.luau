@@ -20,6 +20,14 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9118240078, 9118242144, 9118240197, 9118241906, 9118240835 }, Force = 0.3, Haut = { 0.8, 0.95 }, Fin = 0.5 }, -- pas de robot, gros chocs de métal
 		},
 	},
+	PasGeant = { -- le géant du combat de boss pose une patte
+		Loin = 320,
+		Voix = 3,
+		Couches = {
+			{ Ids = { 9116480340, 9116477065, 9116478399 }, Force = 0.8, Haut = { 0.85, 0.98 }, Fin = 1.6 }, -- pas de monstre : choc énorme et sourd
+			{ Ids = { 9116908474, 9116907950, 9116908029 }, Force = 0.3, Haut = { 0.8, 0.95 }, Fin = 1.2 }, -- grand coup de métal
+		},
+	},
 	Geste = { -- le bras part : moteurs
 		Loin = 110,
 		Voix = 3,
@@ -67,6 +75,14 @@ local Sons: { [string]: Son } = {
 	Ferraille = { -- un morceau tombe, rebondit, se ramasse
 		Couches = {
 			{ Ids = { 9116618323, 9116618112, 9116617045 }, Force = 0.45, Haut = { 0.7, 0.85 } }, -- métal qui tombe sur le béton
+		},
+	},
+	Eboule = { -- un élément du décor s'écroule
+		Loin = 300,
+		Voix = 3,
+		Couches = {
+			{ Ids = { 9114221131, 9114221443, 9114221261, 9114221327 }, Force = 0.75, Haut = { 0.9, 1.05 }, Fin = 3.2 }, -- pan de roche qui se détache, chocs massifs
+			{ Ids = { 9116547037, 9116547012, 9116546968 }, Force = 0.45, Haut = { 0.85, 1 }, Fin = 2.4 }, -- tas de métal qui tombe
 		},
 	},
 	Epave = { -- un robot entier s'écroule

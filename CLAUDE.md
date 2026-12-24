@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau`, `surchauffe.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau`, `surchauffe.test.luau`, `demolition.test.luau`, `geant.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -144,7 +144,7 @@
 - Tests : `entree.test` (caméra, à chaque départ de chaque arène ; images pour `apercu_carte.py --film`), `arrivee.test` (vrai serveur et vrai écran, avec des doublures).
 
 ## Modes de jeu
-- Règles pures dans `src/shared/Modes.luau` : combat libre, duel, équipes, battle royale, roi de la zone, chacun pour soi, survie. Nouveau mode : l'ajouter à `Modes.Liste`, à `Modes.juger`, et
+- Règles pures dans `src/shared/Modes.luau` : combat libre, duel, équipes, battle royale, roi de la zone, chacun pour soi, combat de boss, survie. Nouveau mode : l'ajouter à `Modes.Liste`, à `Modes.juger`, et
   à `PartieVue` pour ce que dit l'écran ; le menu et les tests le prennent tout seuls.
 - Vote par cycle, un pour tout le serveur : `Vote` (pur : choix, dépouillement), `VoteService` (compte, lance la partie, fiche `ReplicatedStorage.Scrutin`), `VoteController` (annonce du haut).
   Mode, arène et robots IA. Le premier vote lance 20 s ; le résultat d'une partie relance 25 s ; personne ne vote, on attend. Choix de l'utilisateur : jamais obligé de jouer (personne n'est
@@ -158,6 +158,18 @@
   du battle royale et le cercle à tenir, `MenuController` est le menu du vote (B, croix gauche ; aussi dans le hangar ; il s'ouvre seul après un résultat). Bleu : avec nous ; rouge : contre nous (`PartieController.couleur`).
 - Tests : `partie.test` joue des parties entières avec les vrais services sur un faux serveur (`lib/serveur` : temps, robots, rayons), un joueur qui se bat et des robots IA ;
   `lune run dev/tests/partie.test.luau <Mode> <Carte> <joueurs> <graine> <niveau IA, 0 sans>`, à relancer dès qu'on touche au combat, à l'IA ou aux modes. `modes.test` appuie sur tout le menu et lit les scores.
+
+## Combat de boss
+- Demande de l'utilisateur : un joueur tiré au sort (jamais un robot IA ; pas deux fois de suite dès trois joueurs) devient un robot géant contre cinq autres, et casse les éléments du décor sauf
+  le sol. Il gagne après deux destructions par adversaire, ou s'il est debout à la fin du temps ; les autres gagnent en le détruisant. Règles et réglages : `Modes` (`butBoss`, `resistance`,
+  `tirerBoss`) et `Taille` (pur : tout ce que change la taille). Équilibre mesuré avec `partie.test Boss <Carte> 1 <graine> <niveau>` : les robots IA extrêmes le battent, les normaux non.
+- Attribut `Taille` d'un robot (absent : 1). Toute distance mesurée depuis un robot se multiplie par elle (`Taille.portee`, `Taille.ecart`) : nouvelle attaque ou nouvel effet, y penser. Le géant n'arrache
+  et ne ramasse rien, et on ne lui arrache pas les pattes. À l'écran, `AnimationController` le calcule à taille normale dans un monde rétréci (`lieu`, `grand`, `petit`) ; il grandit devant tous (`pousser`).
+- Décor : `Demolition` (pur) range chaque carte en éléments, avec les mêmes numéros sur le serveur et les écrans. Tiennent toujours : sol, marches, enceinte, gradins et plafonds, sinon on sort de la
+  carte. `DemolitionService` décide (attribut `Casse` de `workspace.Arene.<carte>`, événement `CasseVue`), `EboulementController` fait tomber les morceaux et rend transparent, chez le géant seulement,
+  ce qui se met entre sa caméra et lui. Un bloc cassé (`Bloc.Casse`) n'arrête plus personne dans `Murs` ; tout revient au début et à la fin d'une partie. Seul le géant casse, et seulement dans ce mode.
+- Écran : la vie du géant est sous les scores (`PartieVue.Boss`, `PartieController.dessous` : où commence la suite).
+- Tests : `demolition.test [carte]` (ce qui casse, ce qui tient, le géant ne sort jamais), `geant.test [carte]` (son image, ses coups, les éboulements, la transparence), `partie.test Boss`.
 
 ## Combat
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,

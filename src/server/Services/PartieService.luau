@@ -1,5 +1,5 @@
 --!strict
--- Parties : duel, équipes, battle royale, roi de la zone, chacun pour soi, survie (règles dans Shared/Modes). Lancées par le vote du serveur
+-- Parties : duel, équipes, battle royale, roi de la zone, chacun pour soi, combat de boss, survie (règles dans Shared/Modes). Lancées par le vote du serveur
 -- (VoteService). Tous ceux qui sont dans l'arène jouent, dès qu'ils arrivent si le mode le permet ; les autres regardent. Des robots IA ne
 -- prennent les places vides que si le vote l'a voulu (Niveau, 0 : sans). Le serveur décide seul des camps, des points et du gagnant.
 -- Les écrans lisent la fiche ReplicatedStorage.Parties.<carte>, qui n'a pas de `Mode` quand rien ne se joue :
@@ -8,6 +8,7 @@
 --   Manche (ou vague), Score1, Score2, Titre1, Titre2, Vivants, Total, Depuis (heure du début du jeu),
 --   Premier et PremierPoints (chacun pour soi : le meilleur), Tient (roi de la zone : 0 personne, 1, 2, 3 disputée),
 --   ZoneCentre, ZoneRayon, ZoneFinale (battle royale), Gagnant (camp, ou nom de robot ; vide : égalité), GagnantTitre,
+--   Boss (nom du robot géant), BossTitre, Debout (ses adversaires qui ont un robot), But (combat de boss : destructions qu'il lui faut),
 --   Camp_<id>, Points_<id>, Rang_<id> (chaque joueur).
 
 local Players = game:GetService("Players")
@@ -15,8 +16,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Modes = require(ReplicatedStorage.Shared.Modes)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
+local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
+local DemolitionService = require(script.Parent.DemolitionService)
 local IAService = require(script.Parent.IAService)
 local MembreService = require(script.Parent.MembreService)
 local PiloteService = require(script.Parent.PiloteService)
@@ -71,10 +74,41 @@ type Partie = {
 
 local parties: { [string]: Partie } = {} -- par nom de carte
 local fiches: { [string]: Configuration } = {}
+local dernierBoss: Player? = nil
 local duels: { [Player]: number } = {} -- dernier duel de chacun : celui qui attend depuis le plus longtemps passe d'abord
 
 local function heure(instant: number): number
 	return workspace:GetServerTimeNow() + instant - os.clock()
+end
+
+local function robot(x: Place): Model?
+	local dossier = workspace:FindFirstChild("Robots")
+	return if dossier then dossier:FindFirstChild(x.Nom) :: Model? else nil
+end
+
+local function estBoss(p: Partie, x: Place): boolean
+	return p.Mode.Cle == "Boss" and x.Camp == 2
+end
+
+-- Sa résistance et son but suivent le nombre d'adversaires.
+local function ecrireBoss(p: Partie)
+	local adversaires, debout = 0, 0
+	for _, x in p.Places do
+		adversaires += if x.Camp == 1 then 1 else 0
+		debout += if x.Camp == 1 and x.Vivant then 1 else 0
+	end
+	p.Fiche:SetAttribute("Debout", debout)
+	p.Fiche:SetAttribute("But", Modes.butBoss(adversaires))
+	for _, x in p.Places do
+		if x.Camp == 2 then
+			p.Fiche:SetAttribute("Boss", x.Nom)
+			p.Fiche:SetAttribute("BossTitre", x.Titre)
+			local modele = robot(x)
+			if modele then
+				modele:SetAttribute("Resistance", Modes.resistance(adversaires))
+			end
+		end
+	end
 end
 
 local function ecrire(p: Partie)
@@ -106,6 +140,9 @@ local function ecrire(p: Partie)
 	f:SetAttribute("Joueurs", joueurs)
 	f:SetAttribute("Premier", if premier and premier.Points > 0 then premier.Titre else nil)
 	f:SetAttribute("PremierPoints", if premier then premier.Points else 0)
+	if p.Mode.Cle == "Boss" then
+		ecrireBoss(p)
+	end
 end
 
 local function passer(p: Partie, etat: any, duree: number)
@@ -129,11 +166,6 @@ local function placeDuRobot(p: Partie, nom: string): Place?
 		end
 	end
 	return nil
-end
-
-local function robot(x: Place): Model?
-	local dossier = workspace:FindFirstChild("Robots")
-	return if dossier then dossier:FindFirstChild(x.Nom) :: Model? else nil
 end
 
 local function presents(carte: Plan.Carte): { Player }
@@ -192,6 +224,9 @@ local function demarrer(p: Partie)
 	p.Manche += 1
 	p.Usure, p.Arme = 0, 0
 	MembreService.vider(p.Carte)
+	if p.Mode.Cle == "Boss" then
+		DemolitionService.armer(p.Carte)
+	end
 	local departs = table.clone(p.Carte.Departs)
 	if #p.Places > #departs then
 		-- Plus de robots que de places : là où tombent les armes, il y a de quoi se poser aussi.
@@ -208,7 +243,7 @@ local function demarrer(p: Partie)
 	for i, x in p.Places do
 		camps[i] = x.Camp
 	end
-	local duree = Modes.Compte
+	local duree = if p.Mode.Cle == "Boss" then Modes.CompteBoss else Modes.Compte
 	for i, k in Modes.placer(points, camps) do
 		p.Places[i].Depart = RobotService.surPieds(p.Carte, departs[k])
 	end
@@ -220,6 +255,7 @@ local function demarrer(p: Partie)
 			CombatService.geler(modele, p.Fin - os.clock())
 		end
 	end
+	ecrire(p)
 end
 
 -- La vague suivante : ses robots seulement, les joueurs restent où ils sont, remis à neuf. Ceux qui viennent d'arriver s'y joignent.
@@ -265,6 +301,13 @@ local function commencer(p: Partie)
 	end)
 	p.Places, p.Scores, p.Manche, p.Morts = {}, { 0, 0 }, 0, 0
 	local mode = p.Mode
+	if mode.Cle == "Boss" then
+		-- Le géant d'abord, tiré au sort ; les autres aussi, s'ils sont trop nombreux.
+		Random.new():Shuffle(libres)
+		local rang = Modes.tirerBoss(#libres, math.random(), if dernierBoss then table.find(libres, dernierBoss) else nil)
+		libres[1], libres[rang] = libres[rang], libres[1]
+		dernierBoss = libres[1]
+	end
 	for i, j in libres do
 		if i <= Modes.joueurs(mode) then
 			table.insert(p.Places, nouvelle(j.DisplayName, j, `Robot_{j.UserId}`, Modes.camp(mode, i), p.Niveau))
@@ -319,6 +362,7 @@ local function fermer(p: Partie)
 	end
 	oublier(p)
 	IAService.vider(p.Carte)
+	DemolitionService.reparer(p.Carte)
 	for _, j in presents(p.Carte) do
 		RobotService.refaire(j)
 	end
@@ -618,7 +662,10 @@ local function rejoindre(p: Partie, joueur: Player): Place?
 		end
 	end
 	local camp = if choix then choix.Camp elseif p.Mode.Equipes then (if humains[1] <= humains[2] then 1 else 2) else 0
-	if not choix and #p.Places >= Modes.Maximum then
+	if p.Mode.Cle == "Boss" then
+		camp = 1 -- le géant est seul
+	end
+	if not choix and #p.Places >= Modes.joueurs(p.Mode) then
 		return nil
 	end
 	local place = nouvelle(joueur.DisplayName, joueur, `Robot_{joueur.UserId}`, camp, p.Niveau)
@@ -642,7 +689,9 @@ local function quitter(joueur: Player, carte: Plan.Carte?)
 		p.Fiche:SetAttribute(Modes.cle("Points", joueur.UserId), nil)
 		local i = table.find(p.Places, x) :: number
 		p.Partis[joueur] = true
-		if p.Mode.Retour and p.Etat ~= "Fin" and p.Niveau == 0 then
+		if estBoss(p, x) and p.Etat ~= "Fin" then
+			x.Joueur, x.Vivant = nil, false -- le géant s'en va : les autres gagnent
+		elseif p.Mode.Retour and p.Etat ~= "Fin" and p.Niveau == 0 then
 			table.remove(p.Places, i)
 		elseif p.Mode.Retour and p.Etat ~= "Fin" then
 			local robotNeuf = robotIA(p, x.Camp, p.Niveau)
@@ -682,6 +731,8 @@ local function arbitrer(joueur: Player, carcasse: boolean): RobotService.Ordre?
 	end
 	if not x then
 		return nil
+	elseif estBoss(p, x) and not x.Vivant then
+		return nil -- le géant ne revient pas
 	elseif not p.Mode.Retour and not x.Vivant then
 		-- Une seule vie : il ne revient que s'il remonte dans une épave, tant que ça se joue.
 		if not carcasse or p.Etat ~= "Jeu" then
@@ -692,13 +743,17 @@ local function arbitrer(joueur: Player, carcasse: boolean): RobotService.Ordre?
 	end
 	x.Vivant = true
 	local depart = x.Depart
-	return { Equipe = x.Camp, Depart = depart }
+	return { Equipe = x.Camp, Depart = depart, Taille = if estBoss(p, x) then Taille.Boss else nil }
 end
 
 -- Dans la partie en cours, un robot détruit en retrouve-t-il un autre ?
 local function revient(joueur: Player): boolean
 	local p = parties[CarteService.carteDe(joueur).Nom]
-	return not p or p.Etat == "Attente" or (p.Mode.Retour and p.Etat ~= "Fin")
+	if not p or p.Etat == "Attente" then
+		return true
+	end
+	local x = placeDe(p, joueur)
+	return p.Mode.Retour and p.Etat ~= "Fin" and not (x and estBoss(p, x))
 end
 
 local function detruit(modele: Model, auteur: Model?)
@@ -712,6 +767,9 @@ local function detruit(modele: Model, auteur: Model?)
 		victime.Vivant = false
 		p.Morts += 1
 		victime.Mort = p.Morts
+		if p.Mode.Cle == "Boss" and p.Etat == "Jeu" and victime.Camp == 1 then
+			p.Scores[2] += 1 -- écrasé par un mur ou par le géant : c'est pareil
+		end
 	end
 	if tueur and p.Etat == "Jeu" and not modele:GetAttribute("Carcasse") then
 		tueur.Points += 1

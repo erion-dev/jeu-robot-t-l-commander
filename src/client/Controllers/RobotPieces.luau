@@ -310,11 +310,18 @@ function RobotPieces.assembler(parent: Instance, source: Instance, nom: string, 
 	return { Pieces = pieces, Voyants = voyants, Rails = rails }
 end
 
--- Allonge le bras du canon.
-function RobotPieces.sortir(rails: { Piece }, sortie: number)
+-- Pièces d'un robot de cette taille (Robots/Taille). Leur place, elle, reste celle d'un robot ordinaire : à agrandir en les posant.
+function RobotPieces.grossir(pieces: { Piece }, taille: number)
+	for _, p in if taille == 1 then {} else pieces do
+		p.Part.Size *= taille
+	end
+end
+
+-- Allonge le bras du canon. `taille` : celle du robot.
+function RobotPieces.sortir(rails: { Piece }, sortie: number, taille: number?)
 	for _, rail in rails do
 		local long = 0.3 + sortie
-		rail.Part.Size = Vector3.new(rail.Part.Size.X, rail.Part.Size.Y, long)
+		rail.Part.Size = Vector3.new(rail.Part.Size.X, rail.Part.Size.Y, long * (taille or 1))
 		rail.Place = CFrame.new(rail.Place.X, 0, long / 2 - 0.15)
 	end
 end

@@ -9,6 +9,7 @@ local Combat = require(Robots.Combat)
 local Epave = require(Robots.Epave)
 local Fiche = require(Robots.ArachnideFiche)
 local Membre = require(Robots.Membre)
+local Taille = require(Robots.Taille)
 local EffetsController = require(script.Parent.EffetsController)
 local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
@@ -50,16 +51,23 @@ function MembreController.quitter(nom: string, reperes: { [string]: CFrame })
 	adieux[nom] = { Reperes = reperes, Quand = os.clock() }
 end
 
+-- Les restes d'un géant : la place d'une pièce, agrandie comme elle.
+local function agrandir(place: CFrame, k: number): CFrame
+	return if k == 1 then place else place.Rotation + place.Position * k
+end
+
 -- Robot détruit : ses pièces dans la pose de l'épave, lumières éteintes.
 local function monterEpave(fiche: Instance, dossier: Instance): { Piece }?
 	local source = RobotPieces.source("Arachnide")
 	if not (source and fiche.Parent) then
 		return nil
 	end
+	local k = Taille.de(fiche)
 	local pattes = (fiche:GetAttribute("Pattes") or "99999999") :: string
 	local assemblage = RobotPieces.assembler(dossier, source, "Arachnide", RobotPieces.habit(fiche), pattes)
 	local pose: any = Epave.pose(pattes)
 	RobotPieces.sortir(assemblage.Rails, pose.Sortie)
+	RobotPieces.grossir(assemblage.Pieces, k)
 	local pieces = {}
 	for _, piece in assemblage.Pieces do
 		local part = piece.Part
@@ -69,7 +77,7 @@ local function monterEpave(fiche: Instance, dossier: Instance): { Piece }?
 		end
 		part.CFrame = CFrame.new(0, -100, 0)
 		local segment = if piece.Patte then pose.Pattes[piece.Patte][piece.Segment] else pose[piece.Segment]
-		table.insert(pieces, { Part = part, Place = segment * piece.Place, Cle = piece.Segment .. (piece.Patte or ""), Locale = piece.Place })
+		table.insert(pieces, { Part = part, Place = agrandir(segment * piece.Place, k), Cle = piece.Segment .. (piece.Patte or ""), Locale = agrandir(piece.Place, k) })
 		if part.Name == "Corps_Coque" then
 			EffetsController.agoniser(part)
 		end
@@ -129,9 +137,11 @@ local function dessiner(fiche: Instance)
 		if cote then
 			local membre: { RobotPieces.Piece } = {}
 			RobotPieces.membre(dossier, source, cote, nil, fiche:GetAttribute("Outil") :: string?, RobotPieces.habit(fiche), membre)
+			local k = Taille.de(fiche)
+			RobotPieces.grossir(membre, k)
 			for _, p in membre do
 				p.Part.CFrame = CFrame.new(0, -100, 0)
-				table.insert(pieces, { Part = p.Part, Place = segments[p.Segment] * p.Place })
+				table.insert(pieces, { Part = p.Part, Place = agrandir(segments[p.Segment] * p.Place, k) })
 			end
 		end
 		for _, piece in if cote then {} else source:GetChildren() do
@@ -218,7 +228,7 @@ end
 function MembreController.proche(moi: Vector3, lacet: number): Instance?
 	local choix, record = nil, Combat.RayonRamasser
 	for fiche, vue in vues do
-		if vue.Place and fiche:GetAttribute("Etat") == "Sol" and math.abs(vue.Place.Position.Y - moi.Y) < 7 then
+		if vue.Place and fiche:GetAttribute("Etat") == "Sol" and math.abs(vue.Place.Position.Y - moi.Y) < 7 and Taille.de(fiche) == 1 then
 			local ecart = Combat.ecartPince(moi, lacet, vue.Place.Position) - (if vue.Genre == "Epave" then Membre.Epave.Large else 0)
 			if ecart < record then
 				choix, record = fiche, ecart
@@ -231,7 +241,7 @@ end
 -- Une patte au sol qu'on pourrait se remettre d'ici.
 function MembreController.patteAutour(moi: Vector3): boolean
 	for fiche, vue in vues do
-		if vue.Genre == "Patte" and vue.Place and fiche:GetAttribute("Etat") == "Sol" and (vue.Place.Position - moi).Magnitude < Combat.Remise.Portee then
+		if vue.Genre == "Patte" and vue.Place and Taille.de(fiche) == 1 and fiche:GetAttribute("Etat") == "Sol" and (vue.Place.Position - moi).Magnitude < Combat.Remise.Portee then
 			return true
 		end
 	end
@@ -242,7 +252,7 @@ end
 function MembreController.epave(moi: Vector3, sauf: string?): (Instance?, number)
 	local choix: Instance?, record = nil, math.huge
 	for fiche, vue in vues do
-		if vue.Genre == "Epave" and vue.Place and fiche:GetAttribute("Etat") == "Sol" and not (sauf and fiche:GetAttribute("Robot") == sauf) then
+		if vue.Genre == "Epave" and vue.Place and Taille.de(fiche) == 1 and fiche:GetAttribute("Etat") == "Sol" and not (sauf and fiche:GetAttribute("Robot") == sauf) then
 			local loin = (vue.Place.Position - moi).Magnitude
 			if loin < record then
 				choix, record = fiche, loin

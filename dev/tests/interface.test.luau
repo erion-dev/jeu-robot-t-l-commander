@@ -137,6 +137,8 @@ ecran.modules[C .. "PartieController.luau"] = setmetatable({ couleur = function(
 	return if m == lui then Color3.fromRGB(235, 70, 60) else nil
 end, fiche = function()
 	return fiche
+end, dessous = function(taille: any): number
+	return select(2, ecran.charger(C .. "Habillage.luau").scores(taille))
 end }, { __index = function()
 	return rien
 end })

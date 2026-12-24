@@ -20,6 +20,7 @@ export type Bloc = {
 	Solide: boolean,
 	Contour: boolean?, -- contour d'une pièce du décor : caché dès que la pièce est dessinée
 	Barriere: boolean?, -- invisible ; arrête les robots et les joueurs, pas les tirs
+	Casse: boolean?, -- détruit par le boss (Demolition) : il n'arrête plus rien
 	Reflet: number?, -- brillance, 0 à 1 (flaque)
 	Verre: number?, -- transparence, 0 à 1 (vitre, surface de l'eau)
 }
@@ -141,8 +142,14 @@ local CONTOURS: { [string]: { { any } } } = {
 	Algue = {},
 }
 
--- D'où vient chaque contour, pour le refaire quand la carte grandit : une pièce et son rang dans CONTOURS, ou un robot.
-local sources: { [Bloc]: { Piece: Piece?, Rang: number?, Robot: Robot? } } = {}
+-- D'où vient chaque contour, pour le refaire quand la carte grandit : une pièce et son rang dans CONTOURS, ou un robot et laquelle de ses
+-- pattes (0 : son corps).
+export type Source = { Piece: Piece?, Rang: number?, Robot: Robot?, Patte: number? }
+local sources: { [Bloc]: Source } = {}
+
+function Plan.source(b: Bloc): Source?
+	return sources[b]
+end
 
 function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, enclos: Enclos, limite: number, bord: number): Carte
 	return {
@@ -279,7 +286,7 @@ local function agrandir(cf: CFrame, k: number): CFrame
 end
 
 -- Contour solide d'une patte géante : la cuisse et le tibia.
-local function contourPatte(c: Carte, r: Robot, k: number, pose: any)
+local function contourPatte(c: Carte, r: Robot, k: number, pose: any, patte: number)
 	local cadre = r.Cadre
 	for _, x in { { pose.Cuisse, mesures.HancheVersGenou, 0.75 }, { pose.Tibia, mesures.GenouVersCheville, 0.62 } } do
 		local os2: Vector2 = x[2]
@@ -288,7 +295,7 @@ local function contourPatte(c: Carte, r: Robot, k: number, pose: any)
 		local milieu = base * CFrame.Angles(0, 0, math.atan2(axe.Y, axe.X)) * C(axe.Magnitude * k / 2, 0, 0)
 		local b = Plan.bloc(c, V(axe.Magnitude * k, x[3] * k, x[3] * 0.62 * k), milieu, "Blindage", Plan.Acier)
 		b.Contour = true
-		sources[b] = { Robot = r }
+		sources[b] = { Robot = r, Patte = patte }
 	end
 end
 
@@ -306,7 +313,7 @@ function Plan.patte(c: Carte, hanche: Vector3, pied: Vector3, k: number, solide:
 	local r: Robot = { Cadre = C(hanche), Echelle = k, Segments = liste, Genre = "Patte" }
 	table.insert(c.Robots, r)
 	if solide then
-		contourPatte(c, r, k, pose)
+		contourPatte(c, r, k, pose, 1)
 	end
 end
 
@@ -345,7 +352,7 @@ function Plan.robot(c: Carte, cadre: CFrame, k: number, x: Pose?, solide: boolea
 			local pose = Cinematique.patte(corps, patte.Hanche, mesures, pied, 0)
 			ajouterPatte(liste, patte.Cote, pose)
 			if solide then
-				contourPatte(c, robot, k, pose)
+				contourPatte(c, robot, k, pose, (#liste - 4) // 3)
 			end
 		end
 	end
@@ -354,7 +361,7 @@ function Plan.robot(c: Carte, cadre: CFrame, k: number, x: Pose?, solide: boolea
 		for _, d in { { 5.6, 2.6, 4.7 }, { 5.6, 2, 7.6 } } do
 			local b = Plan.cylindre(c, d[1] * k, d[2] * k, cadre * agrandir((if d[3] > 6 then tete else corps) * C(0, d[3], 0), k), "Blindage", Plan.Acier)
 			b.Contour = true
-			sources[b] = { Robot = robot }
+			sources[b] = { Robot = robot, Patte = 0 }
 		end
 	end
 	table.insert(c.Robots, robot)

@@ -89,7 +89,7 @@ function Relief.colonne(self: any, i: number, k: number): { { number } }
 		local x, z = i * PAS, k * PAS
 		for _, s in self.solides[cle(x // COIN, z // COIN)] or {} do
 			local place = s.Bloc.Cadre.Position
-			if (place.X - x) ^ 2 + (place.Z - z) ^ 2 <= s.Rayon * s.Rayon then
+			if not s.Bloc.Casse and (place.X - x) ^ 2 + (place.Z - z) ^ 2 <= s.Rayon * s.Rayon then
 				local bas, haut = traverse(s.Bloc, x, z)
 				if bas and haut then
 					table.insert(liste, { bas, haut })
@@ -133,7 +133,11 @@ end
 -- `souffler` : appelé de temps en temps, pour ne pas bloquer le jeu.
 function Relief.explorer(self: any, depuis: Vector3, large: number?, bas: number?, haut: number?, souffler: (() -> ())?)
 	local i0, k0 = case(depuis.X, depuis.Z)
-	local file = { { i0, k0, depuis.Y } }
+	self:etendre({ { i0, k0, depuis.Y } }, large, bas, haut, souffler)
+end
+
+-- `file` : cases à regarder, et la hauteur d'où l'on y vient.
+function Relief.etendre(self: any, file: { { number } }, large: number?, bas: number?, haut: number?, souffler: (() -> ())?)
 	local tete = 1
 	local portee = (self.carte.Limite + 4) / PAS
 	while tete <= #file do
@@ -151,6 +155,49 @@ function Relief.explorer(self: any, depuis: Vector3, large: number?, bas: number
 		if souffler and tete % 60 == 0 then
 			souffler()
 		end
+	end
+end
+
+-- Des blocs viennent d'être cassés, à moins de `loin` de ce point : on regarde de nouveau où l'on y marche.
+function Relief.rouvrir(self: any, p: Vector3, loin: number)
+	local ci, ck = case(p.X, p.Z)
+	local n = math.ceil(loin / PAS) + 1
+	local m = n + math.ceil(LARGE / PAS)
+	for di = -n, n do
+		for dk = -n, n do
+			self.colonnes[cle(ci + di, ck + dk)] = nil
+		end
+	end
+	local file = {}
+	for di = -m - 1, m + 1 do
+		for dk = -m - 1, m + 1 do
+			local bord = math.max(math.abs(di), math.abs(dk)) > m
+			if not bord then
+				self.marche[cle(ci + di, ck + dk)] = nil
+			end
+		end
+	end
+	for di = -m - 1, m + 1 do
+		for dk = -m - 1, m + 1 do
+			local h = self.marche[cle(ci + di, ck + dk)]
+			if h then
+				for _, d in VOISINS do
+					table.insert(file, { ci + di + d[1], ck + dk + d[2], h })
+				end
+			end
+		end
+	end
+	self:etendre(file)
+end
+
+-- Où l'on marche en ce moment, pour y revenir (`reprendre`) quand tout sera réparé.
+function Relief.garder(self: any)
+	self.origine = table.clone(self.marche)
+end
+
+function Relief.reprendre(self: any)
+	if self.origine then
+		self.marche, self.colonnes = table.clone(self.origine), {}
 	end
 end
 

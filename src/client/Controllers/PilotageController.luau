@@ -10,6 +10,9 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
+local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
+local Regard = require(ReplicatedStorage.Shared.Reglages.Regard)
+local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Turbo = require(ReplicatedStorage.Shared.Robots.Turbo)
 local AnimationController = require(script.Parent.AnimationController)
@@ -40,6 +43,7 @@ local bouge = 0 -- dernière fois que le manche a bougé
 local ARRET = 0.35 -- au doigt : secondes sans bouger avant de ne plus courir
 local marcheAvant: { Vitesse: number, Saut: number, Puissance: number }?
 local lieu: Conduite.Lieu? -- les murs de l'arène où l'on est
+local lieuTaille = 1 -- pour un robot de cette taille
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
 
@@ -73,8 +77,10 @@ local function appliquer()
 	end
 	-- L'ordre compte : le minimum ne doit jamais dépasser le maximum.
 	if enPilotage or vu then
-		joueur.CameraMaxZoomDistance = 34
-		joueur.CameraMinZoomDistance = 16
+		local k = Taille.recul(Taille.de((if enPilotage then racine :: BasePart else vu :: BasePart).Parent))
+		joueur.CameraMinZoomDistance = math.min(joueur.CameraMinZoomDistance, Regard.Pres)
+		joueur.CameraMaxZoomDistance = Regard.Loin * k
+		joueur.CameraMinZoomDistance = Regard.Pres * k
 	else
 		joueur.CameraMinZoomDistance = 0.5
 		joueur.CameraMaxZoomDistance = 30
@@ -170,10 +176,11 @@ local function conduire(dt: number)
 	end
 	if racine and conduite and pilote then
 		local carte = DecorController.carte()
-		local ici = lieu
-		if not ici or ici.Murs.Carte ~= carte then
-			ici = { Murs = Murs.nouveau(carte), Rayon = rayon }
-			lieu = ici
+		local ici, k = lieu, Taille.de(racine.Parent)
+		if not ici or ici.Murs.Carte ~= carte or lieuTaille ~= k then
+			-- Un géant n'est arrêté que par ce qu'il ne peut pas casser.
+			ici = { Murs = if k > 1 then Murs.nouveau(carte, Conduite.corps(k), Demolition.fragiles(carte)) else Murs.nouveau(carte), Rayon = rayon }
+			lieu, lieuTaille = ici, k
 		end
 		if (racine.Position - carte.Centre).Magnitude < 600 then
 			local vers = direction()

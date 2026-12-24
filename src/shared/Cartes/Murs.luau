@@ -11,7 +11,7 @@ local Relief = require(script.Parent.Relief)
 -- `Bas`, `Haut` : la partie du corps que les murs arrêtent, au-dessus des pieds ; plus bas, il enjambe. `Bord` : place gardée avec
 -- l'enceinte de la carte, pour que rien ne dépasse dehors.
 export type Corps = { Rayon: number, Bas: number, Haut: number, Bord: number }
-type Solide = {
+export type Solide = {
 	Bas: number,
 	Haut: number,
 	Rond: number, -- rayon d'un cylindre debout, sinon 0
@@ -87,48 +87,54 @@ local function trancher(coins: { Vector3 }, bas: number, haut: number): { Vector
 	return if #points >= 3 then enveloppe(points) else nil
 end
 
-function Murs.nouveau(carte: Plan.Carte)
+-- Un bloc, prêt à être comparé à un corps.
+function Murs.solide(b: Plan.Bloc): Solide
+	local t = b.Taille / 2
+	local centre = b.Cadre.Position
+	local debout = b.Cadre.UpVector.Y > 0.9999
+	local s: Solide = { Bas = centre.Y - t.Y, Haut = centre.Y + t.Y, Rond = 0, X = centre.X, Z = centre.Z, Loin = 0, Contour = nil, Coins = nil, Bloc = b }
+	if debout and b.Forme == "Cylindre" then
+		s.Rond = t.X
+		s.Loin = t.X
+		return s
+	end
+	local coins: { Vector3 }, vus: { Vector2 } = {}, {}
+	local bas: number = 1e9
+	local haut: number = -1e9
+	for i = 0, 7 do
+		local p = b.Cadre * Vector3.new(if i % 2 == 0 then -t.X else t.X, if i // 2 % 2 == 0 then -t.Y else t.Y, if i // 4 == 0 then -t.Z else t.Z)
+		table.insert(coins, p)
+		table.insert(vus, Vector2.new(p.X, p.Z))
+		local y: number = p.Y
+		if y < bas then
+			bas = y
+		end
+		if y > haut then
+			haut = y
+		end
+	end
+	s.Bas, s.Haut = bas, haut
+	for _, p in vus do
+		s.Loin = math.max(s.Loin, (p - Vector2.new(centre.X, centre.Z)).Magnitude)
+	end
+	if debout then
+		s.Contour = enveloppe(vus)
+	else
+		s.Coins = coins
+	end
+	return s
+end
+
+-- `corps` : le plus gros qui s'en servira, s'il est plus large qu'un robot. `traverse` : blocs qui ne l'arrêtent pas.
+function Murs.nouveau(carte: Plan.Carte, corps: Corps?, traverse: { [Plan.Bloc]: any }?)
+	local large = math.max(LARGE, if corps then corps.Rayon + 1.4 else 0)
 	local cases: { [number]: { Solide } } = {}
 	for _, b in carte.Blocs do
-		if not b.Solide then
+		if not b.Solide or (traverse and traverse[b]) then
 			continue
 		end
-		local t = b.Taille / 2
-		local centre = b.Cadre.Position
-		local debout = b.Cadre.UpVector.Y > 0.9999
-		local loin = 0
-		local s: Solide = { Bas = centre.Y - t.Y, Haut = centre.Y + t.Y, Rond = 0, X = centre.X, Z = centre.Z, Loin = 0, Contour = nil, Coins = nil, Bloc = b }
-		if debout and b.Forme == "Cylindre" then
-			s.Rond = t.X
-			loin = t.X
-		else
-			local coins: { Vector3 }, vus: { Vector2 } = {}, {}
-			local bas: number = 1e9
-			local haut: number = -1e9
-			for i = 0, 7 do
-				local p = b.Cadre * Vector3.new(if i % 2 == 0 then -t.X else t.X, if i // 2 % 2 == 0 then -t.Y else t.Y, if i // 4 == 0 then -t.Z else t.Z)
-				table.insert(coins, p)
-				table.insert(vus, Vector2.new(p.X, p.Z))
-				local y: number = p.Y
-				if y < bas then
-					bas = y
-				end
-				if y > haut then
-					haut = y
-				end
-			end
-			s.Bas, s.Haut = bas, haut
-			if debout then
-				s.Contour = enveloppe(vus)
-			else
-				s.Coins = coins
-			end
-			for _, p in vus do
-				loin = math.max(loin, (p - Vector2.new(centre.X, centre.Z)).Magnitude)
-			end
-		end
-		s.Loin = loin
-		loin += LARGE
+		local s = Murs.solide(b)
+		local loin = s.Loin + large
 		for i = (s.X - loin) // MAILLE, (s.X + loin) // MAILLE do
 			for k = (s.Z - loin) // MAILLE, (s.Z + loin) // MAILLE do
 				local liste = cases[cle(i, k)]
@@ -149,7 +155,7 @@ export type Murs = typeof(Murs.nouveau(nil :: any))
 
 -- De combien sortir de ce solide, vu de dessus, ou nil si on ne le touche pas.
 local function sortir(s: Solide, x: number, z: number, bas: number, haut: number, rayon: number): (number?, number)
-	if s.Haut <= bas or s.Bas >= haut then
+	if s.Haut <= bas or s.Bas >= haut or s.Bloc.Casse then
 		return nil, 0
 	end
 	local dx, dz = x - s.X, z - s.Z
@@ -203,6 +209,11 @@ local function sortir(s: Solide, x: number, z: number, bas: number, haut: number
 	return (x - px) / d * (rayon - d), (z - pz) / d * (rayon - d)
 end
 
+-- Ce solide touche-t-il un corps rond, entre ces deux hauteurs ?
+function Murs.touche(s: Solide, x: number, z: number, bas: number, haut: number, rayon: number): boolean
+	return sortir(s, x, z, bas, haut, rayon) ~= nil
+end
+
 -- Place la plus proche où ce corps ne touche rien. Rend faux si on n'en trouve pas (coincé entre deux murs).
 function Murs.degager(self: Murs, p: Vector3, corps: Corps): (Vector3, boolean)
 	local x, z = p.X, p.Z
@@ -245,7 +256,7 @@ end
 -- Ce solide est-il au-dessus ou au-dessous de ce point, vu de dessus ? Rend son bas et son haut à cet endroit.
 local function traverse(s: Solide, x: number, z: number): (number?, number?)
 	local dx, dz = x - s.X, z - s.Z
-	if dx * dx + dz * dz > s.Loin * s.Loin then
+	if s.Bloc.Casse or dx * dx + dz * dz > s.Loin * s.Loin then
 		return nil, nil
 	elseif s.Rond > 0 then
 		return s.Bas, s.Haut

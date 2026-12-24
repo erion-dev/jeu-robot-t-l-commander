@@ -515,6 +515,15 @@ def Verin(f):  # un ressort entre deux plaques
     f.rect(-52, -88, 104, 18); f.rect(-52, 70, 104, 18)
     f.trait((-34, -58), (34, -40), (-34, -14), (34, 10), (-34, 36), (34, 58), large=15)
 
+@icone
+def Boss(f):  # un robot géant, et un petit entre ses pattes
+    for s in (1, -1):
+        f.trait((s * 26, -20), (s * 74, -46), (s * 84, 86), large=17); f.trait((s * 22, -4), (s * 46, 2), (s * 52, 60), large=13)
+        f.poly((s * 14, -62), (s * 52, -96), (s * 38, -46))
+    f.poly((-44, -48), (-26, -68), (26, -68), (44, -48), (44, -12), (24, 12), (-24, 12), (-44, -12))
+    for s in (1, -1): f.poly((s * 7, -30), (s * 32, -44), (s * 32, -24), (s * 9, -16), plein=0)
+    f.pans(17, y=58); f.rect(-24, 72, 48, 16); f.rect(-3, 30, 6, 16); f.rect(-9, 53, 18, 7, plein=0)
+
 
 def icones():
     lignes = -(-len(ICONES) // COLONNES); o = Image.new("L", (COLONNES * PAS, lignes * PAS), 0)

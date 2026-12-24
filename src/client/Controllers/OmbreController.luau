@@ -37,15 +37,17 @@ local function tache(parent: Instance, taille: number, haut: number, force: numb
 	return { Part = p, Image = image, Taille = taille, Haut = haut, Force = force, Ici = Vector3.new(0, 1e6, 0), Sol = nil, Normale = Vector3.new(0, 1, 0) }
 end
 
-function OmbreController.creer(parent: Instance, pieds: number): Ombres
+-- `taille` : celle du robot (Robots/Taille).
+function OmbreController.creer(parent: Instance, pieds: number, taille: number?): Ombres
+	local k = taille or 1
 	arene.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
 	local liste = {}
 	for _ = 1, pieds do
-		table.insert(liste, tache(parent, 3, 2.6, 0.75))
+		table.insert(liste, tache(parent, 3 * k, 2.6 * k, 0.75))
 	end
-	local anneau = tache(parent, 12, 18, 0.95)
+	local anneau = tache(parent, 12 * k, 18 * k, 0.95)
 	anneau.Image.Texture = `rbxassetid://{Textures.Anneau}`
-	return { Corps = tache(parent, 13, 16, 0.7), Pieds = liste, Anneau = anneau, Vu = false }
+	return { Corps = tache(parent, 13 * k, 16 * k, 0.7), Pieds = liste, Anneau = anneau, Vu = false }
 end
 
 -- Sous ce point ; nil : rien à montrer.

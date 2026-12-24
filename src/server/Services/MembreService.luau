@@ -4,6 +4,7 @@
 --   Genre (voir Armes), Cote (D, G : pattes), Etat (Main, Vol, Sol), Porteur (nom du robot), Arme (prête à partir), Coups (avant de se briser),
 --   Depart, Vitesse, Debut, Lance (en vol), Place (au sol ou collée), Casse (vient de se briser, à `Lieu`).
 --   Épave : Pattes (celles qui lui restent), Robot (nom du robot qu'elle était).
+--   Taille : ce qui tombe d'un géant garde sa taille. Personne ne peut le ramasser.
 --   Grenade : Lanceur, Etat Colle, Saute (heure du serveur où elle explose) ; collée à un robot, `Place` est dans le repère de la
 --   racine que donne sa valeur `Cible`.
 
@@ -14,6 +15,7 @@ local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Epave = require(ReplicatedStorage.Shared.Robots.Epave)
 local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
+local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local CarteService = require(script.Parent.CarteService)
@@ -46,6 +48,10 @@ type Eclate = (Objet, Vector3, Model?) -> ()
 type Passe = (Objet, Vector3, Vector3) -> ()
 
 local objets: { Objet } = {}
+local rayonSol = RaycastParams.new()
+rayonSol.FilterType = Enum.RaycastFilterType.Include
+local autourSol = OverlapParams.new()
+autourSol.FilterType = Enum.RaycastFilterType.Include
 local dossier: Folder
 
 local function retirer(o: Objet, casse: boolean)
@@ -82,6 +88,7 @@ local function poser(o: Objet, place: Vector3)
 		couche = Epave.couche(math.random())
 		hauteur = Epave.hauteur(couche, o.Fiche:GetAttribute("Pattes") :: string)
 	end
+	hauteur *= Taille.de(o.Fiche)
 	o.Fiche:SetAttribute("Place", CFrame.new(place + Vector3.new(0, hauteur, 0)) * CFrame.Angles(0, cap, 0) * couche)
 	o.Fiche:SetAttribute("Etat", "Sol")
 end
@@ -244,7 +251,7 @@ function MembreService.autour(moi: Vector3, portee: number, genre: string?, sauf
 	local choix, record = nil, portee
 	for _, o in objets do
 		local loin = (o.Position - moi).Magnitude
-		if o.Genre == (genre or "Patte") and o.Etat == "Sol" and loin < record and not (sauf and o.Fiche:GetAttribute("Robot") == sauf) then
+		if o.Genre == (genre or "Patte") and o.Etat == "Sol" and loin < record and Taille.de(o.Fiche) == 1 and not (sauf and o.Fiche:GetAttribute("Robot") == sauf) then
 			choix, record = o, loin
 		end
 	end
@@ -266,7 +273,7 @@ end
 function MembreService.proche(moi: Vector3, lacet: number): Objet?
 	local choix, record = nil, Combat.RayonRamasser
 	for _, o in objets do
-		if o.Etat == "Sol" and math.abs(o.Position.Y - moi.Y) < 7 then
+		if o.Etat == "Sol" and math.abs(o.Position.Y - moi.Y) < 7 and Taille.de(o.Fiche) == 1 then
 			local ecart = Combat.ecartPince(moi, lacet, o.Position) - (if o.Genre == "Epave" then Membre.Epave.Large else 0)
 			if ecart < record then
 				choix, record = o, ecart
@@ -281,6 +288,17 @@ function MembreService.vider(carte: Plan.Carte)
 	for _, o in table.clone(objets) do
 		if Liste.ici(o.Position) == carte then
 			retirer(o, false)
+		end
+	end
+end
+
+-- Le décor vient de se casser : ce qui était posé dessus retombe.
+function MembreService.decrocher(carte: Plan.Carte)
+	for _, o in objets do
+		if o.Etat == "Sol" and Liste.ici(o.Position) == carte and not workspace:Raycast(o.Position + Vector3.new(0, 0.5, 0), Vector3.new(0, -1.5, 0), rayonSol) then
+			voler(o, o.Position, Vector3.zero, nil)
+		elseif o.Etat == "Colle" and not o.Cible and Liste.ici(o.Position) == carte and #workspace:GetPartBoundsInRadius(o.Position, 1.2, autourSol) == 0 then
+			voler(o, o.Position, Vector3.zero, o.Auteur)
 		end
 	end
 end
@@ -348,6 +366,8 @@ function MembreService.demarrer(obstacles: Obstacles, touche: Touche, eclate: Ec
 	dossier = Instance.new("Folder")
 	dossier.Name = "Membres"
 	dossier.Parent = workspace
+	rayonSol.FilterDescendantsInstances = { workspace:WaitForChild("Arene") }
+	autourSol.FilterDescendantsInstances = rayonSol.FilterDescendantsInstances
 	-- De temps en temps, une arme tombe du ciel dans chaque arène où l'on joue.
 	for _, carte in Liste.Cartes do
 		if #carte.Largages == 0 then

@@ -20,14 +20,16 @@ end
 
 -- Point que la caméra regarde, au centre de l'écran : toujours au-dessus du robot, vu de la caméra. Il monte vers le haut de l'image,
 -- et non vers le ciel : ainsi le viseur ne passe jamais derrière le robot, même quand on regarde vers le bas ou en l'air.
--- `sol` : sous le robot. `regard` : direction de la caméra. `recul` : sa distance.
+-- `sol` : sous le robot. `regard` : direction de la caméra. `recul` : sa distance. `taille` : celle du robot, et `loin` : combien de fois
+-- plus loin la caméra se tient à cause d'elle (Robots/Taille).
 Regard.Corps = 4.2 -- milieu du robot, au-dessus du sol
 Regard.Pres, Regard.Loin = 16, 34 -- reculs permis
-function Regard.point(sol: Vector3, regard: Vector3, recul: number): Vector3
+function Regard.point(sol: Vector3, regard: Vector3, recul: number, taille: number?, loin: number?): Vector3
+	local t = taille or 1
 	local lacet, site = Regard.angles(regard)
 	local haut = CFrame.fromOrientation(site, lacet, 0).UpVector
-	local k = math.clamp((recul - Regard.Pres) / (Regard.Loin - Regard.Pres), 0, 1)
-	return sol + Vector3.new(0, Regard.Corps, 0) + haut * (8.1 + 1.7 * k)
+	local k = math.clamp((recul / (loin or 1) - Regard.Pres) / (Regard.Loin - Regard.Pres), 0, 1)
+	return sol + Vector3.new(0, Regard.Corps * t, 0) + haut * (8.1 + 1.7 * k) * t
 end
 
 return Regard

@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Assets = require(Shared.Assets)
 local AbysseFiche = require(Shared.Cartes.AbysseFiche)
+local Demolition = require(Shared.Cartes.Demolition)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local Liste = require(Shared.Cartes.Liste)
@@ -33,7 +34,7 @@ local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
 
-type Anime = { Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Nageur: Nage.Nageur }
+type Anime = { Rang: number, Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Nageur: Nage.Nageur }
 type Panneau = { Carte: string, Texte: TextLabel }
 type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number }
 type Prete = {
@@ -46,7 +47,11 @@ type Prete = {
 	Rais: { { Rayon: Beam, Phase: number } }, -- lumière qui descend de la surface
 	Coups: { { Place: Vector3, Jet: ParticleEmitter } }, -- étincelles des marteaux-pilons
 	Bruits: { SonController.Boucle }, -- fond de la carte, métal qui coule
+	-- Ce qui montre chaque chose de la carte, dans l'ordre de sa fiche ; les robots : leur numéro, puis celui du segment.
+	Rangs: { Pieces: Rang, Robots: { [number]: Rang }, Lampes: Rang, Coulees: Rang, Gerbes: Rang },
+	Casses: { [number]: boolean }, -- pièces que le boss a cassées : elles ne bougent plus toutes seules
 }
+type Rang = { [number]: { BasePart } }
 
 local joueur = Players.LocalPlayer
 local parent: Folder
@@ -61,6 +66,7 @@ local avantOuverture: ((Folder) -> ())? -- la cinématique, avant d'ouvrir le ri
 local entrer: (() -> boolean)? -- l'entrée du robot dans une arène
 local premiere = true
 local impair = false
+local suites: { (string) -> () } = {} -- à prévenir quand un décor vient d'être monté
 
 function DecorController.carte(): Plan.Carte
 	return Liste.Cartes[(joueur:GetAttribute("Carte") or Liste.Accueil) :: string]
@@ -84,6 +90,43 @@ end
 -- Décor de la carte où l'on est ; nil : pas encore construit.
 function DecorController.dossier(): Folder?
 	return if actuelle then actuelle.Dossier else nil
+end
+
+-- Appelé chaque fois que le décor d'une carte vient d'être monté.
+function DecorController.surMonte(faire: (string) -> ())
+	table.insert(suites, faire)
+end
+
+-- Ce qu'on voit d'un élément de cette carte (Cartes/Demolition) : ses pièces, puis ce qui va avec (lampes, métal qui coule, étincelles).
+-- nil : décor pas encore monté.
+function DecorController.morceaux(nom: string, e: Demolition.Element): ({ BasePart }?, { BasePart }?)
+	local prete = pretes[nom]
+	if not prete then
+		return nil, nil
+	end
+	local r = prete.Rangs
+	local pieces: { BasePart }, reste: { BasePart } = {}, {}
+	local function prendre(dans: { BasePart }, rang: Rang?, numeros: { number })
+		for _, i in if rang then numeros else {} do
+			for _, p in (rang :: Rang)[i] or {} do
+				table.insert(dans, p)
+			end
+		end
+	end
+	prendre(pieces, r.Pieces, e.Pieces)
+	prendre(pieces, if e.Robot then r.Robots[e.Robot] else nil, e.Segments)
+	prendre(reste, r.Lampes, e.Lampes)
+	prendre(reste, r.Coulees, e.Coulees)
+	prendre(reste, r.Gerbes, e.Gerbes)
+	return pieces, reste
+end
+
+-- Les pièces animées d'un élément cassé s'arrêtent ; réparé, elles repartent.
+function DecorController.figer(nom: string, e: Demolition.Element, oui: boolean)
+	local prete = pretes[nom]
+	for _, i in if prete then e.Pieces else {} do
+		(prete :: Prete).Casses[i] = if oui then true else nil
+	end
 end
 
 -- Le joueur est-il là où l'on se bat ?
@@ -134,7 +177,7 @@ local function forme(taille: Vector3, cadre: CFrame, couleur: Color3, matiere: E
 	return p
 end
 
-local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube })
+local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube }, rangs: Rang)
 	for i, l in c.Lampes do
 		local place = l.Place + c.Centre
 		local vers = l.Vers
@@ -159,6 +202,7 @@ local function eclairer(c: Plan.Carte, dossier: Folder, tubes: { Tube })
 		lampe.Shadows = l.Ombre == true and not LEGER
 		lampe.Parent = p
 		local tube = if l.Tube then forme(l.Tube, CFrame.new(place), l.Couleur, Enum.Material.Neon, dossier) else nil
+		rangs[i] = { p, tube :: BasePart }
 		if l.Clignote then
 			table.insert(tubes, { Lumiere = lampe, Force = l.Force, Part = tube, Couleur = l.Couleur, Phase = i * 7.3 })
 		end
@@ -268,9 +312,10 @@ end
 
 -- Métal en fusion : une croûte sombre qui dérive sur le néon, des filets brillants sur ce qui tombe, et des étincelles.
 local function fondre(c: Plan.Carte, prete: Prete)
-	for _, k in c.Coulees do
+	for i, k in c.Coulees do
 		local p = forme(k.Taille + Vector3.new(0.06, 0.06, 0.06), k.Cadre + c.Centre, BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
 		p.Name = "Coulee"
+		prete.Rangs.Coulees[i] = { p }
 		p.Transparency = 1
 		for _, face in if k.Chute then { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } else { Enum.NormalId.Top } do
 			local t = Instance.new("Texture")
@@ -283,9 +328,10 @@ local function fondre(c: Plan.Carte, prete: Prete)
 			table.insert(prete.Coulees, { Texture = t, Vitesse = k.Vitesse })
 		end
 	end
-	for _, g in c.Gerbes do
+	for i, g in c.Gerbes do
 		local p = forme(Vector3.new(g.Large, 0.2, g.Large), CFrame.new(c.Centre + g.Place), BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
 		p.Name = "Gerbe"
+		prete.Rangs.Gerbes[i] = { p }
 		p.Transparency = 1
 		if g.Bulles then
 			bulle(p, 12 * g.Force, 1.1)
@@ -394,7 +440,8 @@ end
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
-	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Coups = {}, Bruits = {} }
+	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Coups = {}, Bruits = {}, Casses = {}, Rangs = { Pieces = {}, Robots = {}, Lampes = {}, Coulees = {}, Gerbes = {} } }
+	local rangs = prete.Rangs
 	local faites = 0
 	local function souffler()
 		faites += 1
@@ -429,7 +476,9 @@ local function construire(c: Plan.Carte): Prete
 		for i, p in c.Pieces do
 			souffler()
 			local cadre = p.Cadre + c.Centre
+			rangs.Pieces[i] = {}
 			local anime: Anime? = if p.Anime then {
+				Rang = i,
 				Haut = p.Taille.Y / 1.1, -- course du marteau-pilon
 				Parts = {},
 				Cadre = cadre,
@@ -440,6 +489,7 @@ local function construire(c: Plan.Carte): Prete
 			} else nil
 			for _, piece in parNom[p.Nom] or {} do
 				local copie, ici = copier(piece, cadre, p.Taille, dossier)
+				table.insert(rangs.Pieces[i], copie)
 				if copie.Material == Enum.Material.Neon then
 					copie.Color = p.Lueur or Accent
 				elseif p.Teinte then
@@ -467,21 +517,24 @@ local function construire(c: Plan.Carte): Prete
 	end
 	local robot = if #c.Robots > 0 then RobotPieces.source("Arachnide") else nil
 	if robot then
-		for _, r in c.Robots do
+		for n, r in c.Robots do
 			local k = Vector3.one * r.Echelle
-			for _, x in r.Segments do
+			rangs.Robots[n] = {}
+			for s, x in r.Segments do
 				souffler()
+				rangs.Robots[n][s] = {}
 				local cadre = (r.Cadre + c.Centre) * (x.Cadre.Rotation + x.Cadre.Position * r.Echelle)
 				for _, piece in robot:GetChildren() do
 					if piece:GetAttribute("Segment") == x.Segment then
 						local copie = copier(piece, cadre, k, dossier)
 						copie:SetAttribute("Geant", r.Echelle > 2)
+						table.insert(rangs.Robots[n][s], copie)
 					end
 				end
 			end
 		end
 	end
-	eclairer(c, dossier, prete.Tubes)
+	eclairer(c, dossier, prete.Tubes, rangs.Lampes)
 	if c.Ambiance.Son then
 		table.insert(prete.Bruits, SonController.boucle(c.Ambiance.Son, dossier))
 	end
@@ -493,6 +546,9 @@ local function construire(c: Plan.Carte): Prete
 	end
 	if c.Garage then
 		garage(c.Garage, c.Centre, prete)
+	end
+	if #c.Departs > 0 then
+		Demolition.elements(c) -- calculé d'avance : le premier mur cassé ne fait pas attendre
 	end
 	return prete
 end
@@ -577,6 +633,9 @@ local function monter(c: Plan.Carte): Prete
 		end
 		prete = resultat
 		pretes[c.Nom] = prete
+		for _, faire in suites do
+			faire(c.Nom)
+		end
 	end
 	return prete
 end
@@ -662,7 +721,7 @@ end
 -- Le marteau-pilon touche son lingot.
 local function frapper(prete: Prete, place: Vector3)
 	for _, x in prete.Coups do
-		if (x.Place - place).Magnitude < 6 then
+		if (x.Place - place).Magnitude < 6 and (x.Jet.Parent :: Instance).Parent then
 			x.Jet:Emit(if LEGER then 14 else 34)
 			SonController.jouer("Pilon", x.Jet.Parent :: Instance)
 		end
@@ -678,6 +737,9 @@ local function animer()
 	local t = os.clock()
 	impair = not impair
 	for i, a in prete.Animes do
+		if prete.Casses[a.Rang] then
+			continue
+		end
 		if LEGER and #prete.Animes > 40 and (i % 2 == 0) == impair then
 			continue -- téléphone : une moitié par image
 		end

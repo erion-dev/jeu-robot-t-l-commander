@@ -503,7 +503,7 @@ local function lancer(decor: Folder, vue: Vue, apres: Plateau.Apres, veutPasser:
 			trembler(0.35)
 		end,
 		Saut = function()
-			EffetsController.doubleSaut(image.Robot.Cadre.Position - Vector3.new(0, 3, 0))
+			EffetsController.doubleSaut(image.Robot.Cadre.Position - Vector3.new(0, 3, 0), 1)
 			jouerSon("Dash", 0.8, 0.8)
 			trembler(0.4)
 		end,

@@ -60,11 +60,11 @@ function Equilibre.pied(i: number): Vector3
 	return pieds[i]
 end
 
--- Patte restante la plus proche d'un point, et la place de son pied.
-function Equilibre.plusProche(racine: CFrame, absentes: { boolean }, point: Vector3): (number?, Vector3)
+-- Patte restante la plus proche d'un point, et la place de son pied. `taille` : celle du robot (voir Taille).
+function Equilibre.plusProche(racine: CFrame, absentes: { boolean }, point: Vector3, taille: number?): (number?, Vector3)
 	local choix: number?, place, record = nil, racine.Position, math.huge
 	for i, p in pieds do
-		local pied = racine * p
+		local pied = racine * (p * (taille or 1))
 		if not absentes[i] and (pied - point).Magnitude < record then
 			choix, place, record = i, pied, (pied - point).Magnitude
 		end
@@ -72,11 +72,11 @@ function Equilibre.plusProche(racine: CFrame, absentes: { boolean }, point: Vect
 	return choix, place
 end
 
--- Patte que touche la pince tendue de `moi` vers `lacet`, et son écart ; nil : aucune assez près.
-function Equilibre.saisissable(racine: CFrame, absentes: { boolean }, moi: Vector3, lacet: number): (number?, number)
+-- Patte que touche la pince tendue de `moi` vers `lacet`, et son écart ; nil : aucune assez près. `taille` : celle de la pince.
+function Equilibre.saisissable(racine: CFrame, absentes: { boolean }, moi: Vector3, lacet: number, taille: number?): (number?, number)
 	local choix: number?, record = nil, Combat.RayonPince
 	for i, p in pieds do
-		local e = if absentes[i] then math.huge else Combat.ecartPince(moi, lacet, racine * p)
+		local e = if absentes[i] then math.huge else Combat.ecartPince(moi, lacet, moi + (racine * p - moi) / (taille or 1))
 		if e < record then
 			choix, record = i, e
 		end

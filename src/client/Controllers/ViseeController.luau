@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Reglages = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Regard = require(ReplicatedStorage.Shared.Reglages.Regard)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
+local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
 local Reticule = require(script.Parent.Reticule)
@@ -26,6 +27,7 @@ local ENVOIS = 0.1 -- secondes entre deux envois de la visée au serveur
 
 local joueur = Players.LocalPlayer
 local racine: BasePart?
+local taille, eloigne = 1, 1 -- du robot piloté, et recul de la caméra (Robots/Taille)
 local lacet, site = 0, 0
 local canon: CFrame?
 local suivi: Vector3? -- sol sous le robot, lissé
@@ -62,6 +64,20 @@ local function filtrer()
 		end
 	end
 	rayon.FilterDescendantsInstances = liste
+	-- Le géant casse le décor : sa caméra ne se colle qu'à ce qui tient toujours.
+	if arene and taille > 1 then
+		local tient: { Instance } = {}
+		for _, carte in arene:GetChildren() do
+			for _, p in carte:GetChildren() do
+				if p:GetAttribute("Element") == nil then
+					table.insert(tient, p)
+				end
+			end
+		end
+		murs.FilterDescendantsInstances = tient
+	elseif arene then
+		murs.FilterDescendantsInstances = { arene }
+	end
 end
 
 -- Robot piloté et position de son canon ; nil quand on ne pilote pas.
@@ -105,8 +121,9 @@ function ViseeController.siteVers(cible: BasePart): number
 	if not (racine and camera) then
 		return 0
 	end
-	local distance = (cible.Position - racine.Position).Magnitude
-	local sol = cible.Position.Y - Reglages.Racine.Hauteur
+	local sienne = Taille.de(cible.Parent)
+	local distance = Taille.ecart(racine.Position, taille, cible.Position, sienne, Reglages.Racine.Hauteur).Magnitude
+	local sol = cible.Position.Y - Reglages.Racine.Hauteur * sienne
 	return Combat.siteRegarde(camera.CFrame.Position, camera.CFrame.LookVector, sol, cible.Position, distance)
 end
 
@@ -149,6 +166,8 @@ function ViseeController.regler(r: BasePart?)
 		end
 	end
 	racine = r
+	taille = Taille.de(if r then r.Parent else nil)
+	eloigne = Taille.recul(taille)
 	filtrer()
 	viseur.Visible = false
 	suivi, regardAvant = nil, nil
@@ -188,10 +207,12 @@ function ViseeController.viser(r: BasePart): (number?, number?)
 		-- La vue est décalée du canon : on vise le point regardé, pas une ligne parallèle.
 		-- On part de la tourelle et non du canon : son bras bouge avec la visée et la ferait osciller.
 		local depart = camera.CFrame.Position
-		local pivot = Combat.tourelle(r.Position)
+		local pivot = Combat.tourelle(r.Position, taille)
 		local recul = (depart - pivot).Magnitude
-		local touche = workspace:Raycast(depart, regard * PORTEE, rayon)
-		local distance = math.max(if touche then touche.Distance else PORTEE, recul + DISTANCE_MIN)
+		-- Un mur peut être entre le géant et sa caméra : pour lui, on ne vise que ce qui est plus loin que lui.
+		local passe = if taille > 1 then recul else 0
+		local touche = workspace:Raycast(depart + regard * passe, regard * PORTEE, rayon)
+		local distance = math.max(if touche then touche.Distance + passe else PORTEE, recul + DISTANCE_MIN)
 		local point = depart + regard * distance - pivot
 		-- La caméra est toujours dans l'axe du robot : le canon garde son lacet. Un point visé tout près ou sous le
 		-- robot change seulement la hauteur ; sinon il passerait derrière et le canon ferait demi-tour.
@@ -209,10 +230,10 @@ end
 
 -- La vue de jeu d'un robot debout sur `sol`, et le point qu'elle regarde. Ce point est au-dessus du robot ; un plafond ou un mur l'en
 -- rapproche, un mur derrière lui rapproche la caméra.
-function ViseeController.vue(sol: Vector3, rotation: CFrame, zoom: number): (CFrame, Vector3)
+function ViseeController.vue(sol: Vector3, rotation: CFrame, zoom: number, k: number?): (CFrame, Vector3)
 	local regard = rotation.LookVector
-	local milieu = sol + Vector3.new(0, Regard.Corps + 1, 0)
-	local point = Regard.point(sol, regard, zoom)
+	local milieu = sol + Vector3.new(0, (Regard.Corps + 1) * (k or 1), 0)
+	local point = Regard.point(sol, regard, zoom, k, Taille.recul(k or 1))
 	point = milieu + (point - milieu).Unit * ViseeController.place(milieu, point - milieu)
 	local libre = ViseeController.place(point, regard * -zoom)
 	return rotation + point - regard * (if libre < zoom then math.max(libre, 5) else zoom), point
@@ -220,10 +241,10 @@ end
 
 -- Vue de derrière : garde l'orientation choisie avec la souris, le doigt ou le manche, et suit le robot.
 local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: number)
-	local zoom = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, Regard.Pres, Regard.Loin)
+	local zoom = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, Regard.Pres * eloigne, Regard.Loin * eloigne)
 	local but = corps.Position
 	local avant = suivi or but
-	if (avant - but).Magnitude > 22 then -- plus loin qu'un dash : il a changé de place
+	if (avant - but).Magnitude > 22 * taille then -- plus loin qu'un dash : il a changé de place
 		avant = but
 	end
 	local sol = avant:Lerp(but, 1 - math.exp(-14 * dt))
@@ -258,7 +279,7 @@ local function suivreDerriere(camera: Camera, r: BasePart, corps: CFrame, dt: nu
 	lacetVue = math.atan2(-regard.X, -regard.Z)
 	regardAvant = regard
 
-	local cadre, point = ViseeController.vue(sol, rotation, zoom)
+	local cadre, point = ViseeController.vue(sol, rotation, zoom, taille)
 	camera.CFrame = cadre
 	camera.Focus = CFrame.new(point)
 	if not libre and UserInputService.MouseEnabled and UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then
@@ -275,7 +296,7 @@ function ViseeController.suivre(r: BasePart, nouveauCanon: CFrame, corps: CFrame
 	end
 	canon = nouveauCanon
 	suivreDerriere(camera, r, corps, dt)
-	local bouche = nouveauCanon * Vector3.new(0, 0, -Reglages.LongueurCanon)
+	local bouche = nouveauCanon * Vector3.new(0, 0, -Reglages.LongueurCanon * taille)
 	local touche = workspace:Raycast(bouche, nouveauCanon.LookVector * PORTEE, rayon)
 	local point = if touche then touche.Position else bouche + nouveauCanon.LookVector * PORTEE
 	local ecran, visible = camera:WorldToViewportPoint(point)

@@ -8,6 +8,7 @@
 	  local X = ecran.charger("src/client/Controllers/Y.luau")
 	  ecran.arbre(objet)                                          tableau pour tools/apercu_menu.py
 	  ecran.horloge = 0                                           os.clock() donne ce nombre
+	  ecran.taches = { delay = ... }                              remplace `task` : le test fait passer le temps lui-même
 ]]
 
 local fs = require("@lune/fs")
@@ -20,7 +21,7 @@ local ecran = { horloge = nil :: number?, communs = {} :: { [string]: any }, ser
 local SIGNAUX = {}
 for _, nom in {
 	"Activated", "InputBegan", "InputChanged", "InputEnded", "Focused", "FocusLost", "RenderStepped", "Heartbeat", "ChildAdded", "LastInputTypeChanged",
-	"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "AttributeChanged",
+	"MouseButton1Down", "MouseButton1Up", "MouseButton1Click", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "AttributeChanged", "ChildRemoved", "Destroying",
 } do
 	SIGNAUX[nom] = true
 end
@@ -38,11 +39,20 @@ local function signal(): any
 				end
 			end }
 		end,
+		Once = function(s, faire: any)
+			local lien: any
+			lien = s:Connect(function(...)
+				lien.Disconnect()
+				faire(...)
+			end)
+			return lien
+		end,
 	}
 end
 
 -- Lune ne connaît pas la physique : ces valeurs existent pour toutes les pièces.
 local VITESSES: { [string]: boolean } = { AssemblyLinearVelocity = true, AssemblyAngularVelocity = true }
+local DANS_LE_MONDE: { [string]: boolean } = { WorldCFrame = true, WorldPosition = true } -- place d'une attache, calculée depuis sa pièce
 
 local infos: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 local objet: any = {}
@@ -66,6 +76,9 @@ function methodes.WaitForChild(o: any, nom: string): any
 	return assert(methodes.FindFirstChild(o, nom), `rien ne s'appelle {nom}`)
 end
 function methodes.Destroy(o: any)
+	if not infos[o].Detruit then
+		ecran.tirer(o, "Destroying")
+	end
 	o.Parent = nil
 	infos[o].Detruit = true
 	for _, e in table.clone(infos[o].Enfants) do
@@ -176,8 +189,13 @@ function objet.__index(o: any, cle: string): any
 		return valeur
 	elseif VITESSES[cle] and i.Vrai:IsA("BasePart") then
 		return roblox.Vector3.zero
+	elseif cle == "LocalTransparencyModifier" and i.Vrai:IsA("BasePart") then
+		return 0
 	elseif cle == "Position" and i.Vrai:IsA("BasePart") then
 		return o.CFrame.Position
+	elseif DANS_LE_MONDE[cle] and i.Vrai:IsA("Attachment") then
+		local cadre = (if i.Parent and infos[i.Parent].Vrai:IsA("BasePart") then i.Parent.CFrame else roblox.CFrame.identity) * o.CFrame
+		return if cle == "WorldPosition" then cadre.Position else cadre
 	end
 	return methodes.FindFirstChild(o, cle) or error(`{i.Vrai.ClassName} n'a rien qui s'appelle {cle}`)
 end
@@ -195,7 +213,12 @@ function objet.__newindex(o: any, cle: string, valeur: any)
 		end
 		return
 	end
-	if i.Plus[cle] or VITESSES[cle] then
+	if DANS_LE_MONDE[cle] and i.Vrai:IsA("Attachment") then
+		local parent = if i.Parent and infos[i.Parent].Vrai:IsA("BasePart") then i.Parent.CFrame else roblox.CFrame.identity
+		o.CFrame = parent:ToObjectSpace(if cle == "WorldPosition" then o.WorldCFrame.Rotation + valeur else valeur)
+		return
+	end
+	if i.Plus[cle] or VITESSES[cle] or cle == "LocalTransparencyModifier" then
 		i.Valeurs[cle] = valeur
 		return
 	end
@@ -288,8 +311,12 @@ local env: { [string]: any } = {
 	end },
 	Random = { new = function()
 		return {
-			NextNumber = function(_, a: number, b: number)
-				return a + math.random() * (b - a)
+			NextNumber = function(_, a: number?, b: number?)
+				local bas = a or 0
+				return bas + math.random() * ((b or 1) - bas)
+			end,
+			NextInteger = function(_, a: number, b: number)
+				return math.random(a, b)
 			end,
 			NextUnitVector = function()
 				local y, t = math.random() * 2 - 1, math.random() * 2 * math.pi
@@ -318,6 +345,7 @@ function ecran.charger(chemin: string): any
 	if ecran.modules[chemin] == nil then
 		local ici = table.clone(env)
 		ici.script = noeud((chemin:gsub("%.luau$", "")))
+		ici.task = ecran.taches or task
 		ici.require = function(module: any): any
 			return ecran.charger(`{module.Chemin}.luau`)
 		end

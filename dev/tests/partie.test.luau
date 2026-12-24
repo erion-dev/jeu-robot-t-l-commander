@@ -35,6 +35,10 @@ do
 			for i = 1, n do
 				camps[Modes.camp(mode, i)] += 1
 			end
+			if mode.Cle == "Boss" then
+				assert(camps[2] == 1 and camps[1] == math.max(n, 1) - 1, `combat de boss : {camps[1]} contre {camps[2]}`)
+				continue
+			end
 			assert(mode.Cle == "Survie" or camps[1] == camps[2], `{mode.Nom} : camps {camps[1]} et {camps[2]}`)
 		end
 	end
@@ -137,6 +141,27 @@ do
 	assert(juger("Royale", { Vivants = { false, false, false }, Morts = { 2, 3, 1 } }) == 2)
 	assert(juger("Royale", { Vivants = { false, true, true }, Humains = { true, false, false }, Vies = { 0, 50, 90 } }) == 3)
 	assert(juger("Chacun", { Vivants = { true, true }, Points = { 6, 2 } }) == 1)
+	-- Le géant : détruit, il perd ; il gagne avec assez de destructions, ou au bout du temps. Ses adversaires reviennent.
+	local cinq = { 2, 1, 1, 1, 1, 1 }
+	assert(juger("Boss", { Vivants = { true, false, false, false, false, false }, Camps = cinq }) == nil)
+	assert(juger("Boss", { Vivants = { false, true, false, false, false, false }, Camps = cinq, Scores = { 0, 9 } }) == 1)
+	assert(juger("Boss", { Vivants = { true, true, true, true, true, true }, Camps = cinq, Scores = { 0, 10 } }) == 2)
+	assert(juger("Boss", { Vivants = { true, true }, Camps = { 2, 1 }, Scores = { 0, 2 } }) == 2)
+	assert(juger("Boss", { Vivants = { true, true, true, true, true, true }, Camps = cinq, Temps = 1e3 }) == 2)
+	assert(Modes.resistance(5) > Modes.resistance(1) * 2)
+	do
+		-- Chacun son tour : jamais deux fois de suite à trois ou plus, et tous ont leur chance.
+		local tires = {}
+		for h = 0, 0.999, 0.01 do
+			local i = Modes.tirerBoss(6, h, 3)
+			assert(i >= 1 and i <= 6 and i ~= 3, `géant {i}`)
+			tires[i] = true
+			assert(Modes.tirerBoss(2, h, 1) == (if h < 0.5 then 1 else 2) and Modes.tirerBoss(1, h, 1) == 1)
+		end
+		for _, i in { 1, 2, 4, 5, 6 } do
+			assert(tires[i], `le joueur {i} n'est jamais géant`)
+		end
+	end
 	assert(juger("Survie", { Vivants = { true, false }, Camps = { 1, 2 } }) == 1)
 	assert(juger("Survie", { Vivants = { false, true }, Camps = { 1, 2 } }) == 2)
 	-- Un joueur à pied peut encore remonter dans une épave : ce n'est pas fini. Sauf en duel, et si la vague est vaincue.
@@ -160,6 +185,10 @@ serveur.charger("src/server/Services/PreferencesService.luau").robot = function(
 end
 local carte = Liste.Cartes[nomCarte]
 local lieu = { Murs = Murs.nouveau(carte), Rayon = { FilterDescendantsInstances = { serveur.monde:FindFirstChild("Arene") } } }
+local Taille = serveur.charger("src/shared/Robots/Taille.luau")
+local Demolition = serveur.charger("src/shared/Cartes/Demolition.luau")
+local DemolitionService = serveur.charger("src/server/Services/DemolitionService.luau")
+local lieuGeant = { Murs = Murs.nouveau(carte, Conduite.corps(Taille.Boss), Demolition.fragiles(carte)), Rayon = lieu.Rayon }
 local Relief = serveur.charger("src/shared/Cartes/Relief.luau")
 local Cerveau = serveur.charger("src/shared/Robots/Cerveau.luau")
 local relief = Relief.nouveau(carte)
@@ -244,7 +273,10 @@ serveur.image = function(dt: number)
 				end
 			end
 			local vers = if proche then (proche.PrimaryPart.Position - r.Position) * PLAT else Vector3.zero
-			if proche and record > 14 then
+			local k, kp = Taille.de(modele), Taille.de(proche)
+			local portee = if k == 1 and kp == 1 then 10 else Taille.portee(10, k, kp)
+			record = if k == 1 and kp == 1 then record else vers.Magnitude
+			if proche and record > 14 and k == 1 then
 				-- Un mur entre eux : il en fait le tour.
 				local x = chemins[j] or { Quand = 0 }
 				chemins[j] = x
@@ -256,8 +288,8 @@ serveur.image = function(dt: number)
 			if solide then
 				CombatService.reparer(modele) -- pour voir toutes les vagues de la survie
 			end
-			Conduite.avancer(conduites[modele], r, if record > 10 and vers.Magnitude > 0.5 then vers.Unit else Vector3.zero, dt, lieu, false)
-			if proche and record < 11 and serveur.temps > (coups[j] or 0) then
+			Conduite.avancer(conduites[modele], r, if record > portee and vers.Magnitude > 0.5 then vers.Unit else Vector3.zero, dt, if k > 1 then lieuGeant else lieu, false, k > 1)
+			if proche and record < portee + 1 and serveur.temps > (coups[j] or 0) then
 				coups[j] = serveur.temps + 0.75
 				serveur.envoyer(j, "Frapper", math.atan2(-vers.X, -vers.Z), 0)
 			end
@@ -326,6 +358,16 @@ for _, mode in Modes.Liste do
 	assert(etat() == "Compte", `{mode.Nom} : pas de compte à rebours ({etat()})`)
 	local attendus = if mode.Cle == "Survie" then combien + #Modes.vague(1, 2, combien) else Modes.effectif(mode, math.min(combien, Modes.joueurs(mode)), force)
 	assert(#serveur.robots() == attendus, `{mode.Nom} : {#serveur.robots()} robots au lieu de {attendus}`)
+	if mode.Cle == "Boss" then
+		local geants = 0
+		for _, m in serveur.robots() do
+			local geant = Taille.de(m) > 1
+			geants += if geant then 1 else 0
+			assert((m:GetAttribute("Equipe") == 2) == geant and (not geant or m:GetAttribute("Pilote") ~= 0), "le géant est un joueur, seul dans son camp")
+			assert(not geant or (m:GetAttribute("Resistance") == Modes.resistance(attendus - 1) and fiche:GetAttribute("Boss") == m.Name), "résistance du géant")
+		end
+		assert(geants == 1 and fiche:GetAttribute("But") == Modes.butBoss(attendus - 1), `{geants} géants`)
+	end
 	-- Immobiles et intouchables avant le départ.
 	local places = {}
 	for _, m in serveur.robots() do
@@ -340,6 +382,7 @@ for _, mode in Modes.Liste do
 	local avant: { [any]: number } = {}
 	-- Ce que disent les écrans : celui du joueur, et celui de quelqu'un qui regarde.
 	local grands: { string } = {}
+	local casses = 0
 	local function regarder()
 		for _, id in { joueurs[1].UserId, 999 } do
 			local v = PartieVue.lire(fiche:GetAttributes(), id, serveur.monde:GetServerTimeNow())
@@ -364,6 +407,7 @@ for _, mode in Modes.Liste do
 		pilotes(mode.Nom)
 		regarder()
 		plus = math.max(plus, #serveur.robots())
+		casses = math.max(casses, DemolitionService.casses(nomCarte))
 		for _, m in serveur.robots() do
 			if m:GetAttribute("Detruit") and not avant[m] then
 				avant[m] = 1
@@ -377,6 +421,12 @@ for _, mode in Modes.Liste do
 	assert(plus <= Modes.Maximum, `{plus} robots`)
 	print(`{mode.Nom} sur {nomCarte}, {combien} joueur(s) : {duree} s, {destructions} destructions, manche {fiche:GetAttribute("Manche")}, {fiche:GetAttribute("Score1")} à {fiche:GetAttribute("Score2")}, gagnant « {fiche:GetAttribute("GagnantTitre") or fiche:GetAttribute("Gagnant")} », rang du joueur {fiche:GetAttribute(`Rang_{joueurs[1].UserId}`)}`)
 	print(`   {table.concat(grands, " | ")}`)
+	if mode.Cle == "Boss" then
+		print(`   décor : {casses} éléments cassés sur {#Demolition.elements(carte)}`)
+		assert(casses > 0, "le géant n'a rien cassé")
+	else
+		assert(casses == 0, "le décor s'est cassé sans géant")
+	end
 	print(`   à pied : {morts} fois tué, {montees} carcasses, {math.round(attente)} s au plus, {math.round(delaisse)} s avec un joueur pour chasseur`)
 	assert(attente < 60, `{mode.Nom} : {attente} s à pied`)
 	morts, montees, attente, delaisse = 0, 0, 0, 0
@@ -385,8 +435,12 @@ for _, mode in Modes.Liste do
 	assert(etat() == nil and next(fiche:GetAttributes()) == nil, `la fiche n'est pas vide : {etat()}`)
 	assert(#serveur.robots() == combien, `{mode.Nom} : {#serveur.robots()} robots dans l'arène libre`)
 	for _, m in serveur.robots() do
-		assert(m:GetAttribute("Equipe") == 0 and not m:GetAttribute("Gele"), "un camp reste après la partie")
+		assert(m:GetAttribute("Equipe") == 0 and not m:GetAttribute("Gele") and Taille.de(m) == 1, "un camp reste après la partie")
 	end
+	for _, b in carte.Blocs do
+		assert(not b.Casse, "le décor n'est pas réparé")
+	end
+	assert(serveur.monde:FindFirstChild("Arene"):FindFirstChild(nomCarte):GetAttribute("Casse") == nil, "les écrans voient encore le décor cassé")
 end
 
 -- Le dash d'un joueur, avec un réseau qui retarde l'annonce : le serveur ne ramène jamais un robot honnête, percute celui qui est devant,

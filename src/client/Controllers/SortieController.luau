@@ -120,7 +120,7 @@ local function voir(action: string, j: Player, modele: Model?, place: Vector3, v
 		task.spawn(partir, place, vitesse)
 	end
 	if action == "Sort" then
-		EffetsController.doubleSaut(place)
+		EffetsController.doubleSaut(place, 1)
 		SonController.jouer("Dash", racine, 1.25, 0.7)
 	elseif action == "Prend" then
 		SonController.jouer("Ferraille", racine, 1.2, 0.6)
@@ -133,7 +133,7 @@ local function voir(action: string, j: Player, modele: Model?, place: Vector3, v
 		local fort = vitesse.Magnitude > 45
 		SonController.jouer(if fort then "Fauche" else "Geste", racine)
 		if fort then
-			EffetsController.elan(place, vitesse.Unit)
+			EffetsController.elan(place, vitesse.Unit, 1)
 		end
 	elseif action == "Meurt" then
 		SonController.jouer("Tue", racine)

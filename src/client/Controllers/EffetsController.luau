@@ -16,6 +16,7 @@ local Armes = require(ReplicatedStorage.Shared.Robots.Armes)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Membre = require(ReplicatedStorage.Shared.Robots.Membre)
 local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
+local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 
 local EffetsController = {}
 
@@ -32,7 +33,7 @@ local hasard = Random.new()
 local dossier: Folder
 
 type Laser = { Tete: BasePart, Depart: BasePart, Traits: { Beam } }
-type Projectile = { Laser: Laser, Origine: Vector3, Position: Vector3, Direction: Vector3, Fin: number, Rayon: RaycastParams, Cle: string }
+type Projectile = { Laser: Laser, Origine: Vector3, Position: Vector3, Direction: Vector3, Fin: number, Rayon: RaycastParams, Cle: string, Taille: number }
 local projectiles: { [string]: Projectile } = {}
 
 local function support(position: Vector3, duree: number): Part
@@ -298,8 +299,8 @@ function EffetsController.etincelles(parent: Instance): ParticleEmitter
 end
 
 -- Flamme d'un turbo : deux faisceaux continus, un cœur blanc dans une gaine bleue, sans particules.
-export type Flamme = { Bus: Attachment, Pointe: Attachment, Traits: { Beam }, Force: number, Lampe: PointLight, Ruban: Trail }
-function EffetsController.flamme(bus: Attachment): Flamme
+export type Flamme = { Bus: Attachment, Pointe: Attachment, Traits: { Beam }, Force: number, Lampe: PointLight, Ruban: Trail, Taille: number }
+function EffetsController.flamme(bus: Attachment, taille: number): Flamme
 	local pointe = Instance.new("Attachment")
 	pointe.Parent = bus.Parent
 	local traits = {}
@@ -309,7 +310,7 @@ function EffetsController.flamme(bus: Attachment): Flamme
 		b.Texture = `rbxassetid://{if n == 1 then Textures.Faisceau else Textures.Jet}`
 		b.TextureMode = Enum.TextureMode.Stretch
 		b.TextureSpeed = if n == 1 then 0 else 5
-		b.Width0, b.Width1 = x[1] :: number, 0
+		b.Width0, b.Width1 = (x[1] :: number) * taille, 0
 		b.Color = ColorSequence.new(x[2] :: Color3)
 		b.Transparency = NumberSequence.new(x[3] :: number, 1)
 		b.LightEmission, b.LightInfluence = 1, 0
@@ -322,7 +323,7 @@ function EffetsController.flamme(bus: Attachment): Flamme
 	end
 	local lampe = Instance.new("PointLight")
 	lampe.Color = LASER
-	lampe.Range = 9
+	lampe.Range = 9 * taille
 	lampe.Brightness = 0
 	lampe.Parent = bus
 	-- Ruban de lumière laissé par un élan.
@@ -340,19 +341,19 @@ function EffetsController.flamme(bus: Attachment): Flamme
 	ruban.FaceCamera = true
 	ruban.Enabled = false
 	ruban.Parent = bus
-	return { Bus = bus, Pointe = pointe, Traits = traits, Force = 0, Lampe = lampe, Ruban = ruban }
+	return { Bus = bus, Pointe = pointe, Traits = traits, Force = 0, Lampe = lampe, Ruban = ruban, Taille = taille }
 end
 
 -- Allume ou éteint la flamme en douceur. La flamme part vers le haut de son attache.
 function EffetsController.bruler(f: Flamme, allumee: boolean, elan: boolean, dt: number)
 	f.Ruban.Enabled = elan
 	f.Lampe.Brightness = 3 * f.Force
-	;(f.Ruban.Attachment1 :: Attachment).WorldPosition = f.Bus.WorldPosition + HAUT * 0.5
+	;(f.Ruban.Attachment1 :: Attachment).WorldPosition = f.Bus.WorldPosition + HAUT * 0.5 * f.Taille
 	f.Force += ((if allumee then 1 else 0) - f.Force) * (1 - math.exp(-14 * dt))
 	local visible = f.Force > 0.04
 	if visible then
 		local cf = f.Bus.WorldCFrame
-		local long = f.Force * ((if elan then 4.4 else 2.9) + 0.25 * math.sin(os.clock() * 55 + cf.X))
+		local long = f.Taille * f.Force * ((if elan then 4.4 else 2.9) + 0.25 * math.sin(os.clock() * 55 + cf.X))
 		f.Pointe.WorldPosition = cf.Position + cf.UpVector * long
 	end
 	for _, b in f.Traits do
@@ -393,8 +394,8 @@ function EffetsController.bulles(dans: Instance): ParticleEmitter
 	return e
 end
 
-function EffetsController.fumee(parent: Instance): ParticleEmitter
-	local x = volutes(Color3.fromRGB(62, 64, 70), 2.6)
+function EffetsController.fumee(parent: Instance, taille: number): ParticleEmitter
+	local x = volutes(Color3.fromRGB(62, 64, 70), 2.6 * taille)
 	x.Debit = 4
 	x.Angle = 15
 	x.Vie = { 1, 1.5 }
@@ -413,8 +414,8 @@ function EffetsController.vapeur(parent: Instance): ParticleEmitter
 end
 
 -- Poussière d'un pied qui se pose.
-function EffetsController.poussiere(parent: Instance): ParticleEmitter
-	return emetteur(parent, { Texture = "Volute", Couleur = Color3.fromRGB(150, 152, 158), Taille = { 0.15, 0.8 }, Transparence = { 0.6, 1 }, Vie = { 0.25, 0.4 }, Vitesse = { 1, 2 }, Angle = 60, Lumiere = 0, Tourne = 30 })
+function EffetsController.poussiere(parent: Instance, taille: number): ParticleEmitter
+	return emetteur(parent, { Texture = "Volute", Couleur = Color3.fromRGB(150, 152, 158), Taille = { 0.15 * taille, 0.8 * taille }, Transparence = { 0.6, 1 }, Vie = { 0.25 * taille, 0.4 * taille }, Vitesse = { taille, 2 * taille }, Angle = 60, Lumiere = 0, Tourne = 30 })
 end
 
 -- Anneau fin qui s'ouvre à plat contre `normale`. `zone` : sa taille est celle de l'attaque.
@@ -452,13 +453,13 @@ function EffetsController.griffe(position: Vector3, couleur: Color3?, taille: nu
 end
 
 -- Support mobile et sa traînée ; l'animation le déplace avec l'objet. `lame` : longueur balayée depuis la pointe (vers +Z).
-function EffetsController.ruban(parent: Instance, cf: CFrame, duree: number?, couleur: Color3?, lame: number?): BasePart
+function EffetsController.ruban(parent: Instance, cf: CFrame, duree: number?, couleur: Color3?, lame: number?, taille: number?): BasePart
 	local p = support(cf.Position, duree or 3)
 	p.CFrame = cf
 	p.Parent = parent
 	local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-	a.Position = if lame then Vector3.zero else Vector3.new(0, 0.28, 0)
-	b.Position = if lame then Vector3.new(0, 0, lame) else Vector3.new(0, -0.28, 0)
+	a.Position = if lame then Vector3.zero else Vector3.new(0, 0.28 * (taille or 1), 0)
+	b.Position = if lame then Vector3.new(0, 0, lame) else Vector3.new(0, -0.28 * (taille or 1), 0)
 	a.Parent, b.Parent = p, p
 	local ruban = Instance.new("Trail")
 	ruban.Attachment0, ruban.Attachment1 = a, b
@@ -746,12 +747,13 @@ local function cratere(position: Vector3, normale: Vector3, rayon: number, sol: 
 end
 
 -- Un robot retombe de `chute` studs : couronne de poussière et, d'assez haut, cratère.
-function EffetsController.atterrir(position: Vector3, normale: Vector3, chute: number, sol: BasePart)
+function EffetsController.atterrir(position: Vector3, normale: Vector3, chute: number, sol: BasePart, taille: number?)
+	local k = taille or 1
 	local force = math.clamp(chute / 12, 0, 1)
 	local p = support(position, 1.6)
 	p.CFrame = dresser(position + normale * 0.4, normale)
-	local poussiere = volutes(sol.Color:Lerp(BLANC, 0.35), 2 + 2 * force)
-	poussiere.Vitesse = { 9 + 9 * force, 12 + 12 * force }
+	local poussiere = volutes(sol.Color:Lerp(BLANC, 0.35), (2 + 2 * force) * k)
+	poussiere.Vitesse = { (9 + 9 * force) * k, (12 + 12 * force) * k }
 	poussiere.Angle = 0
 	poussiere.Freine = 4
 	poussiere.Pesanteur = 1
@@ -763,24 +765,27 @@ function EffetsController.atterrir(position: Vector3, normale: Vector3, chute: n
 		emetteur(a, poussiere):Emit(1)
 	end
 	if chute >= Combat.ChuteMin then
-		cratere(position, normale, 3 + 2 * force, sol)
+		cratere(position, normale, (3 + 2 * force) * k, sol)
 		etincelles(p, 10 + math.floor(16 * force), nil, 60)
 		eclair(p, 14 + 14 * force, 0.1)
-		anneau(position, normale, 12 + 12 * force, 0.4, VIF, "Souffle")
+		anneau(position, normale, (12 + 12 * force) * k, 0.4, VIF, "Souffle")
 		braises(p, 8 + math.floor(10 * force), ORANGE)
-		secousse(position, 0.35 + 0.5 * force)
+		secousse(position, (0.35 + 0.5 * force) * (0.6 + 0.4 * k))
+	end
+	if k > 1 then
+		SonController.jouer("PasGeant", p, 0.85, 1.6)
 	end
 	if chute >= Combat.ChuteMin then
-		SonController.jouer("Ecrase", p)
+		SonController.jouer("Ecrase", p, if k > 1 then 0.75 else nil)
 	else
 		SonController.jouer("Pas", p, 0.85, 2.2)
 	end
 end
 
--- Onde de choc d'un robot qui en écrase un autre : couronne de flammes et colonne de lumière.
-function EffetsController.onde(position: Vector3)
+-- Onde de choc d'un robot qui en écrase un autre : couronne de flammes et colonne de lumière. `taille` : celle du robot qui retombe.
+function EffetsController.onde(position: Vector3, taille: number)
 	local p = support(position + HAUT * 0.6, 2.4)
-	local rayon = Combat.Onde.Rayon
+	local rayon = Combat.Onde.Rayon * (if taille > 1 then Taille.Geant.Onde else 1)
 	eclair(p, 34, 0.14)
 	eclat(p, 10, ORANGE, 0.2)
 	anneau(position, HAUT, rayon * 2, 0.45, ORANGE, "Souffle", true)
@@ -800,18 +805,31 @@ function EffetsController.onde(position: Vector3)
 end
 
 -- Robot détruit : un court-circuit le coupe net. Il reste entier (voir MembreController), pas de grande explosion.
-function EffetsController.extinction(position: Vector3)
+function EffetsController.extinction(position: Vector3, taille: number)
 	local p = support(position, 3)
-	eclair(p, 40, 0.18)
-	eclat(p, 12, ORANGE, 0.22)
-	anneau(position, HAUT, 24, 0.45, ORANGE, "Souffle")
-	feu(p, 3, 8, 0.6, 9)
+	eclair(p, 40 * taille, 0.18)
+	eclat(p, 12 * taille, ORANGE, 0.22)
+	anneau(position, HAUT, 24 * taille, 0.45, ORANGE, "Souffle")
+	feu(p, 3, 8 * taille, 0.6, 9 * taille)
 	etincelles(p, if LEGER then 24 else 48)
 	braises(p, 16, ORANGE)
-	crepiter(position, 6, 1.1, LASER)
-	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 5)):Emit(4)
+	crepiter(position, 6 * taille, 1.1, LASER)
+	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 5 * taille)):Emit(4)
 	secousse(position, 1.1)
 	SonController.jouer("Explosion", p)
+	-- Un géant saute de partout avant de s'effondrer.
+	for n = 1, if taille > 1 then 5 else 0 do
+		task.delay(n * 0.17, function()
+			local ici = position + hasard:NextUnitVector() * hasard:NextNumber(4, 10)
+			local q = support(ici, 2.4)
+			eclair(q, 40, 0.14)
+			eclat(q, 14, ORANGE, 0.18)
+			feu(q, 2, 13, 0.5, 14)
+			etincelles(q, if LEGER then 10 else 22)
+			secousse(ici, 0.5)
+			SonController.jouer("Explosion", q, 1.1 + 0.08 * n, 0.5)
+		end)
+	end
 end
 
 -- Une épave fume et crépite tant qu'elle est là.
@@ -1160,11 +1178,11 @@ function EffetsController.eclairer(points: { Vector3 }, vers: Vector3, parts: { 
 end
 
 -- Départ d'un élan : un cercle de souffle traversé par le robot.
-function EffetsController.elan(position: Vector3, vers: Vector3)
+function EffetsController.elan(position: Vector3, vers: Vector3, taille: number)
 	local p = support(position, 1)
 	eclair(p, 20, 0.12, LASER)
-	anneau(position, vers, 15, 0.35, LASER, "Souffle")
-	anneau(position + vers * 3, vers, 10, 0.45, COEUR)
+	anneau(position, vers, 15 * taille, 0.35, LASER, "Souffle")
+	anneau(position + vers * 3 * taille, vers, 10 * taille, 0.45, COEUR)
 	secousse(position, 0.2)
 end
 
@@ -1178,12 +1196,79 @@ function EffetsController.signal(position: Vector3, vers: Vector3)
 	SonController.jouer("Charge", support(position, 2), 1.5, 0.6)
 end
 
+-- Une couronne de poussière basse, qui s'écarte. `taille` : celle du géant.
+local function couronne(position: Vector3, taille: number, nombre: number)
+	local p = support(position + HAUT * 0.4, 1.8)
+	local x = volutes(Color3.fromRGB(150, 150, 156), 1.5 * taille)
+	x.Vitesse = { 4 * taille, 6 * taille }
+	x.Angle, x.Freine, x.Pesanteur, x.Vie = 0, 4, 1, { 0.45, 0.8 }
+	for i = 1, nombre do
+		local a = Instance.new("Attachment")
+		a.CFrame = CFrame.Angles(0, i * 2 * math.pi / nombre, 0) * CFrame.new(0, 0, -0.6 * taille) * CFrame.Angles(-1.4, 0, 0)
+		a.Parent = p
+		emetteur(a, x):Emit(1)
+	end
+end
+
+-- Le géant pose une patte.
+function EffetsController.pasGeant(position: Vector3, taille: number, force: number)
+	local p = support(position, 1)
+	couronne(position, taille * 0.7, if LEGER then 4 else 6)
+	secousse(position, 0.2 * force)
+	SonController.jouer("PasGeant", p, 1, 0.5 + 0.5 * force)
+end
+
+-- Il abat sa patte au sol.
+function EffetsController.assener(position: Vector3, taille: number)
+	local p = support(position + HAUT * 0.5, 1.6)
+	eclat(p, 4 * taille, ORANGE, 0.12)
+	anneau(position + HAUT * 0.3, HAUT, 8 * taille, 0.35, VIF, "Souffle")
+	etincelles(p, if LEGER then 10 else 20, nil, 70)
+	couronne(position, taille, if LEGER then 6 else 9)
+	secousse(position, 0.6)
+	SonController.jouer("PasGeant", p, 0.9, 1.5)
+end
+
+-- Un élément du décor s'écroule : il fait `large` studs de rayon et `haut` de hauteur. Poussière surtout, au ras du sol.
+function EffetsController.eboulement(position: Vector3, large: number, haut: number, couleur: Color3, vers: Vector3, force: number)
+	local k = math.clamp((large + haut * 0.5) / 12, 0.5, 2.4)
+	local p = support(position + HAUT * 0.5, 2.6)
+	for i = 1, math.floor((if LEGER then 3 else 6) * math.clamp(k, 0.7, 1.6)) do
+		local a = hasard:NextNumber(0, 2 * math.pi)
+		local q = Instance.new("Attachment")
+		q.Position = Vector3.new(math.cos(a), 0, math.sin(a)) * large * hasard:NextNumber(0.2, 0.8) + HAUT * hasard:NextNumber(0, math.min(haut, 14)) * (i % 2)
+		q.Parent = p
+		local x = volutes(couleur, 2.2 + 1.6 * k)
+		x.Vitesse, x.Freine, x.Pesanteur, x.Vie = { 3, 9 }, 3, 0.8, { 0.9, 1.7 }
+		emetteur(q, x):Emit(if LEGER then 1 else 2)
+	end
+	if force > 0 and k > 0.7 then
+		local coup = support(position + HAUT * math.min(haut * 0.4, 6) - vers * large * 0.6, 0.8)
+		etincelles(coup, if LEGER then 6 else 14, nil, 80)
+	end
+	secousse(position, 0.32 * k)
+	SonController.jouer("Eboule", p, math.clamp(1.25 - 0.2 * k, 0.8, 1.2), math.clamp(0.35 + 0.4 * k, 0.4, 1.1))
+end
+
+-- Il vient de grandir d'un coup, jusqu'à `taille`.
+function EffetsController.grandir(position: Vector3, taille: number)
+	local p = support(position + HAUT * 4 * taille, 1.6)
+	eclair(p, 24 * taille, 0.16, LASER)
+	anneau(position + HAUT * 0.3, HAUT, 14 * taille, 0.45, ORANGE, "Souffle")
+	couronne(position, taille, if LEGER then 6 else 10)
+	etincelles(p, if LEGER then 10 else 24, ORANGE)
+	crepiter(p.Position, 5 * taille, 0.35, LASER)
+	secousse(position, 0.7)
+	SonController.jouer("PasGeant", p, 1.25 - 0.15 * taille, 1.6)
+	SonController.jouer("Geste", p, 0.6, 1.4)
+end
+
 -- Double saut : les turbos soufflent un anneau d'air sous le robot.
-function EffetsController.doubleSaut(position: Vector3)
+function EffetsController.doubleSaut(position: Vector3, taille: number)
 	local p = support(position, 1)
 	eclair(p, 18, 0.12, LASER)
-	anneau(position, HAUT, 14, 0.35, LASER, "Souffle")
-	anneau(position - HAUT * 1.5, HAUT, 9, 0.45, COEUR)
+	anneau(position, HAUT, 14 * taille, 0.35, LASER, "Souffle")
+	anneau(position - HAUT * 1.5 * taille, HAUT, 9 * taille, 0.45, COEUR)
 	SonController.jouer("Dash", p)
 end
 
@@ -1318,24 +1403,24 @@ function EffetsController.couleurBouclier(part: number): Color3
 end
 
 -- Le bouclier vole en éclats, là où il était tenu.
-function EffetsController.briserEcran(cf: CFrame)
+function EffetsController.briserEcran(cf: CFrame, taille: number)
 	local p = support(cf.Position, 2)
 	eclair(p, 26, 0.16, ROUGE)
 	eclat(p, 7, ROUGE, 0.16)
-	anneau(cf.Position, cf.LookVector, 15, 0.4, ORANGE, "Bouclier")
-	anneau(cf.Position, cf.LookVector, 20, 0.3, COEUR)
+	anneau(cf.Position, cf.LookVector, 15 * taille, 0.4, ORANGE, "Bouclier")
+	anneau(cf.Position, cf.LookVector, 20 * taille, 0.3, COEUR)
 	etincelles(p, if LEGER then 12 else 24, ORANGE)
 	crepiter(cf.Position, 4, 0.3, ORANGE)
 	for _ = 1, if LEGER then 9 else 18 do
 		-- Fins éclats d'énergie, projetés autour puis éteints.
-		local angle, rayon = hasard:NextNumber(0, 2 * math.pi), hasard:NextNumber(0.8, 4.2)
+		local angle, rayon = hasard:NextNumber(0, 2 * math.pi), hasard:NextNumber(0.8, 4.2) * taille
 		local dehors = cf:VectorToWorldSpace(Vector3.new(math.cos(angle), math.sin(angle), 0))
 		local e = support(cf.Position + dehors * rayon, 1.1)
 		e.Shape = Enum.PartType.Wedge
 		e.Material = Enum.Material.Neon
 		e.Color = COEUR
 		e.Transparency = 0.15
-		e.Size = Vector3.new(0.06, hasard:NextNumber(0.3, 0.9), hasard:NextNumber(0.25, 0.7))
+		e.Size = Vector3.new(0.06, hasard:NextNumber(0.3, 0.9), hasard:NextNumber(0.25, 0.7)) * taille
 		e.CFrame = cf.Rotation * CFrame.Angles(0, math.pi / 2, 0) * CFrame.Angles(hasard:NextNumber(0, 6), 0, 0) + e.Position
 		e.Anchored = false
 		e.AssemblyLinearVelocity = dehors * hasard:NextNumber(8, 20) + cf.LookVector * hasard:NextNumber(-10, 6) + HAUT * hasard:NextNumber(4, 14)
@@ -1374,25 +1459,25 @@ function EffetsController.feler(position: Vector3, vers: Vector3)
 end
 
 -- Elle vole en éclats autour de lui. `corps` : le corps du robot.
-function EffetsController.briserVitre(corps: CFrame)
-	local centre = corps * Vector3.new(0, 8.4, 4)
+function EffetsController.briserVitre(corps: CFrame, taille: number)
+	local centre = corps * (Vector3.new(0, 8.4, 4) * taille)
 	local p = support(centre, 3)
 	eclair(p, 16, 0.12, COEUR)
 	eclat(p, 5, COEUR, 0.14)
 	etincelles(p, if LEGER then 8 else 16, Color3.fromRGB(190, 225, 245))
-	verre(centre, -corps.LookVector * 0.4, if LEGER then 14 else 34, 2.4, 20)
+	verre(centre, -corps.LookVector * 0.4, if LEGER then 14 else 34, 2.4 * taille, 20)
 	secousse(centre, 0.5)
 	SonController.jouer("Verre", p)
 end
 
 -- Robot sonné : de petits arcs courent sur sa carrosserie. À appeler plusieurs fois par seconde.
-function EffetsController.sonne(corps: CFrame)
+function EffetsController.sonne(corps: CFrame, taille: number)
 	local function bord(): Vector3
 		local v = hasard:NextUnitVector()
-		return corps * Vector3.new(v.X * 2.9, 4.6 + v.Y * 2.6, v.Z * 2.9)
+		return corps * (Vector3.new(v.X * 2.9, 4.6 + v.Y * 2.6, v.Z * 2.9) * taille)
 	end
 	local a = bord()
-	EffetsController.arc(a, a:Lerp(bord(), 0.55), COEUR, 0.14, 0.5)
+	EffetsController.arc(a, a:Lerp(bord(), 0.55), COEUR, 0.14, 0.5 * taille)
 	if hasard:NextNumber() < 0.25 then
 		etincelles(support(a, 0.6), 3, LASER)
 	end
@@ -1426,7 +1511,7 @@ function EffetsController.ecran(parent: Instance): Ecran
 end
 
 -- `force` : 0 éteint, 1 levé. `vie` : ce qui lui reste (0 à 1) ; presque brisé, il vacille.
-function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number, vie: number)
+function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number, vie: number, taille: number)
 	local vu = force > 0.02
 	if vu ~= e.Vu then
 		e.Vu = vu
@@ -1436,8 +1521,8 @@ function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number, vie: n
 	end
 	if vu then
 		local t = os.clock()
-		local taille = 9.5 * (0.35 + 0.65 * force)
-		e.Part.Size = Vector3.new(taille, taille, 0.05)
+		local large = 9.5 * (0.35 + 0.65 * force) * taille
+		e.Part.Size = Vector3.new(large, large, 0.05)
 		e.Part.CFrame = cf
 		local couleur = EffetsController.couleurBouclier(vie)
 		local vacille = if vie < 0.35 and math.noise(t * 14, 3) > 0.12 then 0.45 else 1
@@ -1560,8 +1645,8 @@ function EffetsController.luire(l: Lueur, force: number)
 end
 
 -- Énergie aspirée vers la bouche pendant la chauffe. `foyer` : boule invisible autour de la bouche.
-function EffetsController.aspirer(foyer: BasePart): ParticleEmitter
-	local e = emetteur(foyer, { Texture = "Trait", Couleur = ColorSequence.new(LASER, BLANC), Taille = { 0.22, 0.6, 0.1 }, Transparence = { 1, 0, 0 }, Vie = { 0.2, 0.28 }, Vitesse = { 8, 9 }, Sens = Enum.ParticleOrientation.VelocityParallel, Debit = 90 })
+function EffetsController.aspirer(foyer: BasePart, taille: number): ParticleEmitter
+	local e = emetteur(foyer, { Texture = "Trait", Couleur = ColorSequence.new(LASER, BLANC), Taille = { 0.22 * taille, 0.6 * taille, 0.1 * taille }, Transparence = { 1, 0, 0 }, Vie = { 0.2, 0.28 }, Vitesse = { 8 * taille, 9 * taille }, Sens = Enum.ParticleOrientation.VelocityParallel, Debit = 90 })
 	e.Shape = Enum.ParticleEmitterShape.Sphere
 	e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
 	e.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
@@ -1570,8 +1655,8 @@ function EffetsController.aspirer(foyer: BasePart): ParticleEmitter
 end
 
 -- Cercles qui se referment sur la bouche au début de la chauffe.
-function EffetsController.focaliser(foyer: BasePart, duree: number)
-	for n, taille in { 4, 2.5 } do
+function EffetsController.focaliser(foyer: BasePart, duree: number, k: number)
+	for n, taille in { 4 * k, 2.5 * k } do
 		local a = Instance.new("Attachment")
 		a.CFrame = CFrame.Angles(-math.pi / 2, 0, 0) -- le haut de l'attache suit le canon
 		a.Parent = foyer
@@ -1598,16 +1683,17 @@ local function obstacles(ignorer: Model): RaycastParams
 	return rayon
 end
 
--- Grosseur et couleur des tirs de ce robot.
+-- Grosseur et couleur des tirs de ce robot, et sa taille.
 local GIVRE = Color3.fromRGB(150, 236, 255)
-local function calibre(modele: Model): (number, Color3)
+local function calibre(modele: Model): (number, Color3, number)
 	local canon = Modifs.canon(Modifs.lire(modele:GetAttribute("Equipement")))
-	return canon.Gros, if canon.Ralentit then GIVRE else LASER
+	local k = Taille.de(modele)
+	return canon.Gros * k, if canon.Ralentit then GIVRE else LASER, k
 end
 
 -- Départ d'un tir de rafale : éclat à la bouche et trait laser. `ignorer` : robot du tireur.
 function EffetsController.tir(cle: string, origine: Vector3, direction: Vector3, ignorer: Model)
-	local gros, teinte = calibre(ignorer)
+	local gros, teinte, k = calibre(ignorer)
 	local bouche = support(origine, 1)
 	eclair(bouche, 14, 0.06, teinte)
 	eclat(bouche, 3 * gros, teinte, 0.09)
@@ -1615,7 +1701,7 @@ function EffetsController.tir(cle: string, origine: Vector3, direction: Vector3,
 	if gros > 1.5 then
 		feu(bouche, 2, 2.4, 0.3, 5)
 	end
-	SonController.jouer("Rafale", bouche, 1.25 - 0.25 * gros, if gros < 1 then 0.7 else nil)
+	SonController.jouer("Rafale", bouche, math.max(1.25 - 0.25 * gros, 0.6), if gros < 1 then 0.7 else nil)
 	projectiles[cle] = {
 		Laser = laser(origine, Combat.Duree + 1, false, gros, teinte),
 		Origine = origine,
@@ -1624,17 +1710,18 @@ function EffetsController.tir(cle: string, origine: Vector3, direction: Vector3,
 		Fin = os.clock() + Combat.Duree,
 		Rayon = obstacles(ignorer),
 		Cle = cle,
+		Taille = k,
 	}
 end
 
 -- Rayon continu d'un robot. Rappeler régulièrement : il s'éteint seul si on arrête.
-type Rayon = { Laser: Laser, But: Vector3, Point: Vector3, Fin: number, Gerbe: ParticleEmitter, Obstacles: RaycastParams, Marque: number }
+type Rayon = { Laser: Laser, But: Vector3, Point: Vector3, Fin: number, Gerbe: ParticleEmitter, Obstacles: RaycastParams, Marque: number, Taille: number }
 local rayons: { [Model]: Rayon } = {}
 function EffetsController.rayon(modele: Model, origine: Vector3, but: Vector3)
 	local x = rayons[modele]
 	if not x then
-		local _, teinte = calibre(modele)
-		local trait = laser(origine, 5, true, 1, teinte)
+		local _, teinte, k = calibre(modele)
+		local trait = laser(origine, 5, true, k, teinte)
 		local etincelle = table.clone(TRAITS)
 		etincelle.Couleur = ColorSequence.new(BLANC, teinte)
 		etincelle.Debit = if LEGER then 25 else 60
@@ -1642,7 +1729,7 @@ function EffetsController.rayon(modele: Model, origine: Vector3, but: Vector3)
 		gerbe.Enabled = true
 		eclair(trait.Depart, 14, 5, teinte)
 		SonController.jouer("Rayon", trait.Depart)
-		x = { Laser = trait, But = but, Point = but, Fin = 0, Gerbe = gerbe, Obstacles = obstacles(modele), Marque = 0 }
+		x = { Laser = trait, But = but, Point = but, Fin = 0, Gerbe = gerbe, Obstacles = obstacles(modele), Marque = 0, Taille = k }
 		rayons[modele] = x
 	end
 	x.But = but
@@ -1653,7 +1740,7 @@ end
 function EffetsController.viser(modele: Model, origine: Vector3, direction: Vector3): Vector3
 	local x = rayons[modele]
 	local delta = direction * Combat.PorteeContinu
-	local touche = workspace:Spherecast(origine, 0.3, delta, if x then x.Obstacles else obstacles(modele))
+	local touche = workspace:Spherecast(origine, 0.3 * Taille.de(modele), delta, if x then x.Obstacles else obstacles(modele))
 	return if touche then touche.Position else origine + delta
 end
 
@@ -1682,14 +1769,14 @@ local function avancerRayons(dt: number, bouche: (Model) -> CFrame?)
 			local touche = if vers.Magnitude > 1 then workspace:Raycast(cf.Position, vers + vers.Unit * 1.5, x.Obstacles) else nil
 			if touche then
 				if touche.Instance:FindFirstAncestor("Arene") then
-					brulure(touche.Position, touche.Normal, 1.2)
+					brulure(touche.Position, touche.Normal, 1.2 * x.Taille)
 				end
 				feu(support(touche.Position, 0.8), 1, 2.6, 0.3, 3)
 				EffetsController.arc(touche.Position, touche.Position + touche.Normal * 1.5 + hasard:NextUnitVector() * 3, LASER, 0.09)
 				secousse(touche.Position, 0.1)
 			end
 		end
-		local vibre = 1.25 + 0.08 * math.sin(maintenant * 45)
+		local vibre = (1.25 + 0.08 * math.sin(maintenant * 45)) * x.Taille
 		for n, b in x.Laser.Traits do
 			b.Width0, b.Width1 = COUCHES_CONTINU[n].Largeur * vibre, COUCHES_CONTINU[n].Largeur * vibre
 		end
@@ -1714,7 +1801,7 @@ function EffetsController.avancer(dt: number, bouche: (Model) -> CFrame?)
 	local maintenant = os.clock()
 	for cle, p in projectiles do
 		local delta = p.Direction * Combat.Vitesse * dt
-		local touche = workspace:Spherecast(p.Position, Combat.Rayon, delta, p.Rayon)
+		local touche = workspace:Spherecast(p.Position, Combat.Rayon * p.Taille, delta, p.Rayon)
 		if touche or maintenant > p.Fin then
 			EffetsController.finir(cle, if touche then touche.Position else nil)
 			if touche then
@@ -1728,7 +1815,7 @@ function EffetsController.avancer(dt: number, bouche: (Model) -> CFrame?)
 			p.Position += delta
 			p.Laser.Tete.Position = p.Position
 			local parcouru = (p.Position - p.Origine).Magnitude
-			p.Laser.Depart.Position = p.Position - p.Direction * math.min(parcouru, LONGUEUR_TRAIT)
+			p.Laser.Depart.Position = p.Position - p.Direction * math.min(parcouru, LONGUEUR_TRAIT * p.Taille)
 		end
 	end
 end

@@ -18,6 +18,7 @@ export type Vue = {
 	Petit: string?, -- dessous
 	Ton: Camp, -- couleur du grand texte
 	Voter: boolean, -- le vote suivant est ouvert
+	Boss: { Robot: string, Titre: string, Camp: Camp }?, -- le géant : sa vie se montre sous les scores (PartieController)
 }
 
 local PartieVue = {}
@@ -55,7 +56,8 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 	local reste = (a.Fin or t) - t
 	local joue = a[Modes.cle("Camp", id)] ~= nil -- sinon il regarde
 	local moi = if a[Modes.cle("Camp", id)] == 2 then 2 else 1
-	local v: Vue = { Mode = mode, Etat = etat, Gauche = nil, Droite = nil, Milieu = majuscules(mode.Nom), Sous = "", Alerte = false, Grand = nil, Petit = nil, Ton = "Neutre", Voter = false }
+	local v: Vue = { Mode = mode, Etat = etat, Gauche = nil, Droite = nil, Milieu = majuscules(mode.Nom), Sous = "", Alerte = false, Grand = nil, Petit = nil, Ton = "Neutre", Voter = false, Boss = nil }
+	local geant = cle == "Boss" and joue and moi == 2
 	if etat == "Attente" then
 		v.Sous = if a.Manque then "il manque un joueur" elseif reste > 0 then `commence dans {math.ceil(reste)} s` else "les robots entrent"
 		v.Petit = if a.Manque then "Personne en face pour l'instant. Pour jouer seul, vote pour des robots IA." else nil
@@ -71,6 +73,15 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 	elseif cle == "Survie" then
 		v.Gauche = { Titre = "VAGUE", Valeur = `{a.Manche}/{mode.But}`, Part = a.Manche / mode.But, Camp = "Moi" }
 		v.Droite = { Titre = "ROBOTS", Valeur = tostring(a.Vivants), Part = 0, Camp = "Eux" }
+	elseif cle == "Boss" then
+		-- Ce que le géant a détruit, et ce qui tient encore debout en face.
+		local fait, faut = a.Score2 or 0, a.But or mode.But
+		local eux: Camp = if geant then "Eux" else "Moi"
+		v.Gauche = { Titre = "DÉTRUITS", Valeur = `{fait}/{faut}`, Part = math.min(fait / math.max(faut, 1), 1), Camp = if geant then "Moi" else "Eux" }
+		v.Droite = { Titre = if geant then "EN FACE" else "DEBOUT", Valeur = tostring(a.Debout or 0), Part = 0, Camp = eux }
+		if a.Boss and etat ~= "Fin" then
+			v.Boss = { Robot = a.Boss, Titre = if geant then "TA VIE" else `BOSS · {majuscules(a.BossTitre)}`, Camp = if geant then "Moi" else "Eux" }
+		end
 	elseif cle == "Chacun" then
 		local premier = a.PremierPoints or 0
 		v.Gauche = if joue then { Titre = "TOI", Valeur = tostring(points), Part = points / mode.But, Camp = "Moi" } else nil
@@ -102,6 +113,8 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 			v.Alerte = fin < 10
 			if cle == "Duel" then
 				v.Sous = `manche {a.Manche}`
+			elseif cle == "Boss" then
+				v.Sous = if geant then `détruis {a.But or mode.But} robots` else "détruisez le boss"
 			elseif cle == "Roi" then
 				local tient = a.Tient or 0
 				v.Sous = if tient == 3 then "zone disputée" elseif tient == 0 then "zone libre" elseif tient == moi then (if joue then "on la tient !" else "aux bleus") else (if joue then "ils la tiennent !" else "aux rouges")
@@ -119,6 +132,13 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 	if etat == "Compte" then
 		v.Grand = if reste <= 3 then tostring(math.max(math.ceil(reste), 1)) else majuscules(mode.Nom)
 		v.Petit = if a.Manche > 1 then `Manche {a.Manche}` else mode.Texte
+		if geant then
+			v.Grand = if reste <= 3 then v.Grand else "TU ES LE BOSS"
+			v.Ton = if reste <= 3 then "Neutre" else "Moi"
+			v.Petit = `Détruis {a.But or mode.But} robots, ou tiens jusqu'à la fin du temps. Tu casses tout le décor, sauf le sol.`
+		elseif cle == "Boss" then
+			v.Petit = `{a.BossTitre or "Le boss"} est le robot géant. Détruisez-le avant la fin du temps !`
+		end
 	elseif etat == "Jeu" and a.Depuis and depuis < 0.9 and (cle ~= "Survie" or a.Manche == 1) then
 		v.Grand = "COMBAT !"
 	elseif etat == "Pause" then
@@ -140,6 +160,15 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 			v.Ton = if gagne == "1" then "Moi" else "Eux"
 			v.Grand = if gagne == "1" then "VICTOIRE" else "DÉFAITE"
 			v.Petit = if tenues > 1 then `{tenues} vagues tenues` else `{tenues} vague tenue`
+		elseif cle == "Boss" and gagne ~= "" then
+			local bon = gagne == tostring(moi)
+			local fini = (a.Score2 or 0) >= (a.But or mode.But)
+			v.Ton = if bon then "Moi" else "Eux"
+			v.Grand = if joue then (if bon then "VICTOIRE" else "DÉFAITE") elseif gagne == "1" then "LE BOSS A PERDU" else "LE BOSS GAGNE"
+			v.Petit = if gagne == "1" then (if geant then "Ton robot géant est détruit" else "Le robot géant est détruit")
+				elseif fini then (if geant then `Tu as détruit {a.Score2} robots` else `Il a détruit {a.Score2} robots`)
+				elseif geant then "Tu as tenu jusqu'au bout"
+				else "Il a tenu jusqu'au bout"
 		elseif gagne == "" then
 			v.Grand = "ÉGALITÉ"
 		elseif mode.Equipes then

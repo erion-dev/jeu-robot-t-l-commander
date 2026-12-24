@@ -274,6 +274,7 @@ local function lancerRayon(de: any, vers: any, params: any, grosseur: number): a
 			end
 		else
 			local r = x.PrimaryPart
+			local k = x:GetAttribute("Taille") or 1
 			local avant = (r.Position - de):Dot(sens)
 			for _, nom in { "ZoneVitre", "ZonePilote" } do
 				local z = x:FindFirstChild(nom)
@@ -282,13 +283,13 @@ local function lancerRayon(de: any, vers: any, params: any, grosseur: number): a
 					record, choix, place = loin, z, de + sens * loin
 				end
 			end
-			if avant > 0 and avant - 3 < record then
+			if avant > 0 and avant - 3 * k < record then
 				local p = de + sens * avant
 				local ecart = p - r.Position
-				if (ecart * Vector3.new(1, 0, 1)).Magnitude < 3.4 + grosseur and ecart.Y > -4 and ecart.Y < 5.6 then
-					record = math.max(avant - 3, 0)
+				if (ecart * Vector3.new(1, 0, 1)).Magnitude < 3.4 * k + grosseur and ecart.Y > -4 * k and ecart.Y < 5.6 * k then
+					record = math.max(avant - 3 * k, 0)
 					place = de + sens * record
-					choix = x:FindFirstChild(if ecart.Y > 1.5 then "ZoneTete" elseif ecart.Y < -1.5 then `ZonePatte{math.random(8)}` else "Racine")
+					choix = x:FindFirstChild(if ecart.Y > 1.5 * k then "ZoneTete" elseif ecart.Y < -1.5 * k then `ZonePatte{math.random(8)}` else "Racine")
 					if not choix or not choix.CanQuery then
 						choix = r
 					end
@@ -303,6 +304,10 @@ methodes.Raycast = function(_, de, vers, params)
 end
 methodes.Spherecast = function(_, de, rayon, vers, params)
 	return lancerRayon(de, vers, params, rayon)
+end
+methodes.GetPartBoundsInRadius = function(_, p, rayon)
+	local carte = Liste.ici(p)
+	return if murs[carte.Nom]:libre(p - carte.Centre, { Rayon = rayon, Bas = -rayon, Haut = rayon, Bord = 0 }) then {} else { bloc }
 end
 methodes.GetServerTimeNow = function()
 	return serveur.temps + 5e5
@@ -339,9 +344,17 @@ local base: { [string]: any } = {
 	RaycastParams = { new = function()
 		return { FilterDescendantsInstances = {} }
 	end },
+	OverlapParams = { new = function()
+		return { FilterDescendantsInstances = {} }
+	end },
 	Random = { new = function()
 		return { NextNumber = function()
 			return math.random()
+		end, Shuffle = function(_, liste)
+			for i = #liste, 2, -1 do
+				local k = math.random(i)
+				liste[i], liste[k] = liste[k], liste[i]
+			end
 		end }
 	end },
 	print = function() end,
@@ -386,8 +399,11 @@ function serveur.lancer()
 	Murs = serveur.charger("src/shared/Cartes/Murs.luau")
 	for nom, carte in Liste.Cartes do
 		murs[nom] = Murs.nouveau(carte)
+		local dossier = serveur.creer("Folder")
+		dossier.Name, dossier.Parent = nom, arene
 	end
 	local S = "src/server/Services/"
+	serveur.charger(S .. "DemolitionService.luau").demarrer()
 	serveur.charger(S .. "CombatService.luau").demarrer()
 	serveur.charger(S .. "PiloteService.luau").demarrer()
 	serveur.charger(S .. "RobotService.luau").demarrer()

@@ -43,6 +43,8 @@ type Corps = {
 	Vitesse: Vector3, -- de la pince qui le tient
 	Avant: Vector3?,
 	Releve: { Depuis: number, Poses: { [string]: CFrame } }?, -- où était son corps, à terre, dans le monde
+	Echelle: number, -- celle de son personnage
+	Taille: number, -- celle du robot où il est assis : dans un géant, notre écran l'agrandit d'autant
 }
 
 local corps: { [Player]: Corps } = {}
@@ -107,7 +109,21 @@ local function installer(j: Player, personnage: Model)
 		Vitesse = Vector3.zero,
 		Avant = nil,
 		Releve = nil,
+		Echelle = personnage:GetScale(),
+		Taille = 1,
 	}
+end
+
+-- Les poses sont calculées pour un personnage de taille ordinaire.
+local function agrandir(cf: CFrame, k: number): CFrame
+	return if k == 1 then cf else cf.Rotation + cf.Position * k
+end
+
+local function tailler(c: Corps, k: number)
+	if c.Taille ~= k and (math.abs(c.Taille - k) > 0.12 or k == 1) then
+		c.Taille = k
+		pcall(c.Personnage.ScaleTo, c.Personnage, c.Echelle * k)
+	end
 end
 
 -- Son nom ne flotte pas au-dessus de son robot, qui a déjà le sien.
@@ -116,6 +132,7 @@ local function changer(c: Corps, etat: Etat?)
 		return
 	end
 	if c.Etat == "Assis" then
+		tailler(c, 1)
 		c.Humanoide.DisplayDistanceType = c.Noms or Enum.HumanoidDisplayDistanceType.Viewer
 		c.Noms = nil
 		if etat == nil and c.Racine.Anchored and c.Racine.Parent then
@@ -154,9 +171,9 @@ local function chercher()
 	end
 end
 
--- Place de sa racine pour que le bas de son torse soit là.
-local function mettre(c: Corps, tronc: CFrame)
-	c.Racine.CFrame = tronc * c.Base.Ici * c.Base.Dans:Inverse()
+-- Place de sa racine pour que le bas de son torse soit là, vu de ce repère.
+local function mettre(c: Corps, repere: CFrame, tronc: CFrame)
+	c.Racine.CFrame = repere * agrandir(tronc * c.Base.Ici * c.Base.Dans:Inverse(), c.Taille)
 	c.Pose = c.Racine.Position
 end
 
@@ -198,7 +215,7 @@ local function tenir(c: Corps, prise: CFrame, robot: Vector3, dt: number, temps:
 	vers = if vers.Magnitude > 0.1 then vers.Unit else Vector3.zAxis
 	local tronc = CFrame.lookAlong(ici - haut * 0.55, vers - haut * vers:Dot(haut), haut)
 	c.Poses = Posture.articuler(c.Gabarit, tronc, Pilote.pendre(c.Gabarit.R6, tronc:VectorToObjectSpace(c.Vitesse), temps + c.Rang, 0.55))
-	mettre(c, tronc)
+	mettre(c, CFrame.identity, tronc)
 end
 
 -- Après les robots de cette image.
@@ -222,7 +239,7 @@ local function placer(dt: number)
 		end
 		local modele = if robots and not captif and not j:GetAttribute("APied") then robots:FindFirstChild(`Robot_{j.UserId}`) :: Model? else nil
 		if modele then
-			local robot, gauche, droite = AnimationController.poste(modele)
+			local robot, gauche, droite, taille = AnimationController.poste(modele)
 			if robot then
 				changer(c, "Assis")
 				-- Le serveur l'a changé de place dans le public : on s'en souvient pour l'y remettre.
@@ -233,7 +250,8 @@ local function placer(dt: number)
 				if not loin or (image + c.Rang) % 4 == 0 or not c.Pose then
 					asseoir(c, modele, robot, gauche, droite, if loin then dt * 4 else dt, temps)
 				end
-				mettre(c, robot * c.Poses[c.Tronc])
+				tailler(c, taille)
+				mettre(c, robot, c.Poses[c.Tronc])
 				continue
 			end
 		end
@@ -246,7 +264,7 @@ local function poser()
 	for _, c in corps do
 		if c.Etat and c.Racine.Parent and next(c.Poses) then
 			for _, x in c.Joints do
-				x.Joint.Transform = (c.Poses[x.Porteur] * x.Dans):Inverse() * c.Poses[x.Nom] * x.Ici
+				x.Joint.Transform = agrandir((c.Poses[x.Porteur] * x.Dans):Inverse() * c.Poses[x.Nom] * x.Ici, c.Taille)
 			end
 			c.Base.Joint.Transform = CFrame.identity
 			c.Releve = nil

@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage.Shared
 local Entree = require(Shared.Film.Entree)
 local Regard = require(Shared.Reglages.Regard)
 local Arachnide = require(Shared.Robots.Arachnide)
+local Taille = require(Shared.Robots.Taille)
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
 local Habillage = require(script.Parent.Habillage)
@@ -224,6 +225,9 @@ local function attendre(): (Model?, BasePart?)
 	local debut = os.clock()
 	while os.clock() - debut < MONTAGE and DecorController.carte() == carte do
 		local modele, racine = monRobot()
+		if modele and Taille.de(modele) > 1 then
+			return nil, nil -- le géant a la sienne : il grandit devant tout le monde (AnimationController)
+		end
 		if modele and racine and AnimationController.monte(modele) and (prets or os.clock() - debut > BRUITS) then
 			return modele, racine
 		end

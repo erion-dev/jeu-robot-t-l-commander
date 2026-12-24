@@ -17,13 +17,17 @@ local Difficultes = require(Robots.Difficultes)
 local Membre = require(Robots.Membre)
 local Modifs = require(Robots.Modifs)
 local Prise, ASSIS = require(Robots.Pilote).Prise, require(Robots.Pilote).Assis
+local Equilibre = require(Robots.Equilibre)
+local Taille = require(Robots.Taille)
 local Turbo = require(Robots.Turbo)
+local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Relief = require(ReplicatedStorage.Shared.Cartes.Relief)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
+local DemolitionService = require(script.Parent.DemolitionService)
 local MembreService = require(script.Parent.MembreService)
 local EmoteService = require(script.Parent.EmoteService)
 local PiloteService = require(script.Parent.PiloteService)
@@ -88,6 +92,7 @@ local champs: { [string]: { Champ: Relief.Champ?, Quand: number } } = {} -- chem
 local calcule = false -- un seul calcul de chemin par image
 local GARDER = 3 -- secondes où un chemin peut encore servir à un autre
 local reliefs: { [string]: any } = {} -- où l'on peut marcher, calculé au démarrage
+local ouvertures: { { Carte: string, Place: Vector3, Loin: number } } = {} -- décor cassé : là où il faut regarder de nouveau
 local evenement: RemoteEvent
 local rayon = RaycastParams.new()
 rayon.FilterType = Enum.RaycastFilterType.Include
@@ -327,7 +332,14 @@ local function penser(p: Pilote, dt: number)
 	local but, traque = cible(p)
 	local moi = p.Racine.Position
 	local centre = p.Carte.Centre
-	local voulu: Vector3 = Cerveau.decider(p.Cerveau, moi - centre, but and but.Position - centre, maintenant, alea, p.Carte.Bord)
+	-- Où il va pour l'attaquer : sur lui, ou au pied d'un géant.
+	local k = if but and not traque then Taille.de(but.Parent) else 1
+	local place = if but then but.Position else Vector3.zero
+	if but and k > 1 then
+		local _, pied = Equilibre.plusProche(but.CFrame, Equilibre.etat((but.Parent :: Instance):GetAttribute("Pattes") :: string?).Absentes, moi, k)
+		place = pied - Vector3.new(0, Arachnide.Racine.Hauteur * (k - 1), 0)
+	end
+	local voulu: Vector3 = Cerveau.decider(p.Cerveau, moi - centre, if but then place - centre else nil, maintenant, alea, p.Carte.Bord)
 	local relief = reliefs[p.Carte.Nom]
 	local direct = true
 	-- La partie l'envoie quelque part (rejoindre la zone) : il y va, et se bat en chemin avec ceux qui sont à portée.
@@ -335,7 +347,7 @@ local function penser(p: Pilote, dt: number)
 	if guide and not (traque and but and (but.Position - moi).Magnitude < TRAQUE) then
 		envoi = guide(p.Modele, moi)
 	end
-	local vers3 = envoi or (if but then but.Position else nil)
+	local vers3 = envoi or (if but then place else nil)
 	if traque and but and not envoi then
 		-- Après un pilote à pied : droit sur lui, sans reculer ni tourner autour, à pleine vitesse même pour le plus lent.
 		local ecart = (but.Position - moi) * Vector3.new(1, 0, 1)
@@ -371,7 +383,7 @@ local function penser(p: Pilote, dt: number)
 	voulu = (voulu :: Vector3) * (if traque then 1 else n.Allure)
 	local vole = false
 	if but then
-		local ecart = (but.Position - moi) * Vector3.new(1, 0, 1)
+		local ecart = (place - moi) * Vector3.new(1, 0, 1)
 		local loin = ecart.Magnitude
 		if p.Conduite.Turbo.Air then
 			-- Il vole jusqu'au-dessus de sa cible, assez haut pour l'écraser, puis coupe les turbos.
@@ -415,7 +427,7 @@ local function penser(p: Pilote, dt: number)
 	-- La tourelle suit la cible à vitesse limitée.
 	local bouche = Combat.tourelle(moi)
 	local vitre = if but.Parent then but.Parent:GetAttribute("Vitre") :: number? else nil -- nil : pas de pilote là-dedans
-	local vers = (if p.ViseVitre and vitre then but.CFrame * ASSIS else but.Position + Vector3.new(0, 1, 0)) - bouche
+	local vers = (if p.ViseVitre and vitre then but.CFrame * (ASSIS * k) else but.Position + Vector3.new(0, 1, 0)) - bouche
 	local plat = math.max(Vector3.new(vers.X, 0, vers.Z).Magnitude, 0.1)
 	local reste = (math.atan2(-vers.X, -vers.Z) - p.Lacet + math.pi) % (2 * math.pi) - math.pi
 	p.Lacet += math.clamp(reste, -n.Rotation * dt, n.Rotation * dt)
@@ -436,7 +448,7 @@ local function penser(p: Pilote, dt: number)
 		end
 	end
 	-- Quelqu'un vole au-dessus : il regarde en l'air et lève parfois sa garde.
-	local ecart = but.Position - moi
+	local ecart = place - moi
 	local dessus = ecart.Y > 4 and Vector3.new(ecart.X, 0, ecart.Z).Magnitude < 8
 	if dessus and not p.Dessus and alea() < n.Garde then
 		p.Garde = maintenant + 1.6
@@ -445,7 +457,7 @@ local function penser(p: Pilote, dt: number)
 	p.Dessus = dessus
 	CombatService.bloquer(p.Modele, maintenant < p.Garde)
 
-	local distance = (but.Position - moi).Magnitude
+	local distance = (place - moi).Magnitude
 	-- Pince tendue un moment ; il la garde fermée tant qu'il tient, puis montre un peu sa prise.
 	local tient, porte = CombatService.occupe(p.Modele)
 	local objet = MembreService.porte(p.Modele)
@@ -501,7 +513,8 @@ local function penser(p: Pilote, dt: number)
 		if vitre and alea() < n.ViseTete * (if vitre == 0 then 1 else 0.5) then
 			zone = "Vitre"
 		end
-		CombatService.frapper(p.Modele, math.atan2(-vers.X, -vers.Z), Combat.site(zone, distance))
+		local coup, loin = place - moi, if k > 1 then Taille.ecart(moi, 1, but.Position, k, Arachnide.Racine.Hauteur).Magnitude else distance
+		CombatService.frapper(p.Modele, math.atan2(-coup.X, -coup.Z), Combat.site(zone, loin, k))
 	end
 	if maintenant >= p.Tir and not chaud and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
@@ -573,12 +586,34 @@ function IAService.demarrer()
 				relief:explorer(carte.Departs[1].Position, nil, nil, nil, function()
 					task.wait()
 				end)
+				relief:garder()
 				reliefs[carte.Nom] = relief
 			end
 		end
 	end)
+	DemolitionService.surChangement(function(carte, numeros)
+		if numeros then
+			for _, i in numeros do
+				local e = Demolition.elements(carte)[i]
+				table.insert(ouvertures, { Carte = carte.Nom, Place = e.Centre, Loin = e.Loin })
+			end
+		elseif reliefs[carte.Nom] then
+			for i = #ouvertures, 1, -1 do
+				if ouvertures[i].Carte == carte.Nom then
+					table.remove(ouvertures, i)
+				end
+			end
+			reliefs[carte.Nom]:reprendre()
+			table.clear(champs)
+		end
+	end)
 	RunService.Heartbeat:Connect(function(dt)
 		calcule = false
+		-- Un seul à la fois : c'est long, et personne n'est pressé.
+		local x = table.remove(ouvertures, 1)
+		if x and reliefs[x.Carte] then
+			reliefs[x.Carte]:rouvrir(x.Place, x.Loin)
+		end
 		for nom, p in table.clone(pilotes) do
 			if CarteService.presents(p.Carte.Nom) > 0 then
 				p.Vu = os.clock()

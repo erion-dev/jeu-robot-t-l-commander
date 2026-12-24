@@ -366,7 +366,7 @@ local function avancer(dt: number)
 				if c.Mort then
 					Sang.gicler(sol.Position + sol.Normal * 0.3, sol.Normal * 14, 0.5)
 				else
-					EffetsController.doubleSaut(sol.Position)
+					EffetsController.doubleSaut(sol.Position, 1)
 				end
 			end
 		end

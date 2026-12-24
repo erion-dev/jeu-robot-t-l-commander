@@ -6,11 +6,13 @@ local Reglages = require(script.Parent.Arachnide)
 local Combat = require(script.Parent.Combat)
 local Equilibre = require(script.Parent.Equilibre)
 local Modifs = require(script.Parent.Modifs)
+local Taille = require(script.Parent.Taille)
 local Turbo = require(script.Parent.Turbo)
 
 -- `Bon` : sa dernière place sûre sur la carte, au niveau des pieds, hors de tout mur. `Court` : il est en train de courir.
 export type Conduite = { Vitesse: Vector3, Lacet: number, Rotation: number, Turbo: Turbo.Etat, Bon: Vector3?, Court: boolean }
--- Où il roule : les murs de la carte (calculés) et de quoi trouver le sol (rayon qui ne voit que les blocs).
+-- Où il roule : les murs de la carte (calculés) et de quoi trouver le sol (rayon qui ne voit que les blocs). Un géant a les siens
+-- (Conduite.corps, et sans ce qu'il casse) : pour lui, seul le sol qui tient toujours est du sol.
 export type Lieu = { Murs: Murs.Murs, Rayon: RaycastParams }
 
 local Conduite = {}
@@ -27,28 +29,51 @@ local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
 	{ Vector3.zero, Vector3.new(2.4, 0, 2.4), Vector3.new(-2.4, 0, 2.4), Vector3.new(2.4, 0, -2.4), Vector3.new(-2.4, 0, -2.4) }
 local PLAT = Vector3.new(1, 0, 1)
-local ENFONCE = Reglages.Racine.Hauteur - BAISSE - 0.4 -- son centre n'est jamais plus près du sol
+local CORPS_BAS = Murs.Robot.Bas
+
+local corps: { [number]: Murs.Corps } = { [1] = Murs.Robot }
+
+-- Le corps que les murs arrêtent, à cette taille.
+function Conduite.corps(taille: number): Murs.Corps
+	local x = corps[taille]
+	if not x then
+		local r = Murs.Robot
+		x = { Rayon = r.Rayon * taille, Bas = r.Bas * taille, Haut = r.Haut * taille, Bord = r.Bord * taille }
+		corps[taille] = x
+	end
+	return x
+end
 
 function Conduite.nouvelle(racine: BasePart): Conduite
 	local _, y = racine.CFrame:ToOrientation()
 	local equipement = Modifs.lire(if racine.Parent then racine.Parent:GetAttribute("Equipement") else nil)
-	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau(Modifs.turbos(equipement)), Bon = nil, Court = false }
+	local turbos = if Taille.de(racine.Parent) > 1 then Taille.Geant.Turbos else Modifs.turbos(equipement)
+	return { Vitesse = Vector3.zero, Lacet = y, Rotation = 0, Turbo = Turbo.nouveau(turbos), Bon = nil, Court = false }
 end
 
 -- Hauteur moyenne du sol sous le robot, et la plus haute ; nil s'il n'y a rien dessous. Au bord d'un toit, seul le toit compte.
-local function hauteurSol(cf: CFrame, rayon: RaycastParams): (number?, number?)
+local function hauteurSol(cf: CFrame, lieu: Lieu, taille: number): (number?, number?)
 	local hauteurs: { number } = {}
 	local haute = -math.huge
+	local centre = lieu.Murs.Carte.Centre
 	for _, d in COINS do
-		local touche = workspace:Raycast(cf * d, Vector3.new(0, -30, 0), rayon)
-		if touche then
-			table.insert(hauteurs, touche.Position.Y)
-			haute = math.max(haute, touche.Position.Y)
+		local y: number? = nil
+		if taille > 1 then
+			local p = cf * (d * taille) - centre
+			y = lieu.Murs:sol(p.X, p.Z, p.Y - (Reglages.Racine.Hauteur - CORPS_BAS) * taille)
+			y = if y then y + centre.Y else nil
+		else
+			local touche = workspace:Raycast(cf * d, Vector3.new(0, -30, 0), lieu.Rayon)
+			y = if touche then touche.Position.Y else nil
+		end
+		if y then
+			table.insert(hauteurs, y)
+			haute = math.max(haute, y)
 		end
 	end
 	local somme, n = 0, 0
 	for _, y in hauteurs do
-		if y >= haute - Murs.Robot.Bas then
+		if y >= haute - CORPS_BAS * taille then
 			somme += y
 			n += 1
 		end
@@ -61,7 +86,7 @@ end
 
 -- Ses pieds, vus du centre de la carte.
 local function pieds(c: Conduite, r: BasePart, lieu: Lieu): Vector3
-	return r.Position - lieu.Murs.Carte.Centre - Vector3.new(0, Reglages.Racine.Hauteur, 0)
+	return r.Position - lieu.Murs.Carte.Centre - Vector3.new(0, Reglages.Racine.Hauteur * Taille.de(r.Parent), 0)
 end
 
 -- Coup reçu : le robot est repoussé, puis freine tout seul.
@@ -83,11 +108,12 @@ local function libre(modele: Instance, elan: boolean?): boolean
 end
 
 -- Trop près d'un autre robot : la vitesse vers lui s'annule et il s'écarte en douceur, sans rester bloqué.
--- Tous les corps des robots se traversent (aucun choc de Roblox) : c'est ici, et seulement ici, qu'ils gardent leurs distances.
+-- Tous les corps des robots se traversent (aucun choc de Roblox) : c'est ici, et seulement ici, qu'ils gardent leurs distances. Un géant
+-- passe au-dessus des autres.
 local function ecarter(modele: Instance, r: BasePart, vitesse: Vector3, espace: number): Vector3
 	for _, autre in (modele.Parent :: Instance):GetChildren() do
 		local racine = if autre:IsA("Model") then autre.PrimaryPart else nil
-		if autre ~= modele and racine and not autre:GetAttribute("Detruit") then
+		if autre ~= modele and racine and not autre:GetAttribute("Detruit") and Taille.de(autre) == Taille.de(modele) then
 			local vers = racine.Position - r.Position
 			local plat = Vector3.new(vers.X, 0, vers.Z)
 			local distance = plat.Magnitude
@@ -109,7 +135,7 @@ local function dos(modele: Instance, r: BasePart): number?
 	local record: number? = nil
 	for _, autre in (modele.Parent :: Instance):GetChildren() do
 		local racine = if autre:IsA("Model") then autre.PrimaryPart else nil
-		if autre ~= modele and racine and not autre:GetAttribute("Detruit") then
+		if autre ~= modele and racine and not autre:GetAttribute("Detruit") and Taille.de(autre) == Taille.de(modele) then
 			local vers = r.Position - racine.Position
 			if vers.Y > 1 and (vers * PLAT).Magnitude < DOS.Large then
 				record = math.min(record or math.huge, vers.Y - DOS.Haut)
@@ -129,7 +155,7 @@ function Conduite.dash(c: Conduite, r: BasePart, vers: Vector3, lieu: Lieu): boo
 		return false
 	end
 	local depuis = c.Bon or pieds(c, r, lieu)
-	local arrive = lieu.Murs:aller(depuis, depuis + vers.Unit * PLACE_ELAN, Murs.Robot)
+	local arrive = lieu.Murs:aller(depuis, depuis + vers.Unit * PLACE_ELAN, Conduite.corps(Taille.de(r.Parent)))
 	return (arrive - depuis):Dot(vers.Unit) >= PLACE_ELAN * 0.6 and Turbo.dash(c.Turbo, vers.Unit)
 end
 
@@ -145,6 +171,10 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	end
 	local etat = Equilibre.etat(modele:GetAttribute("Pattes") :: string?)
 	local chute = modele:GetAttribute("Chute") == true
+	local k = Taille.de(modele)
+	local geant = if k > 1 then Taille.Geant else nil
+	local corpsRobot = Conduite.corps(k)
+	local debout = Reglages.Racine.Hauteur * k -- hauteur de son centre
 
 	local allure = etat.Allure * (if modele:GetAttribute("Prise") then PRISE else 1) * Modifs.blindage(Modifs.lire(modele:GetAttribute("Equipement"))).Allure
 	if modele:GetAttribute("Ralenti") then
@@ -160,16 +190,17 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		allure, voulu = 0, Vector3.zero -- bouclier brisé, ou partie pas encore commencée : il ne peut rien faire
 	end
 	c.Court = courir == true and voulu.Magnitude > 0.5 and etat.Debout and not (chute or modele:GetAttribute("Prise") or modele:GetAttribute("Bloque"))
-	local vitesse = Reglages.Vitesse * (if c.Court then Reglages.Course else 1)
+	local vitesse = Reglages.Vitesse * (if c.Court then (if geant then geant.Course else Reglages.Course) elseif geant then geant.Vitesse else 1)
 
 	-- Où l'a mis la dernière image ? S'il est entré dans un mur, il en ressort avant qu'on le voie.
 	c.Turbo.Eau = lieu.Murs.Carte.Eau
 	local ici = pieds(c, r, lieu)
 	-- Une image figée pendant une chute l'a fait passer sous le sol : on cherche depuis sa dernière hauteur.
 	local bon = c.Bon
-	local manque = if bon then lieu.Murs.Carte.Centre.Y + bon.Y + Reglages.Racine.Hauteur - r.Position.Y else 0
-	local sol, haute = hauteurSol(r.CFrame + Vector3.new(0, math.max(manque, 0), 0), lieu.Rayon)
-	local enfonce = if sol then sol + ENFONCE - r.Position.Y else 0
+	local manque = if bon then lieu.Murs.Carte.Centre.Y + bon.Y + debout - r.Position.Y else 0
+	local sol, haute = hauteurSol(r.CFrame + Vector3.new(0, math.max(manque, 0), 0), lieu, k)
+	-- Son centre n'est jamais plus près du sol que quand il est à terre.
+	local enfonce = if sol then sol + debout - (BAISSE + 0.4) * k - r.Position.Y else 0
 	if enfonce > 0 then
 		r.CFrame += Vector3.new(0, enfonce, 0)
 		r.AssemblyLinearVelocity *= PLAT
@@ -180,15 +211,15 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		-- trois niveaux, la moyenne prendrait une marche pour un mur, et il resterait coincé.
 		ici = Vector3.new(ici.X, haute - lieu.Murs.Carte.Centre.Y, ici.Z)
 	end
-	local place = lieu.Murs:conduire(bon, ici, Vector3.zero, dt, Murs.Robot)
+	local place = lieu.Murs:conduire(bon, ici, Vector3.zero, dt, corpsRobot)
 	if bon and place.Y < bon.Y - 1e-3 then
-		local _, passe = lieu.Murs:degager(place, Murs.Robot)
-		local _, passait = lieu.Murs:degager(bon, Murs.Robot)
+		local _, passe = lieu.Murs:degager(place, corpsRobot)
+		local _, passait = lieu.Murs:degager(bon, corpsRobot)
 		if passait and not passe then
 			-- Il retombe entre deux murs trop proches pour son corps : il reste posé dessus, et peut en repartir.
 			ici = Vector3.new(ici.X, bon.Y, ici.Z)
-			place = lieu.Murs:conduire(bon, ici, Vector3.zero, dt, Murs.Robot)
-			r.CFrame += Vector3.new(0, lieu.Murs.Carte.Centre.Y + bon.Y + Reglages.Racine.Hauteur - r.Position.Y, 0)
+			place = lieu.Murs:conduire(bon, ici, Vector3.zero, dt, corpsRobot)
+			r.CFrame += Vector3.new(0, lieu.Murs.Carte.Centre.Y + bon.Y + debout - r.Position.Y, 0)
 			r.AssemblyLinearVelocity *= PLAT
 		end
 	end
@@ -196,8 +227,8 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if ((place - ici) * PLAT).Magnitude > 0.02 then
 		r.CFrame += (place - ici) * PLAT
 	end
-	local haut = if sol then r.Position.Y - sol - Reglages.Racine.Hauteur else 30
-	local plafond = lieu.Murs:dessus(Vector3.new(place.X, ici.Y, place.Z), Murs.Robot) - ici.Y - Murs.Robot.Haut
+	local haut = if sol then r.Position.Y - sol - debout else 30
+	local plafond = lieu.Murs:dessus(Vector3.new(place.X, ici.Y, place.Z), corpsRobot) - ici.Y - (if geant then 9.4 * k else corpsRobot.Haut)
 	local montee, coince = Turbo.avancer(c.Turbo, dt, turbo == true and libre(modele), haut, plafond, if c.Turbo.Air then dos(modele, r) else nil)
 	if montee and not modele:GetAttribute("Prise") then
 		allure = math.max(allure, 0.7) * 1.15 -- en l'air, les pattes ne comptent plus
@@ -210,11 +241,11 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 		but3 = but3.Unit * vitesse * allure
 	end
 	local ecart = but3 - c.Vitesse
-	local pas = Reglages.Acceleration * (if c.Court then Reglages.Course else 1) * dt
+	local pas = Reglages.Acceleration * (if geant then geant.Acceleration elseif c.Court then Reglages.Course else 1) * dt
 	c.Vitesse = if ecart.Magnitude > pas then c.Vitesse + ecart.Unit * pas else but3
 	local elan = c.Turbo.Dash > 0
 	if elan then
-		c.Vitesse = c.Turbo.Vers * Turbo.VitesseDash
+		c.Vitesse = c.Turbo.Vers * Turbo.VitesseDash * (if geant then geant.Elan else 1)
 	elseif c.Vitesse.Magnitude > VITE then
 		c.Vitesse *= math.exp(-9 * dt)
 	end
@@ -226,7 +257,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	end
 
 	-- Jamais dans un mur, quelle que soit la vitesse ; son corps s'arrête tout de suite, sans attendre que le moteur freine.
-	local _, permise, gene = lieu.Murs:conduire(place, place, c.Vitesse, dt, Murs.Robot)
+	local _, permise, gene = lieu.Murs:conduire(place, place, c.Vitesse, dt, corpsRobot)
 	if gene then
 		c.Vitesse = permise
 		if elan then
@@ -242,7 +273,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	local but = 0
 	if voulu.Magnitude > 0.05 then
 		local reste = (math.atan2(-voulu.X, -voulu.Z) - c.Lacet + math.pi) % (2 * math.pi) - math.pi
-		local maximum = Reglages.Rotation * etat.Tourne
+		local maximum = Reglages.Rotation * etat.Tourne * (if geant then geant.Rotation else 1)
 		but = math.clamp(reste * 5, -maximum, maximum)
 	end
 	c.Rotation += (but - c.Rotation) * (1 - math.exp(-10 * dt))
@@ -254,7 +285,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if montee then
 		moteur.VectorVelocity = c.Vitesse + Vector3.new(0, montee, 0)
 	elseif sol then
-		local hauteur = Reglages.Racine.Hauteur - (if chute or not etat.Debout then BAISSE else 0)
+		local hauteur = debout - (if chute or not etat.Debout then BAISSE * k else 0)
 		local suivre = math.clamp((sol + hauteur - r.Position.Y) * 10, -30, 14)
 		moteur.VectorVelocity = c.Vitesse + Vector3.new(0, suivre, 0)
 	end

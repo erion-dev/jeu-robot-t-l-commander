@@ -17,13 +17,16 @@ local Gestes = require(Robots.Gestes)
 local Membre = require(Robots.Membre)
 local Modifs = require(Robots.Modifs)
 local Pilote = require(Robots.Pilote)
+local Taille = require(Robots.Taille)
 local Turbo = require(Robots.Turbo)
 local EffetsController = require(script.Parent.EffetsController)
 local EtatRobot = require(script.Parent.EtatRobot)
 local PartieController = require(script.Parent.PartieController)
 local MembreController = require(script.Parent.MembreController)
 local OmbreController = require(script.Parent.OmbreController)
+local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Emotes = require(ReplicatedStorage.Shared.Robots.Emotes)
 local RobotPieces = require(script.Parent.RobotPieces)
 local SonController = require(script.Parent.SonController)
@@ -36,9 +39,15 @@ local SERRE_CORPS = 0.5 -- ouverture des mâchoires autour d'un pilote
 type Piece = RobotPieces.Piece
 -- Coup de pince ; `Lacet` dans le monde.
 type Geste = { Debut: number, Lacet: number, Place: Vector3?, Part: number?, Outil: string? }
+-- Un géant (combat de boss) est calculé à la taille d'un robot ordinaire, dans un monde rétréci d'autant autour de son origine : la marche,
+-- les gestes et la visée n'en savent rien. `Racine` est alors une copie de la vraie, rétrécie (`recaler`) ; `lieu` et `grand` rendent
+-- la vraie place de ce qui a été calculé.
 type Visuel = {
 	Modele: Model,
 	Racine: BasePart,
+	Vraie: BasePart,
+	K: number, -- sa taille : 1, ou celle du géant
+	Pousse: { Debut: number, Pied: Vector3, Part: number, Etapes: number, Tailles: { [BasePart]: Vector3 } }?, -- il grandit
 	Marche: any,
 	Visee: any,
 	Pieces: { Piece },
@@ -162,7 +171,51 @@ local function sol(p: Vector3): number?
 	return if touche then touche.Position.Y else nil
 end
 
-local function emetteurs(dossier: Instance, nombre: number): { ParticleEmitter }
+-- Le géant casse ce qu'il touche : ses pieds ne se posent que sur ce qui tient toujours.
+local terrains: { [string]: any } = {}
+local function solPour(modele: Model, k: number): Demarche.Sol
+	if k == 1 then
+		return sol
+	end
+	local carte = Liste.Cartes[(modele:GetAttribute("Carte") or Liste.Accueil) :: string]
+	local ici: any = terrains[carte.Nom] or Murs.nouveau(carte, nil, Demolition.fragiles(carte))
+	terrains[carte.Nom] = ici
+	return function(p: Vector3): number?
+		local q = p * k - carte.Centre
+		local y: number? = ici:sol(q.X, q.Z, q.Y + k)
+		return if y then (y + carte.Centre.Y) / k else nil
+	end
+end
+
+-- Une place calculée pour ce robot, dans le vrai monde ; et l'inverse.
+local function lieu(v: Visuel, p: Vector3): Vector3
+	if v.K == 1 then
+		return p
+	end
+	local q = p * v.K
+	local pousse = v.Pousse
+	return if pousse then pousse.Pied + (q - pousse.Pied) * pousse.Part else q
+end
+
+local function grand(v: Visuel, cf: CFrame): CFrame
+	return if v.K == 1 then cf else cf.Rotation + lieu(v, cf.Position)
+end
+
+local function petit(v: Visuel, p: Vector3): Vector3
+	return p / v.K
+end
+
+local function recaler(v: Visuel)
+	if v.K ~= 1 then
+		local vraie, copie = v.Vraie, v.Racine :: any
+		copie.Position = petit(v, vraie.Position)
+		copie.CFrame = vraie.CFrame.Rotation + copie.Position
+		copie.AssemblyLinearVelocity = vraie.AssemblyLinearVelocity / v.K
+		copie.AssemblyAngularVelocity = vraie.AssemblyAngularVelocity
+	end
+end
+
+local function emetteurs(dossier: Instance, nombre: number, k: number): { ParticleEmitter }
 	local support = Instance.new("Part")
 	support.Name = "Poussiere"
 	support.Anchored = true
@@ -176,13 +229,13 @@ local function emetteurs(dossier: Instance, nombre: number): { ParticleEmitter }
 	for _ = 1, nombre do
 		local attache = Instance.new("Attachment")
 		attache.Parent = support
-		local e = EffetsController.poussiere(attache)
+		local e = EffetsController.poussiere(attache, k)
 		table.insert(liste, e)
 	end
 	return liste
 end
 
-local function bulle(dossier: Folder): BasePart
+local function bulle(dossier: Folder, k: number): BasePart
 	local p = Instance.new("Part")
 	p.Name = "Protection"
 	p.Shape = Enum.PartType.Ball
@@ -194,7 +247,7 @@ local function bulle(dossier: Folder): BasePart
 	p.Material = Enum.Material.ForceField
 	p.Color = Color3.fromRGB(90, 170, 255)
 	p.Transparency = 1
-	p.Size = Vector3.one * 17
+	p.Size = Vector3.one * 17 * k
 	p.Parent = dossier
 	return p
 end
@@ -230,6 +283,7 @@ local function monter(modele: Model)
 		return
 	end
 
+	local k = Taille.de(modele)
 	local dossier = Instance.new("Folder")
 	dossier.Name = modele.Name
 	local coque = Instance.new("Model") -- un Highlight entoure un Model, pas un Folder
@@ -238,6 +292,7 @@ local function monter(modele: Model)
 	local habit = RobotPieces.habit(modele)
 	local assemblage = RobotPieces.assembler(coque, source, nom, habit)
 	local pieces = assemblage.Pieces
+	RobotPieces.grossir(pieces, k)
 	-- Une carcasse remise en marche fume et crache des étincelles.
 	local fume = false
 	local function fumer()
@@ -262,16 +317,16 @@ local function monter(modele: Model)
 		local main = if v.Dernier and v.BrasPorte then v.Dernier.Pattes[v.BrasPorte].Pince.Position else place
 		v.Remises[i] = { Depart = main, Debut = os.clock() }
 	end
-	local poussiere = emetteurs(dossier, 8)
+	local poussiere = emetteurs(dossier, 8, k)
 	local buses, flammes = {}, {}
 	for _ in TURBOS do
 		local bus = Instance.new("Attachment")
 		bus.Parent = poussiere[1].Parent and (poussiere[1].Parent :: Instance).Parent
 		table.insert(buses, bus)
-		table.insert(flammes, EffetsController.flamme(bus))
+		table.insert(flammes, EffetsController.flamme(bus, k))
 	end
 	local function bouche(taille: number, matiere: Enum.Material): BasePart
-		local part = RobotPieces.forme(dossier, Enum.PartType.Ball, Vector3.one * taille, BLANC, matiere)
+		local part = RobotPieces.forme(dossier, Enum.PartType.Ball, Vector3.one * taille * k, BLANC, matiere)
 		part.Transparency = 1
 		table.insert(pieces, { Part = part, Place = CFrame.new(0, 0, -genre.Reglages.LongueurCanon - 0.1), Segment = "Canon", Patte = nil, Machoire = nil, Rotor = nil })
 		return part
@@ -291,7 +346,7 @@ local function monter(modele: Model)
 	local blessure = Instance.new("Attachment")
 	blessure.Name = "Blessure"
 	blessure.Parent = poussiere[1].Parent and (poussiere[1].Parent :: Instance).Parent
-	local fumee = EffetsController.fumee(blessure)
+	local fumee = EffetsController.fumee(blessure, k)
 	if Liste.ici(racine.Position).Eau then
 		EffetsController.bulles(blessure)
 	end
@@ -299,10 +354,14 @@ local function monter(modele: Model)
 	local _, lacet = racine.CFrame:ToOrientation()
 	dossier.Parent = workspace:WaitForChild("Visuels")
 	nombreVisuels += 1
+	local pied = racine.Position - Vector3.new(0, genre.Reglages.Racine.Hauteur * k, 0)
 	visuels[modele] = {
 		Modele = modele,
-		Racine = racine,
-		Marche = Demarche.new(genre.Reglages, genre.Fiche, racine.CFrame, sol),
+		Racine = if k == 1 then racine else {} :: any,
+		Vraie = racine,
+		K = k,
+		Pousse = nil,
+		Marche = Demarche.new(genre.Reglages, genre.Fiche, racine.CFrame.Rotation + racine.Position / k, solPour(modele, k)),
 		Visee = Visee.new({
 			PivotTourelle = genre.Reglages.ReduireTete(genre.Fiche.PivotTourelle),
 			InclinaisonTourelle = genre.Fiche.InclinaisonTourelle,
@@ -317,7 +376,7 @@ local function monter(modele: Model)
 		Habit = habit,
 		Couleurs = { Accent = Modifs.couleur(habit.Equipement, "Lumiere"), Noyau = Modifs.couleur(habit.Equipement, "Noyau") },
 		Dossier = dossier,
-		Ombres = OmbreController.creer(dossier, #genre.Reglages.Pattes),
+		Ombres = OmbreController.creer(dossier, #genre.Reglages.Pattes, k),
 		Poussiere = poussiere,
 		Tour = 0,
 		Voisins = {},
@@ -334,7 +393,7 @@ local function monter(modele: Model)
 		Secousse = Vector3.zero,
 		Hoche = Vector3.zero,
 		Marques = {},
-		Bulle = bulle(dossier),
+		Bulle = bulle(dossier, k),
 		Gestes = {},
 		Tendu = 0,
 		BrasTendu = nil,
@@ -379,7 +438,7 @@ local function monter(modele: Model)
 		Sortie = 0,
 		Lueur = EffetsController.lueur(boule),
 		Foyer = foyer,
-		Aspire = EffetsController.aspirer(foyer),
+		Aspire = EffetsController.aspirer(foyer, k),
 		Vapeur = EffetsController.vapeur(boule),
 		Ecran = EffetsController.ecran(dossier),
 		Elan = false,
@@ -403,7 +462,16 @@ local function monter(modele: Model)
 		return
 	end
 	if not modele:GetAttribute("Film") then
-		EffetsController.apparition(racine.Position - Vector3.new(0, genre.Reglages.Racine.Hauteur, 0), if modele:GetAttribute("Pilote") == 0 then AMBRE else CYAN)
+		EffetsController.apparition(pied, if modele:GetAttribute("Pilote") == 0 then AMBRE else CYAN)
+	end
+	if k > 1 then
+		-- Le géant arrive à la taille d'un robot, puis grandit sous les yeux de tous.
+		local v = visuels[modele]
+		local tailles = { [v.Bulle] = v.Bulle.Size }
+		for _, piece in v.Pieces do
+			tailles[piece.Part] = piece.Part.Size
+		end
+		v.Pousse = { Debut = os.clock() + 0.5, Pied = pied, Part = 1 / k, Etapes = 0, Tailles = tailles }
 	end
 	-- La vitre du pilote se fend, puis éclate.
 	local vitre = habit.Vitre
@@ -411,7 +479,7 @@ local function monter(modele: Model)
 		local reste = (modele:GetAttribute("Vitre") or 100) :: number
 		local v = visuels[modele]
 		if v and reste <= 0 and vitre > 0 and v.Dernier then
-			EffetsController.briserVitre(v.Dernier.Corps)
+			EffetsController.briserVitre(grand(v, v.Dernier.Corps), k)
 		end
 		vitre = reste
 		RobotPieces.vitrer(pieces, reste)
@@ -463,9 +531,12 @@ function eteindre(modele: Model)
 		for i, patte in s.Pattes do
 			reperes[`Cuisse{i}`], reperes[`Tibia{i}`], reperes[`Pince{i}`] = patte.Cuisse, patte.Tibia, patte.Pince
 		end
+		for nom, cf in reperes do
+			reperes[nom] = grand(v, cf)
+		end
 		MembreController.quitter(modele.Name, reperes)
 	end
-	EffetsController.extinction(v.Racine.Position + Vector3.new(0, 1.5, 0))
+	EffetsController.extinction(v.Vraie.Position + Vector3.new(0, 1.5 * v.K, 0), v.K)
 	v.Dossier:Destroy()
 end
 
@@ -534,7 +605,7 @@ local function eclairer(v: Visuel)
 	if etat ~= v.CanonEtat then
 		if etat == "Chauffe" and v.CanonEtat then
 			SonController.jouer("Charge", v.Boule)
-			EffetsController.focaliser(v.Foyer, Combat.Chauffe)
+			EffetsController.focaliser(v.Foyer, Combat.Chauffe, v.K)
 		end
 		v.CanonEtat, v.CanonQuand = etat, maintenant
 		v.Aspire.Enabled = etat == "Chauffe"
@@ -563,16 +634,16 @@ local function eclairer(v: Visuel)
 		v.Lampe.Color = if chauffe > 0 then CYAN else AMBRE
 	end
 	local vibre = 1 + 0.15 * math.sin(maintenant * 60)
-	EffetsController.luire(v.Lueur, chauffe * vibre)
+	EffetsController.luire(v.Lueur, chauffe * vibre * v.K)
 	v.Lampe.Brightness = if etat == "Vide" then 0.3 else 1 + 5 * chauffe
-	v.Lampe.Range = 7 + 9 * chauffe
+	v.Lampe.Range = (7 + 9 * chauffe) * v.K
 end
 
 -- Bouclier brisé : l'écran vole en éclats, puis le robot s'affaisse et crépite tant qu'il est sonné.
 local function sonner(v: Visuel, dt: number)
 	local sonne = v.Modele:GetAttribute("Etourdi") == true
 	if sonne and v.Sonne == 0 then
-		EffetsController.briserEcran(v.Ecran.Part.CFrame)
+		EffetsController.briserEcran(v.Ecran.Part.CFrame, v.K)
 	end
 	v.Sonne = math.clamp(v.Sonne + (if sonne then dt / 0.18 else -dt / 0.35), if sonne then 0.01 else 0, 1)
 	if v.Sonne > 0 then
@@ -580,12 +651,36 @@ local function sonner(v: Visuel, dt: number)
 		v.Lampe.Brightness *= if math.noise(maintenant * 11, 7) > 0 then 1 else 0.1
 		if sonne and maintenant >= v.Prochain.Sonne and v.Dernier then
 			v.Prochain.Sonne = maintenant + 0.09
-			EffetsController.sonne(v.Dernier.Corps)
+			EffetsController.sonne(grand(v, v.Dernier.Corps), v.K)
 		end
 	end
 end
 
--- En l'air ? Mesuré pareil pour tous les robots. Montre aussi la retombée et les flammes des turbos.
+-- Il grandit en trois secousses, et le sol tremble à chacune.
+local ETAPE = 0.46
+local function pousser(v: Visuel)
+	local x = v.Pousse
+	if not x then
+		return
+	end
+	local t = (os.clock() - x.Debut) / ETAPE
+	local n = math.clamp(math.floor(t) + 1, 0, 3)
+	local u = math.clamp((t - n + 1) / 0.6, 0, 1)
+	local bond = 1 - (1 - u) ^ 3 + 0.22 * math.sin(math.pi * u) -- il dépasse un peu, et se tasse
+	x.Part = 1 / v.K + (1 - 1 / v.K) * math.max(n - 1 + bond, 0) / 3
+	if n > x.Etapes then
+		x.Etapes = n
+		EffetsController.grandir(x.Pied, v.K * n / 3)
+	end
+	if t >= 3 then
+		x.Part = 1
+		v.Pousse = nil
+	end
+	for part, taille in x.Tailles do
+		part.Size = taille * x.Part
+	end
+end
+
 -- Ruban de lumière derrière une pince qui frappe.
 local function sillonner(v: Visuel, segments: any)
 	for i, part in v.Sillages do
@@ -602,10 +697,10 @@ local function sillonner(v: Visuel, segments: any)
 		local part = v.Sillages[i]
 		local pince: CFrame = segments.Pattes[i].Pince
 		if not part then
-			part = EffetsController.ruban(v.Dossier, pince)
+			part = EffetsController.ruban(v.Dossier, grand(v, pince), nil, nil, nil, v.K)
 			v.Sillages[i] = part
 		end
-		part.CFrame = pince * CFrame.new(0, -0.9, 0)
+		part.CFrame = grand(v, pince * CFrame.new(0, -0.9, 0))
 	end
 end
 
@@ -619,40 +714,42 @@ local function coques(v: Visuel): { BasePart }
 	return liste
 end
 
+-- En l'air ? Mesuré pareil pour tous les robots. Montre aussi la retombée et les flammes des turbos.
 local function voler(v: Visuel, corps: CFrame?, dt: number)
-	local p = v.Racine.Position
-	local touche = workspace:Raycast(p, Vector3.new(0, -40, 0), rayon)
-	local hauteur = if touche then touche.Distance - v.Marche.robot.Racine.Hauteur else 0
+	local k = v.K
+	local p = v.Vraie.Position
+	local touche = workspace:Raycast(p, Vector3.new(0, -40 * k, 0), rayon)
+	local hauteur = if touche then touche.Distance - v.Marche.robot.Racine.Hauteur * k else 0
 	local film = films[v.Modele]
-	local vitesse = if film then film.Vitesse else v.Racine.AssemblyLinearVelocity
+	local vitesse = if film then film.Vitesse else v.Vraie.AssemblyLinearVelocity
 	if v.Vol then
 		v.Sommet = math.max(v.Sommet, p.Y)
 		if vitesse.Y > 16 and vitesse.Y > v.Creux + 5 then
-			EffetsController.doubleSaut(p - Vector3.new(0, 1.5, 0))
+			EffetsController.doubleSaut(p - Vector3.new(0, 1.5 * k, 0), k)
 			v.Creux = math.huge
 		end
 		v.Creux = math.min(v.Creux, vitesse.Y)
 	end
-	if v.Vol and hauteur < 0.6 then
+	if v.Vol and hauteur < 0.6 * k then
 		v.Vol = false
 		if touche then
-			EffetsController.atterrir(touche.Position, touche.Normal, v.Sommet - p.Y, touche.Instance :: BasePart)
+			EffetsController.atterrir(touche.Position, touche.Normal, v.Sommet - p.Y, touche.Instance :: BasePart, k)
 		end
-	elseif hauteur > 1.1 and not v.Vol then
+	elseif hauteur > 1.1 * k and not v.Vol then
 		v.Vol = true
 		v.Sommet, v.Creux = p.Y, vitesse.Y
 	end
 	local plat = vitesse * Vector3.new(1, 0, 1)
 	local maintenant = os.clock()
 	-- Un dash se voit à sa vitesse, chez tout le monde ; un coup reçu pousse moins fort.
-	local elan = plat.Magnitude > (if film then v.Marche.robot.Vitesse * 1.9 else Turbo.VitesseDash * 0.82)
+	local elan = plat.Magnitude > (if film then v.Marche.robot.Vitesse * 1.9 else Turbo.VitesseDash * 0.82 * (if k > 1 then Taille.Geant.Elan else 1))
 	local pousse = elan or (v.Vol and vitesse.Y > -4)
 	if elan and not v.Elan then
-		EffetsController.elan(p + Vector3.new(0, 1, 0), plat.Unit)
-		if ViseeController.pilote(v.Racine) then
+		EffetsController.elan(p + Vector3.new(0, k, 0), plat.Unit, k)
+		if ViseeController.pilote(v.Vraie) then
 			VisionController.elancer()
 		elseif not film then
-			SonController.jouer("Dash", v.Racine)
+			SonController.jouer("Dash", v.Vraie)
 		end
 	end
 	v.Elan = elan
@@ -668,7 +765,7 @@ local function voler(v: Visuel, corps: CFrame?, dt: number)
 			cote = corps.LookVector
 		end
 		for n, bus in v.Buses do
-			bus.WorldCFrame = CFrame.fromMatrix(corps * (TURBOS[n] - Vector3.new(0, 1.1, 0)), sens:Cross(cote).Unit, sens)
+			bus.WorldCFrame = CFrame.fromMatrix(lieu(v, corps * (TURBOS[n] - Vector3.new(0, 1.1, 0))), sens:Cross(cote).Unit, sens)
 		end
 	end
 	for _, flamme in v.Flammes do
@@ -689,7 +786,7 @@ function AnimationController.tendre(oui: boolean)
 end
 
 local function veutTendre(v: Visuel): boolean
-	if ViseeController.pilote(v.Racine) then
+	if ViseeController.pilote(v.Vraie) then
 		return tendMoi
 	end
 	return v.Modele:GetAttribute("Tend") == true
@@ -723,7 +820,7 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 		return
 	end
 
-	local lacet, site = ViseeController.regard(v.Racine)
+	local lacet, site = ViseeController.regard(v.Vraie)
 	lacet = lacet or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
 	site = site or (v.Modele:GetAttribute("ViseeSite") or 0) :: number
 	local _, cap = v.Racine.CFrame:ToOrientation()
@@ -761,6 +858,9 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	local droite = Vector3.new(-avant.Z, 0, avant.X)
 	local cote = droite * (if versDehors(v, bras):Dot(droite) < 0 then -2.2 else 2.2)
 	local hauteur = math.clamp(2.9 + math.tan(math.clamp(site :: number, -1, 1)) * 3, -0.5, 3.3)
+	if v.K > 1 then
+		hauteur = math.clamp(0.4 + math.tan(math.clamp(site :: number, -1, 1)) * 5, -2.6, 3.3) -- ses proies sont à ses pieds
+	end
 	local place = centre + avant * 6.4 + cote + HAUT * hauteur
 	local relais = v.Relais
 	if relais then
@@ -770,16 +870,22 @@ local function tendre(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 	if prise and autre then
 		if os.clock() > v.Prochain.Arc and tenu > 0.16 and v.Dernier then
 			v.Prochain.Arc = os.clock() + 0.07
-			local pince: Vector3 = v.Dernier.Pattes[bras].Pince.Position
-			local moignon: Vector3 = if autre.Dernier then autre.Dernier.Pattes[prise.Patte].Cuisse.Position else pince
+			local pince = lieu(v, v.Dernier.Pattes[bras].Pince.Position)
+			local moignon = if autre.Dernier then lieu(autre, autre.Dernier.Pattes[prise.Patte].Cuisse.Position) else pince
 			EffetsController.arc(pince, moignon, ORANGE_VIF:Lerp(BLANC, math.clamp(tenu / Combat.DureePrise, 0, 1)), 0.1)
 		end
 		-- Va chercher la patte, puis tire vers soi en forçant.
-		local pied = autre.Marche.pieds[prise.Patte].Position + HAUT * 1.6
+		local pied = petit(v, lieu(autre, autre.Marche.pieds[prise.Patte].Position + HAUT * 1.6))
 		local force = math.clamp(tenu / Combat.DureePrise, 0, 1)
 		local t = os.clock()
 		local tremble = Vector3.new(math.sin(t * 47), math.sin(t * 61), math.sin(t * 53)) * 0.14 * force
 		local tire = centre + avant * (6.4 - 0.6 * force) + cote + HAUT * (2.4 + 0.7 * force) + tremble
+		if v.K > autre.K then
+			-- Un géant tire vers lui au ras du sol, là où est l'autre.
+			local sien = petit(v, autre.Vraie.Position)
+			local ici = (centre - sien) * Vector3.new(1, 0, 1)
+			tire = sien + (if ici.Magnitude > 0.1 then ici.Unit else -avant) * (2.5 + 0.5 * force) + HAUT * (0.5 + 0.5 * force) + tremble
+		end
 		place = place:Lerp(pied, doux(tenu / 0.16)):Lerp(tire, doux((tenu - 0.16) / 0.3))
 	end
 	resultat[bras] = { Cible = place, Part = doux(v.Tendu), Bascule = 1.8, Roule = true }
@@ -819,7 +925,7 @@ local function porter(v: Visuel, absentes: { boolean }, dt: number, resultat: { 
 		v.BrasPorte, v.Tenue = nil, nil
 		return
 	end
-	local lacet = ViseeController.regard(v.Racine) or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
+	local lacet = ViseeController.regard(v.Vraie) or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
 	local avant = Combat.direction(lacet, 0)
 	local bras = v.BrasPorte
 	-- La pince se retrouve dans le dos : une autre prend le relais.
@@ -890,7 +996,7 @@ local function captiver(v: Visuel, absentes: { boolean }, dt: number, resultat: 
 		v.BrasCaptif, v.MainCaptif = nil, nil
 		return
 	end
-	local lacet, site = ViseeController.regard(v.Racine)
+	local lacet, site = ViseeController.regard(v.Vraie)
 	lacet = lacet or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
 	site = site or (v.Modele:GetAttribute("ViseeSite") or 0) :: number
 	local avant = Combat.direction(lacet :: number, 0)
@@ -915,7 +1021,7 @@ local function porterADeux(v: Visuel, absentes: { boolean }, dt: number, resulta
 	local place = v.Epave
 	local centre = v.Racine.Position
 	if place then
-		local lacet = ViseeController.regard(v.Racine) or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
+		local lacet = ViseeController.regard(v.Vraie) or (v.Modele:GetAttribute("ViseeLacet") or 0) :: number
 		local avant = Combat.direction(lacet, 0)
 		local droite = avant:Cross(HAUT)
 		local garde = #v.Duo == 2
@@ -984,6 +1090,11 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		local cote = if g.Outil then coteDe(v, i, avant) else avant:Cross(HAUT)
 		local arme = centre + versMonde(style.Arme, cote, avant)
 		local touche = centre + versMonde(style.Touche, cote, avant)
+		if v.K > 1 then
+			-- Un géant lève sa patte bien plus haut, et l'abat au sol : c'est là que sont les autres.
+			arme += HAUT * 1.6
+			touche -= HAUT * (style.Touche.Y + 2.4)
+		end
 		-- Il touche toujours au même instant ; seul le retour dure plus ou moins.
 		local x = t / Combat.DureeCoup
 		local fin = (t / Combat.DureeCoup - 0.45) / style.Duree + 0.45
@@ -994,7 +1105,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 		resultat[i] = {
 			Cible = cible,
 			Part = if x < 0.25 then doux(x / 0.25) else 1 - doux((fin - style.Reste) / (1 - style.Reste)),
-			Bascule = if g.Outil and g.Outil ~= "Marteau" then 1.5 else nil,
+			Bascule = if v.K > 1 then 0.5 elseif g.Outil and g.Outil ~= "Marteau" then 1.5 else nil,
 		}
 		x = if x < 0.45 then x else fin
 		g.Place, g.Part = resultat[i].Cible - centre, resultat[i].Part
@@ -1005,7 +1116,7 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	tendre(v, absentes, dt, resultat)
 	-- Garde : les deux pattes de devant se lèvent côte à côte derrière un écran d'énergie.
 	v.Garde = math.clamp(v.Garde + (if v.Modele:GetAttribute("Bloque") then dt else -dt) / 0.14, 0, 1)
-	local _, siteMoi = ViseeController.regard(v.Racine)
+	local _, siteMoi = ViseeController.regard(v.Vraie)
 	local site = siteMoi or (v.Modele:GetAttribute("ViseeSite") or 0) :: number
 	v.GardeHaute = math.clamp(v.GardeHaute + (if Combat.gardeHaute(site) then dt else -dt) / 0.16, 0, 1)
 	local leve = doux(v.GardeHaute)
@@ -1052,14 +1163,14 @@ local function gestes(v: Visuel, absentes: { boolean }, dt: number): { [number]:
 	local pivote = leve * 1.05 -- levé, il penche en arrière : il couvre le devant et le dessus
 	local face = regard * math.cos(pivote) + HAUT * math.sin(pivote)
 	local dessus = HAUT * math.cos(pivote) - regard * math.sin(pivote)
-	EffetsController.tenirEcran(v.Ecran, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus), doux(v.Garde), ((v.Modele:GetAttribute("Bouclier") or 100) :: number) / Combat.Bouclier.Vie)
+	EffetsController.tenirEcran(v.Ecran, grand(v, CFrame.lookAlong(centre + face * 6.5 + HAUT * 0.4, face, dessus)), doux(v.Garde), ((v.Modele:GetAttribute("Bouclier") or 100) :: number) / Combat.Bouclier.Vie, v.K)
 	-- Notre patte est tenue : la cheville reste entre les mâchoires de l'attaquant.
 	local saisie = v.Saisie
 	local par = if saisie then visuels[saisie.Par] else nil
 	if saisie and par and par.Dernier and par.BrasTendu then
 		local pince: CFrame = par.Dernier.Pattes[par.BrasTendu].Pince
 		resultat[saisie.Patte] = {
-			Cible = pince * Vector3.new(0, -0.8, 0) - HAUT * 0.35,
+			Cible = petit(v, lieu(par, pince * Vector3.new(0, -0.8, 0))) - HAUT * 0.35,
 			Part = doux((maintenant - saisie.Debut - 0.1) / 0.12),
 			Bascule = 0.2,
 		}
@@ -1109,7 +1220,7 @@ function AnimationController.coup(modele: Model, bras: number?, lacet: number, r
 			if visuels[modele] == v then
 				SonController.jouer(if genre == "Epee" then "Lame" else "Fauche", v.Boule)
 				if genre == "Hache" and rang == 3 then
-					EffetsController.tourbillon(v.Racine.Position)
+					EffetsController.tourbillon(v.Vraie.Position)
 				end
 			end
 		end)
@@ -1118,8 +1229,13 @@ function AnimationController.coup(modele: Model, bras: number?, lacet: number, r
 		SonController.jouer("Geste", v.Boule)
 		task.delay(contact, function()
 			if visuels[modele] == v then
-				SonController.jouer("Fauche", v.Boule, 1.2, 0.5)
-				EffetsController.griffe(v.Racine.Position + vers * 7.4 + Vector3.new(0, 2.4, 0))
+				if v.K > 1 then
+					SonController.jouer("Fauche", v.Boule, 0.7, 1)
+					EffetsController.assener(lieu(v, v.Racine.Position + vers * 7.6 - HAUT * v.Marche.robot.Racine.Hauteur), v.K)
+				else
+					SonController.jouer("Fauche", v.Boule, 1.2, 0.5)
+					EffetsController.griffe(v.Racine.Position + vers * 7.4 + Vector3.new(0, 2.4, 0))
+				end
 			end
 		end)
 	else
@@ -1165,8 +1281,8 @@ function AnimationController.encaisser(modele: Model, position: Vector3, directi
 		v.Hoche = sens * 0.35 * force
 	end
 	if marque and #v.Marques < 8 then
-		local part = RobotPieces.forme(v.Dossier, Enum.PartType.Ball, Vector3.one * (0.3 + 0.25 * force), BLANC, Enum.Material.Neon)
-		local piece: Piece = { Part = part, Place = choix.Place * CFrame.new(place), Segment = choix.Segment, Patte = choix.Patte, Machoire = nil, Rotor = nil }
+		local part = RobotPieces.forme(v.Dossier, Enum.PartType.Ball, Vector3.one * (0.3 + 0.25 * force) * v.K, BLANC, Enum.Material.Neon)
+		local piece: Piece = { Part = part, Place = choix.Place * CFrame.new(place / v.K), Segment = choix.Segment, Patte = choix.Patte, Machoire = nil, Rotor = nil }
 		table.insert(v.Pieces, piece)
 		table.insert(v.Marques, { Piece = piece, Fin = os.clock() + EffetsController.refroidir(part) })
 	end
@@ -1177,7 +1293,7 @@ end
 function AnimationController.recul(racine: BasePart): Vector3?
 	local v = visuels[racine.Parent :: Model]
 	local autre = if v and v.Prise then visuels[v.Prise.Cible] else nil
-	local ecart = if autre then (racine.Position - autre.Racine.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+	local ecart = if autre then (racine.Position - autre.Vraie.Position) * Vector3.new(1, 0, 1) else Vector3.zero
 	return if ecart.Magnitude > 0.5 then ecart.Unit else nil
 end
 
@@ -1277,11 +1393,11 @@ local LEGER = UserInputService.TouchEnabled and not UserInputService.MouseEnable
 local LOIN = if LEGER then 45 else 75
 local numeroImage = 0
 local function attendre(v: Visuel, camera: Camera?): boolean
-	if not v.Dernier or films[v.Modele] or not camera or ViseeController.pilote(v.Racine) then
+	if not v.Dernier or films[v.Modele] or not camera or ViseeController.pilote(v.Vraie) then
 		return false
 	end
-	local loin = (camera.CFrame.Position - v.Racine.Position).Magnitude
-	return loin > LOIN and (numeroImage + v.Rang) % (if loin > 2 * LOIN then 3 else 2) ~= 0
+	local loin = (camera.CFrame.Position - v.Vraie.Position).Magnitude / v.K
+	return v.Pousse == nil and loin > LOIN and (numeroImage + v.Rang) % (if loin > 2 * LOIN then 3 else 2) ~= 0
 end
 
 local function afficher(image: number)
@@ -1298,6 +1414,8 @@ local function afficher(image: number)
 			continue
 		end
 		v.Retenu = 0
+		recaler(v)
+		pousser(v)
 		local etat = Equilibre.etat(v.Modele:GetAttribute("Pattes") :: string?)
 		perdre(v, etat.Absentes)
 		local chute = v.Modele:GetAttribute("Chute") == true
@@ -1326,6 +1444,9 @@ local function afficher(image: number)
 		penche += Vector3.new(math.sin(maintenant * 5.3), 0, math.cos(maintenant * 4.1)) * 0.06 * mou
 		table.clear(v.Voisins)
 		for _, autre in visuels do
+			if v.K ~= 1 or autre.K ~= 1 then
+				continue -- un géant passe au-dessus des autres
+			end
 			local ecart = autre.Racine.Position - v.Racine.Position
 			if autre ~= v and math.abs(ecart.Y) < 3 and ecart.Magnitude < 14 then
 				table.insert(v.Voisins, autre.Racine.Position)
@@ -1367,7 +1488,10 @@ local function afficher(image: number)
 		v.Dernier = s
 		gouverner(v, if film then film.Vitesse else v.Racine.AssemblyLinearVelocity, dt)
 		-- Ses pas : huit pattes se posent vite, on n'en fait entendre que quelques-unes, plus fort quand il court.
-		if #s.Poses > 0 and not film and maintenant > v.Prochain.Pas then
+		if v.K > 1 and #s.Poses > 0 and maintenant > v.Prochain.Pas then
+			v.Prochain.Pas = maintenant + 0.3
+			EffetsController.pasGeant(lieu(v, s.Poses[1]), v.K, math.clamp(v.Vraie.AssemblyLinearVelocity.Magnitude / 16, 0.5, 1))
+		elseif #s.Poses > 0 and not film and maintenant > v.Prochain.Pas then
 			v.Prochain.Pas = maintenant + 0.12
 			SonController.jouer("Pas", v.Boule, 1, math.clamp(v.Marche.vitesse.Magnitude / v.Marche.robot.Vitesse, 0.35, 1))
 		end
@@ -1376,11 +1500,11 @@ local function afficher(image: number)
 		local pire = math.min(tete, coque)
 		v.Fumee.Enabled = pire < 0.5
 		v.Etincelles.Enabled = pire < 0.25 or etat.Restantes < 5
-		;(v.Fumee.Parent :: Attachment).WorldPosition = s.Corps * Vector3.new(0, 5, 0)
+		;(v.Fumee.Parent :: Attachment).WorldPosition = lieu(v, s.Corps * Vector3.new(0, 5, 0))
 		v.Bulle.Transparency = if v.Modele:GetAttribute("Protege") and not film then 0 else 1
-		v.Bulle.CFrame = s.Corps * CFrame.new(0, 5, 0)
+		v.Bulle.CFrame = grand(v, s.Corps * CFrame.new(0, 5, 0))
 		-- Son propre robot suit le regard tout de suite ; les autres, la visée reçue du serveur.
-		local lacet, siteMoi = ViseeController.viser(v.Racine)
+		local lacet, siteMoi = ViseeController.viser(v.Vraie)
 		if film then
 			lacet, siteMoi = nil, film.Site
 		end
@@ -1394,12 +1518,12 @@ local function afficher(image: number)
 			lacet ~= nil
 		)
 		v.Vise = vise
-		ViseeController.suivre(v.Racine, vise.Canon, s.Corps - HAUT * v.Bond * 0.7, dt)
-		v.Bouche = vise.Canon * CFrame.new(0, 0, -v.Marche.robot.LongueurCanon)
+		ViseeController.suivre(v.Vraie, grand(v, vise.Canon), grand(v, s.Corps - HAUT * v.Bond * 0.7), dt)
+		v.Bouche = grand(v, vise.Canon * CFrame.new(0, 0, -v.Marche.robot.LongueurCanon))
 		vise.Canon *= CFrame.new(0, 0, v.Recul * 0.6)
-		if math.abs(vise.Sortie - v.Sortie) > 0.01 then
+		if math.abs(vise.Sortie - v.Sortie) > 0.01 and not v.Pousse then
 			v.Sortie = vise.Sortie
-			RobotPieces.sortir(v.Rails, v.Sortie)
+			RobotPieces.sortir(v.Rails, v.Sortie, v.K)
 		end
 		local tire = v.CanonEtat == "Chauffe" or v.CanonEtat == "Tir"
 		for _, piece in v.Pieces do
@@ -1431,19 +1555,19 @@ local function afficher(image: number)
 				local x = math.clamp((maintenant - remise.Debut) / REMISE, 0, 1)
 				repere += (remise.Depart - s.Pattes[piece.Patte].Cuisse.Position) * (1 - x * x)
 			end
-			table.insert(places, repere * piece.Place)
+			table.insert(places, grand(v, repere * piece.Place))
 		end
 		local pieds = {}
 		for i, patte in s.Pattes do
 			if not etat.Absentes[i] then
-				pieds[i] = patte.Pince.Position - HAUT * v.Marche.mesures.HauteurPince
+				pieds[i] = lieu(v, patte.Pince.Position - HAUT * v.Marche.mesures.HauteurPince)
 			end
 		end
-		OmbreController.suivre(v.Ombres, s.Corps * Vector3.new(0, 0.2, 0), pieds, parts, places, PartieController.couleur(v.Modele))
+		OmbreController.suivre(v.Ombres, lieu(v, s.Corps * Vector3.new(0, 0.2, 0)), pieds, parts, places, PartieController.couleur(v.Modele))
 		for i, remise in v.Remises do
 			if maintenant - remise.Debut >= REMISE then
 				v.Remises[i] = nil
-				EffetsController.soudure(s.Pattes[i].Cuisse.Position)
+				EffetsController.soudure(lieu(v, s.Pattes[i].Cuisse.Position))
 			end
 		end
 		local dir, fil = v.DirVue, v.FilVue
@@ -1456,12 +1580,12 @@ local function afficher(image: number)
 			frappes[v.Modele.Name] = v.Fend
 		end
 		v.MainVue = mains[v.Modele.Name]
-		if camera and (camera.CFrame.Position - v.Racine.Position).Magnitude < DISTANCE_POUSSIERE then
+		if camera and (camera.CFrame.Position - v.Vraie.Position).Magnitude < DISTANCE_POUSSIERE then
 			for _, position in s.Poses do
 				v.Tour = v.Tour % #v.Poussiere + 1
 				local e = v.Poussiere[v.Tour];
-				(e.Parent :: Attachment).WorldPosition = position
-				e:Emit(1)
+				(e.Parent :: Attachment).WorldPosition = lieu(v, position)
+				e:Emit(if v.K > 1 then 3 else 1)
 			end
 		end
 	end
@@ -1471,13 +1595,13 @@ local function afficher(image: number)
 	end
 end
 
--- Le poste de pilotage à la dernière image : corps du robot et manches ; nil : ce robot n'est pas affiché.
-function AnimationController.poste(modele: Model): (CFrame?, Vector2, Vector2)
+-- Le poste de pilotage à la dernière image : corps du robot, manches et taille ; nil : ce robot n'est pas affiché.
+function AnimationController.poste(modele: Model): (CFrame?, Vector2, Vector2, number)
 	local v = visuels[modele]
 	if v and v.Dernier then
-		return v.Dernier.Corps, v.MancheG, v.MancheD
+		return grand(v, v.Dernier.Corps), v.MancheG, v.MancheD, v.K * (if v.Pousse then v.Pousse.Part else 1)
 	end
-	return nil, Vector2.zero, Vector2.zero
+	return nil, Vector2.zero, Vector2.zero, 1
 end
 
 -- Son pilote fait-il signe ? De 0, les mains sur les manches, à 1.
@@ -1489,7 +1613,7 @@ end
 -- Entre les mâchoires qui tiennent un pilote, à la dernière image.
 function AnimationController.prise(modele: Model): CFrame?
 	local v = visuels[modele]
-	return if v and v.Dernier and v.BrasCaptif then v.Dernier.Pattes[v.BrasCaptif].Pince * CFrame.new(0, -1.25, 0) else nil
+	return if v and v.Dernier and v.BrasCaptif then grand(v, v.Dernier.Pattes[v.BrasCaptif].Pince * CFrame.new(0, -1.25, 0)) else nil
 end
 
 -- Ses pièces ou ses couleurs ont changé : on le remonte (garage).
@@ -1517,7 +1641,10 @@ function AnimationController.detacher(modele: Model, part: BasePart?)
 	local v = visuels[modele]
 	local vraie = modele:FindFirstChild("Racine") :: BasePart?
 	if v and (part or vraie) then
-		v.Racine = part or vraie :: BasePart
+		v.Vraie = part or vraie :: BasePart
+		if v.K == 1 then
+			v.Racine = v.Vraie
+		end
 	end
 end
 

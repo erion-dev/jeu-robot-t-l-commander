@@ -24,6 +24,7 @@ Modes.Liste = {
 	{ Cle = "Royale", Nom = "Battle royale", Resume = "Une seule vie", Texte = "Une seule vie, et la zone se referme. Le dernier robot debout gagne.", Robots = 8, Equipes = false, Retour = false, But = 1, Duree = nil },
 	{ Cle = "Roi", Nom = "Roi de la zone", Resume = "Tenir le cercle", Texte = "Tenez le cercle du milieu sans adversaire dedans : 60 secondes pour gagner.", Robots = 6, Equipes = true, Retour = true, But = 60, Duree = 360 },
 	{ Cle = "Chacun", Nom = "Chacun pour soi", Resume = "Tous contre tous", Texte = "Tous contre tous. Le premier à 6 destructions gagne.", Robots = 6, Equipes = false, Retour = true, But = 6, Duree = 360 },
+	{ Cle = "Boss", Nom = "Combat de boss", Resume = "Un géant contre 5", Texte = "Un joueur tiré au sort devient un robot géant qui casse le décor. Les autres doivent le détruire à temps.", Robots = 6, Equipes = true, Retour = true, But = 10, Duree = 300 },
 	{ Cle = "Survie", Nom = "Survie", Resume = "Contre les robots", Texte = "Tous les joueurs contre des vagues de robots de plus en plus forts. Tenez 10 vagues.", Robots = 0, Equipes = true, Retour = false, But = 10, Duree = nil },
 } :: { Mode }
 
@@ -33,6 +34,7 @@ for _, mode in Modes.Liste do
 end
 
 Modes.Compte = 3.5 -- secondes, robots immobiles, avant que ça commence
+Modes.CompteBoss = 6 -- le temps de le voir grandir
 Modes.Pause = 4 -- entre deux manches ou deux vagues
 Modes.Fin = 12 -- le résultat reste à l'écran
 Modes.Attente = 15 -- le temps que ceux qui veulent jouer arrivent ; tout le serveur est là, on n'attend pas
@@ -60,7 +62,7 @@ end
 
 -- Joueurs qui peuvent prendre part ; les autres regardent.
 function Modes.joueurs(mode: Mode): number
-	return if mode.Cle == "Duel" then 2 elseif mode.Cle == "Survie" then 6 else Modes.Maximum
+	return if mode.Cle == "Duel" then 2 elseif mode.Cle == "Survie" or mode.Cle == "Boss" then 6 else Modes.Maximum
 end
 
 -- Y a-t-il quelqu'un contre qui jouer ? `niveau` : celui des robots IA, 0 sans. La survie en a toujours : ce sont ses vagues.
@@ -95,6 +97,9 @@ end
 function Modes.camp(mode: Mode, i: number): number
 	if not mode.Equipes then
 		return 0
+	end
+	if mode.Cle == "Boss" then
+		return if i == 1 then 2 else 1
 	end
 	return if mode.Cle == "Survie" then 1 else (i - 1) % 2 + 1
 end
@@ -191,6 +196,28 @@ function Modes.tient(un: number, deux: number): number
 	return if un > 0 and deux > 0 then 3 elseif un > 0 then 1 elseif deux > 0 then 2 else 0
 end
 
+-- ---- Combat de boss : le géant est seul dans le camp 2. Détruit, il a perdu ; il gagne en détruisant assez de robots, ou en tenant jusqu'au bout.
+
+-- Destructions qu'il lui faut contre ce nombre d'adversaires.
+function Modes.butBoss(adversaires: number): number
+	return math.max(adversaires, 1) * 2
+end
+
+-- Les dégâts qu'il reçoit sont divisés par ce nombre : il tient plus longtemps contre cinq robots que contre un.
+function Modes.resistance(adversaires: number): number
+	return 1.2 + 0.8 * math.max(adversaires, 1)
+end
+
+-- Place du géant parmi `n` joueurs. `hasard` : de 0 à 1. `dernier` : place de celui qui l'était la fois d'avant ; à trois ou plus, un autre
+-- prend son tour.
+function Modes.tirerBoss(n: number, hasard: number, dernier: number?): number
+	if n < 3 or not dernier then
+		return math.min(math.floor(hasard * n) + 1, n)
+	end
+	local i = math.min(math.floor(hasard * (n - 1)) + 1, n - 1)
+	return if i >= dernier then i + 1 else i
+end
+
 -- ---- Survie
 
 -- Niveaux des robots de cette vague (voir Difficultes). `niveau` : celui du menu ; `joueurs` : combien ils sont.
@@ -258,6 +285,12 @@ function Modes.juger(mode: Mode, x: Bilan): number?
 			return if vivants[1] > 0 then 1 elseif vivants[2] > 0 then 2 else 0
 		end
 		return if tard then meilleur(x.Vies) else nil
+	elseif mode.Cle == "Boss" then
+		local adversaires = 0
+		for _, camp in x.Camps do
+			adversaires += if camp == 1 then 1 else 0
+		end
+		return if vivants[2] == 0 then 1 elseif tard or x.Scores[2] >= Modes.butBoss(adversaires) then 2 else nil
 	elseif mode.Cle == "Royale" then
 		if pieton then
 			return nil

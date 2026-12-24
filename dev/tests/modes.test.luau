@@ -49,15 +49,17 @@ ecran.services.UserInputService = service(ecran.creer("Folder"), {
 	end,
 })
 local terrain = ecran.creer("Folder")
+local dossierRobots = ecran.creer("Folder")
 ecran.services.Workspace = { Terrain = terrain, GetServerTimeNow = function()
 	return HEURE
-end, FindFirstChild = function()
-	return nil
+end, FindFirstChild = function(_, nom)
+	return if nom == "Robots" then dossierRobots else nil
 end }
 local bruits: { string } = {}
 ecran.modules["src/client/Controllers/SonController.luau"] = { jouer = function(nom)
 	table.insert(bruits, nom)
 end }
+ecran.modules["src/client/Controllers/EffetsController.luau"] = {}
 ecran.modules["src/client/Controllers/ZoneController.luau"] = { montrer = rien, cacher = rien }
 ecran.modules["src/client/Controllers/ViseeController.luau"] = { liberer = rien }
 ecran.modules["src/client/Controllers/ReglagesController.luau"] = { montrer = rien }
@@ -392,6 +394,54 @@ partie({ Mode = "Chacun", Etat = "Jeu", Premier = "Chalumeau", PremierPoints = 4
 photo("Chacun pour soi", guiPartie, guiMenu)
 partie({ Mode = "Survie", Etat = "Pause", Manche = 4, Vivants = 0, Fin = HEURE + 3 })
 photo("Survie", guiPartie, guiMenu)
+
+-- Le combat de boss : contre lui, avec sa vie sous les scores ; puis à sa place.
+do
+	local geant = ecran.creer("Model", { Name = "Robot_7" })
+	for cle, x in { Tete = 20, Corps = 0, Taille = 2.8 } do
+		geant:SetAttribute(cle, x)
+	end
+	geant.Parent = dossierRobots
+	local cadreBoss = guiPartie:WaitForChild("Barre"):WaitForChild("Boss")
+	local boss = { Mode = "Boss", Score1 = 0, Score2 = 3, But = 10, Boss = "Robot_7", BossTitre = "ZéphyrDesAbysses", Debout = 4, Vivants = 5, Total = 6 }
+	local function bataille(plus: { [string]: any })
+		local x = table.clone(boss)
+		for cle, valeur in plus do
+			x[cle] = valeur
+		end
+		partie(x)
+	end
+	bataille({ Etat = "Compte", Fin = HEURE + 5, Score2 = 0 })
+	assert(texte("Grand") == "COMBAT DE BOSS" and texte("Petit"):find("ZéphyrDesAbysses est le robot géant"), texte("Petit"))
+	photo("Combat de boss, le départ", guiPartie, guiMenu)
+	bataille({ Etat = "Jeu" })
+	assert(cadreBoss.Visible and ecrit(cadreBoss, "BOSS · ZÉPHYR") and ecrit(cadreBoss, "20 %") and ecrit(guiPartie, "3/10") and ecrit(guiPartie, "4"), "la vie du boss")
+	photo("Combat de boss", guiPartie, guiMenu)
+	bataille({ Etat = "Fin", Gagnant = "1" })
+	assert(texte("Grand") == "VICTOIRE" and texte("Petit") == "Le robot géant est détruit" and not cadreBoss.Visible, texte("Petit"))
+	bataille({ Etat = "Fin", Gagnant = "2", Score2 = 10 })
+	assert(texte("Grand") == "DÉFAITE" and texte("Petit") == "Il a détruit 10 robots", texte("Petit"))
+	bataille({ Etat = "Fin", Gagnant = "2", [`Camp_{moi}`] = "rien" })
+	assert(texte("Grand") == "LE BOSS GAGNE" and texte("Petit") == "Il a tenu jusqu'au bout", texte("Grand"))
+	bataille({ Etat = "Compte", Fin = HEURE + 5, [`Camp_{moi}`] = 2 })
+	assert(texte("Grand") == "TU ES LE BOSS" and texte("Petit"):find("sauf le sol"), texte("Grand"))
+	photo("Combat de boss, c'est toi", guiPartie, guiMenu)
+	-- Sur un petit téléphone, la vie du géant et ce qui vient dessous ne se recouvrent pas.
+	ecran.taille = roblox.Vector2.new(667, 339)
+	bataille({ Etat = "Jeu", [`Camp_{moi}`] = 2 })
+	ecran.tirer(guiPartie, "@AbsoluteSize")
+	assert(ecrit(cadreBoss, "TA VIE"))
+	local barreHaut2 = guiPartie:WaitForChild("Barre")
+	local k = barreHaut2:FindFirstChildWhichIsA("UIScale").Scale
+	assert(guiPartie:WaitForChild("Suivant").Position.Y.Offset >= barreHaut2.Position.Y.Offset + (cadreBoss.Position.Y.Offset + cadreBoss.Size.Y.Offset) * k, "le bouton du public recouvre la vie du boss")
+	photo("Combat de boss, téléphone", guiPartie, guiMenu)
+	vues[#vues].Taille = { 667, 339 }
+	bataille({ Etat = "Fin", Gagnant = "1", [`Camp_{moi}`] = 2 })
+	assert(texte("Grand") == "DÉFAITE" and texte("Petit") == "Ton robot géant est détruit", texte("Petit"))
+	ecran.taille = grandEcran
+	ecran.tirer(guiPartie, "@AbsoluteSize")
+	geant.Parent = nil
+end
 
 -- Quelqu'un d'autre a lancé la partie : on ne peut pas l'arrêter.
 local autre = ecran.creer("Folder")

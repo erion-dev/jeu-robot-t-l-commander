@@ -255,13 +255,11 @@ local function remplir()
 		montrer(false)
 	end)
 
-	-- À gauche : les modes, puis la règle de celui qu'on a choisi. Le combat libre, hors du vote, prend toute la largeur.
+	-- À gauche : les modes, deux par ligne, puis la règle de celui qu'on a choisi. Le combat libre est hors du vote.
 	for i, m in Modes.Liste do
-		local n = i - 2
-		local moitie = (COLONNE - 8) / 2
-		local libre = m.Cle == "Libre"
-		local large, haut = if libre then COLONNE else moitie, if libre then 52 else 64
-		local b = choix(m.Cle, " ", if libre then GAUCHE else GAUCHE + n % 2 * (moitie + 8), if libre then 60 else 119 + n // 2 * 69, large, haut, m.Cle, function()
+		local n = i - 1
+		local large = (COLONNE - 8) / 2
+		local b = choix(m.Cle, " ", GAUCHE + n % 2 * (large + 8), 60 + n // 2 * 65, large, 60, m.Cle, function()
 			mode = m
 		end)
 		local icone = b.Icone :: ImageLabel
@@ -272,11 +270,11 @@ local function remplir()
 		nom.TextXAlignment = Enum.TextXAlignment.Left
 		nom.Text = m.Nom
 		Habillage.ajuster(nom, 16)
-		nom.Position = UDim2.fromOffset(46, if libre then 6 else 11)
+		nom.Position = UDim2.fromOffset(46, 9)
 		nom.Size = UDim2.fromOffset(reste, 20)
-		Habillage.ajuster(ecrire(b.Objet, m.Resume, 16, P.Texte, 46, if libre then 25 else 31, reste, 18, C.Pale), 16)
+		Habillage.ajuster(ecrire(b.Objet, m.Resume, 16, P.Texte, 46, 29, reste, 18, C.Pale), 16)
 		choixModes[m.Cle] = b
-		if not libre then
+		if m.Cle ~= "Libre" then
 			compter(b, `Mode_{m.Cle}`)
 		end
 	end

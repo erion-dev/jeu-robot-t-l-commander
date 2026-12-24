@@ -167,8 +167,9 @@ function Combat.direction(lacet: number, site: number): Vector3
 	return Vector3.new(-math.sin(lacet) * math.cos(site), math.sin(site), -math.cos(lacet) * math.cos(site))
 end
 
-function Combat.tourelle(racine: Vector3): Vector3
-	return racine + Vector3.new(0, Combat.HauteurBouche, 0)
+-- `taille` : celle du robot (voir Taille) ; absente : 1.
+function Combat.tourelle(racine: Vector3, taille: number?): Vector3
+	return racine + Vector3.new(0, Combat.HauteurBouche * (taille or 1), 0)
 end
 
 local function fini(v: any): boolean
@@ -176,13 +177,14 @@ local function fini(v: any): boolean
 end
 
 -- Tir demandé par un joueur : direction et départ sûrs, ou nil si la demande n'a pas de sens.
-function Combat.valider(racine: Vector3, origine: any, direction: any): (Vector3?, Vector3?)
+function Combat.valider(racine: Vector3, origine: any, direction: any, taille: number?): (Vector3?, Vector3?)
 	if not (fini(origine) and fini(direction) and direction.Magnitude > 0.5) then
 		return nil, nil
 	end
 	local d = direction.Unit
-	local bouche = Combat.tourelle(racine) + d * Combat.LongueurBouche
-	return if (origine - bouche).Magnitude <= ECART_BOUCHE then origine else bouche, d
+	local k = taille or 1
+	local bouche = Combat.tourelle(racine, k) + d * Combat.LongueurBouche * k
+	return if (origine - bouche).Magnitude <= ECART_BOUCHE * k then origine else bouche, d
 end
 
 -- Cadence : renvoie le prochain moment permis, ou nil si c'est trop tôt.
@@ -259,10 +261,11 @@ function Combat.explosion(distance: number): number
 end
 
 -- Partie visée par les pinces selon le regard (radians, vers le haut) et la distance de l'adversaire. `dos` : d'où vient le coup s'il a un
--- pilote sous sa vitre, de -1 (de face) à 1 (dans son dos) ; de face, la tête la cache presque.
+-- pilote sous sa vitre, de -1 (de face) à 1 (dans son dos) ; de face, la tête la cache presque. `taille` : celle de l'adversaire ;
+-- `atteint` : hauteur, au-dessus de son sol, que l'attaquant ne peut pas dépasser (il faut voler pour frapper la tête d'un géant).
 local OEIL = 7.4
-function Combat.zone(site: number, distance: number, dos: number?): "Tete" | "Corps" | "Patte" | "Vitre"
-	local hauteur = OEIL + math.tan(math.clamp(site, -1.4, 1.4)) * distance
+function Combat.zone(site: number, distance: number, dos: number?, taille: number?, atteint: number?): "Tete" | "Corps" | "Patte" | "Vitre"
+	local hauteur = math.min(OEIL + math.tan(math.clamp(site, -1.4, 1.4)) * distance, atteint or math.huge) / (taille or 1)
 	if dos and hauteur > (if dos > 0.35 then 5.2 elseif dos > -0.35 then 8.2 else 9.4) then
 		return "Vitre"
 	end
@@ -278,8 +281,8 @@ function Combat.siteRegarde(depart: Vector3, regard: Vector3, sol: number, cible
 end
 
 -- Regard qui vise une partie (robot IA).
-function Combat.site(zone: string, distance: number): number
-	local hauteur = if zone == "Vitre" then 9.8 elseif zone == "Tete" then 7.6 elseif zone == "Corps" then 5 else 1.5
+function Combat.site(zone: string, distance: number, taille: number?): number
+	local hauteur = (taille or 1) * if zone == "Vitre" then 9.8 elseif zone == "Tete" then 7.6 elseif zone == "Corps" then 5 else 1.5
 	return math.atan2(hauteur - OEIL, math.max(distance, 1))
 end
 

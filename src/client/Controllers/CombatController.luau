@@ -16,6 +16,7 @@ local Combat = require(Robots.Combat)
 local Equilibre = require(Robots.Equilibre)
 local Modifs = require(Robots.Modifs)
 local Pilote = require(Robots.Pilote)
+local Taille = require(Robots.Taille)
 local Modes = require(ReplicatedStorage.Shared.Modes)
 local AideController = require(script.Parent.AideController)
 local AnimationController = require(script.Parent.AnimationController)
@@ -81,6 +82,7 @@ local cadreSerie: ImageLabel
 local texteSerie: TextLabel
 local gardes: { [any]: boolean } = {} -- ce qui maintient la garde
 local etaitSonne = false
+local ondeGeant = 0
 local boutonRemettre: Habillage.Bouton
 local gardeEnvoyee: Model? -- robot pour lequel le serveur nous sait en garde
 
@@ -167,7 +169,7 @@ local function mitrailler()
 	end
 	local maintenant = os.clock()
 	local direction = canon.LookVector
-	local origine = canon * Vector3.new(0, 0, -Arachnide.LongueurCanon)
+	local origine = canon * Vector3.new(0, 0, -Arachnide.LongueurCanon * Taille.de(modele))
 	if s.Mode == "Continu" and maintenant >= s.Debut then
 		EffetsController.rayon(modele, origine, EffetsController.viser(modele, origine, direction))
 	end
@@ -185,15 +187,20 @@ local function ennemi(modele: Model, autre: Instance): boolean
 	return autre ~= modele and not autre:GetAttribute("Detruit") and not autre:GetAttribute("Protege") and not Modes.camarades(modele, autre)
 end
 
--- Robot ennemi le plus proche qu'on peut toucher.
+-- D'un robot à un autre, de pied à pied.
+local function entre(modele: Model, a: BasePart, autre: Instance, b: BasePart): number
+	return Taille.ecart(a.Position, Taille.de(modele), b.Position, Taille.de(autre), Arachnide.Racine.Hauteur).Magnitude
+end
+
+-- Robot ennemi le plus proche qu'on peut toucher. `portee` : entre deux robots ordinaires.
 local function plusProche(modele: Model, portee: number): Model?
 	local moi = modele.PrimaryPart
 	local robots = workspace:FindFirstChild("Robots")
-	local cible: Model?, record = nil, portee
+	local cible: Model?, record = nil, 0
 	for _, autre in if robots and moi then robots:GetChildren() else {} do
 		local r = (autre :: Model).PrimaryPart
 		if r and ennemi(modele, autre) then
-			local d = (r.Position - (moi :: BasePart).Position).Magnitude
+			local d = entre(modele, moi :: BasePart, autre, r) - Taille.portee(portee, Taille.de(modele), Taille.de(autre)) -- négatif : à portée
 			if d <= record then
 				cible, record = autre :: Model, d
 			end
@@ -273,12 +280,13 @@ local function aPortee(modele: Model): (Model?, number?)
 		return nil, nil
 	end
 	local cible: Model?, patte: number?, record = nil, nil, math.huge
+	local k = Taille.de(modele)
 	for _, autre in robots:GetChildren() do
 		local r = (autre :: Model).PrimaryPart
-		if r and ennemi(modele, autre) then
+		if r and ennemi(modele, autre) and Taille.de(autre) <= k then -- les pattes d'un géant sont trop grosses pour une pince ordinaire
 			local absentes = Equilibre.etat(autre:GetAttribute("Pattes") :: string?).Absentes
-			local i, ecart = Equilibre.saisissable(r.CFrame, absentes, moi.Position, lacet)
-			if i and ecart < record and (r.Position - moi.Position).Magnitude <= Combat.PorteeRompue then
+			local i, ecart = Equilibre.saisissable(r.CFrame, absentes, moi.Position, lacet, k)
+			if i and ecart < record and entre(modele, moi, autre, r) <= Combat.PorteeRompue * k then
 				cible, patte, record = autre :: Model, i, ecart
 			end
 		end
@@ -338,7 +346,7 @@ local function placer(tactile: boolean)
 	end
 	panneau.Position = if tactile then UDim2.new(0, milieu, 1, -6) else UDim2.new(0.5, 0, 1, -10)
 	taillePanneau.Scale = Habillage.jauges(ecran, tactile, PreferencesController.valeurs().BoutonsTactiles)
-	cadreSerie.Position = UDim2.new(0.5, 0, 0, select(2, Habillage.scores(ecran))) -- sous les scores
+	cadreSerie.Position = UDim2.new(0.5, 0, 0, PartieController.dessous(ecran)) -- sous les scores
 	tailleSerie.Scale = if tactile then 0.8 else 1
 	message.Position = cadreSerie.Position + UDim2.fromOffset(0, if tactile then 30 else 44)
 end
@@ -473,8 +481,9 @@ local function rafraichir(dt: number)
 	VisionController.avancer((EtatRobot.vies(modele)), dt)
 	EtatRobot.montrer(schemaMoi, modele, "Ton robot")
 	-- Saut en cours : est-il monté assez haut pour écraser ?
-	local dessous = workspace:Raycast(ici, Vector3.new(0, -40, 0), rayonSol)
-	local saut = if dessous then dessous.Distance - Arachnide.Racine.Hauteur else 0
+	local taille = Taille.de(modele)
+	local dessous = workspace:Raycast(ici, Vector3.new(0, -40 * taille, 0), rayonSol)
+	local saut = if dessous then dessous.Distance - Arachnide.Racine.Hauteur * taille else 0
 	if saut < 1 then
 		ecrasePret, aEcrase = false, false
 	elseif saut >= Combat.ChuteMin and not aEcrase then
@@ -520,10 +529,12 @@ local function rafraichir(dt: number)
 	local pret = cible ~= nil and maintenant >= prochainArrache and peut and not membre and not captif
 	AnimationController.designer(if pret then cible else nil, if pret then patteVisee else nil)
 	local lacetVu = ViseeController.regard(modele.PrimaryPart :: BasePart)
-	local pieton = peut and not membre and not captif and not pret and lacetVu ~= nil and pilotePres(ici, lacetVu)
-	local auSol = if peut and not membre and not captif and not pret and not pieton and lacetVu then MembreController.proche(ici, lacetVu) else nil
+	-- Tout ce qui traîne est trop petit pour les pinces d'un géant.
+	local pieton = taille == 1 and peut and not membre and not captif and not pret and lacetVu ~= nil and pilotePres(ici, lacetVu)
+	local auSol = if taille == 1 and peut and not membre and not captif and not pret and not pieton and lacetVu then MembreController.proche(ici, lacetVu) else nil
 	-- Une place vide et une patte à y mettre, tenue ou au sol tout près.
-	local remise = Equilibre.placeVide(etat.Absentes) ~= nil
+	local remise = taille == 1
+		and Equilibre.placeVide(etat.Absentes) ~= nil
 		and not next(gardes)
 		and not modele:GetAttribute("Chute")
 		and not sonne
@@ -653,9 +664,10 @@ local function etiquette(modele: Model)
 	local panneauVie = Instance.new("BillboardGui")
 	panneauVie.Name = "Etiquette"
 	panneauVie.Size = UDim2.fromOffset(180, 56)
-	panneauVie.StudsOffsetWorldSpace = Vector3.new(0, 11, 0)
+	local taille = Taille.de(modele)
+	panneauVie.StudsOffsetWorldSpace = Vector3.new(0, 11 * taille, 0)
 	panneauVie.AlwaysOnTop = true
-	panneauVie.MaxDistance = 160
+	panneauVie.MaxDistance = 160 * taille
 	panneauVie.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	local titre = Habillage.centrer(Habillage.texte(panneauVie, "", 16, P.Titre, UDim2.new(), UDim2.new(1, 0, 0, 20)))
 	Habillage.cerner(titre, 1.5)
@@ -800,13 +812,16 @@ local function ecouter()
 		if not (modele and cible and modele.PrimaryPart and cible.PrimaryPart) then
 			return
 		end
-		local bas = Vector3.new(0, -Arachnide.Racine.Hauteur, 0)
+		local k = Taille.de(modele)
+		local de = if direct and k == 1 then cible else modele
+		local bas = Vector3.new(0, -Arachnide.Racine.Hauteur * Taille.de(de), 0)
 		if bloque then
 			local recu = if direct then Vector3.new(0, 1, 0) else -poussee.Unit
 			EffetsController.parade(cible.PrimaryPart.Position + Vector3.new(0, 1, 0) + recu * 6, recu)
 		end
-		if not (bloque and direct) then
-			EffetsController.onde((if direct then cible.PrimaryPart else modele.PrimaryPart).Position + bas)
+		if not (bloque and direct) and (k == 1 or os.clock() > ondeGeant) then
+			ondeGeant = os.clock() + 0.4 -- un géant en touche plusieurs d'un coup : une seule onde
+			EffetsController.onde((de.PrimaryPart :: BasePart).Position + bas, k)
 		end
 		if (direct or arrachee) and not bloque then
 			EffetsController.impact(cible.PrimaryPart.Position + Vector3.new(0, 2, 0), true)
@@ -815,7 +830,9 @@ local function ecouter()
 			porter({ Zone = "Corps", Arrachee = arrachee, Bloque = bloque, Lourd = direct })
 			if direct then
 				ecrasePret, aEcrase = false, true -- il faut retoucher le sol avant de recommencer
-				PilotageController.pousser(-poussee.Unit * 10, 15)
+				if k == 1 then
+					PilotageController.pousser(-poussee.Unit * 10, 15)
+				end
 			end
 		elseif cible:GetAttribute("Pilote") == joueur.UserId then
 			VisionController.troubler(if bloque then 0.15 elseif direct then 0.9 else 0.4)
@@ -893,7 +910,9 @@ local function ecouter()
 		end
 		touche(modele, cible, info, 0.4)
 		if modele:GetAttribute("Pilote") == joueur.UserId then
-			PilotageController.arreter(-poussee.Unit * 7)
+			if Taille.de(modele) == 1 then
+				PilotageController.arreter(-poussee.Unit * 7) -- un géant, lui, ne s'arrête pas pour si peu
+			end
 		elseif cible:GetAttribute("Pilote") == joueur.UserId then
 			PilotageController.pousser(poussee)
 			VisionController.secouer(0.9)
@@ -904,7 +923,7 @@ local function ecouter()
 			return
 		end
 		AnimationController.saisir(modele, cible, patte)
-		EffetsController.impact((cible.PrimaryPart :: BasePart).CFrame * Equilibre.pied(patte), false)
+		EffetsController.impact((cible.PrimaryPart :: BasePart).CFrame * (Equilibre.pied(patte) * Taille.de(cible)), false)
 		if modele:GetAttribute("Pilote") == joueur.UserId then
 			prochainArrache = os.clock() + Combat.RechargeArracher
 			priseDebut = os.clock()

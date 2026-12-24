@@ -45,7 +45,7 @@ local ICONES = {
 	"Coup", "Arracher", "Ramasser", "Lancer", "Tir", "Rafale", "Rayon", "Bloquer", "Saut", "Dash", "Sprint", "Grenade", "Remettre", "Hangar", "Reglages",
 	"Araignee", "Libre", "Duel", "Equipes", "Royale", "Roi", "Chacun", "Survie", "Touches", "Camera", "Viseur", "Son", "Equilibre", "Turbo", "Robot", "Serie",
 	"Fermer", "Aide", "Choisi", "Retour", "Emote", "Garage", "Peinture", "Pince", "Marteau", "Scie", "Foreuse", "Poing", "Fourche", "Main", "Musique", "Coupe",
-	"Tour", "Haltere", "Colere", "Dodo", "Montrer", "Assis", "Flocon", "Plume", "Pointes", "Verin",
+	"Tour", "Haltere", "Colere", "Dodo", "Montrer", "Assis", "Flocon", "Plume", "Pointes", "Verin", "Boss",
 }
 local ARENES = { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0" }
 

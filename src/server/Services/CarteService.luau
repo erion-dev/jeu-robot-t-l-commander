@@ -8,6 +8,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
@@ -22,14 +23,34 @@ local DANS_UN_MUR = { Rayon = 0.2, Bas = 2.6, Haut = 3.6, Bord = 0.2 } -- le cœ
 type Changement = (Player, Plan.Carte) -> ()
 local changements: { Changement } = {}
 local voyages: { [Player]: number } = {}
+local parts: { [string]: { BasePart } } = {} -- de chaque carte, dans l'ordre de ses blocs
 local bons: { [Player]: CFrame } = {} -- dernière place entre les murs de chacun de ceux qui marchent
 
+-- Ce qu'on voit et ce qu'on touche de ce bloc. `debout` faux : le géant l'a cassé (DemolitionService).
+function CarteService.afficher(p: BasePart, b: Plan.Bloc, debout: boolean)
+	local cache = b.Barriere or b.Contour
+	p.Transparency = if not debout or cache then 1 else b.Verre or 0
+	p.CanCollide = debout and b.Solide
+	p.CanQuery = debout and b.Solide
+	p.CastShadow = debout and not cache and not b.Verre and (b.Solide or (b.Matiere ~= "Neon" and b.Taille.Y > 0.5))
+end
+
 local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
+	local liste: { BasePart } = {}
+	parts[c.Nom] = liste
+	local element: { [number]: number } = {}
+	if #c.Departs > 0 then
+		for i, e in Demolition.elements(c) do
+			for _, k in e.Blocs do
+				element[k] = i
+			end
+		end
+	end
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
 	local invisibles = Instance.new("Folder")
 	invisibles.Name = c.Nom
-	for _, b in c.Blocs do
+	for i, b in c.Blocs do
 		local p = Instance.new(if b.Forme == "Coin" then "WedgePart" else "Part") :: BasePart
 		p.Name = if b.Barriere then "Barriere" elseif b.Contour then "Contour" else "Bloc"
 		p.Anchored = true
@@ -51,18 +72,12 @@ local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 			p.MaterialVariant = b.Matiere
 		end
 		p.CanTouch = false
-		if b.Barriere or b.Contour then
-			p.Transparency = 1
-			p.CastShadow = false
-		elseif not b.Solide then
-			p.CanCollide = false
-			p.CanQuery = false
-			p.CastShadow = b.Matiere ~= "Neon" and b.Taille.Y > 0.5
-		end
+		CarteService.afficher(p, b, true)
 		p.Reflectance = b.Reflet or 0
-		if b.Verre then
-			p.Transparency, p.CastShadow = b.Verre, false
+		if element[i] then
+			p:SetAttribute("Element", element[i])
 		end
+		liste[i] = p
 		p.Parent = if b.Barriere then invisibles else dossier
 	end
 	if c.Nom == Liste.Accueil then
@@ -83,6 +98,11 @@ local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 	end
 	dossier.Parent = parent
 	invisibles.Parent = barrieres
+end
+
+-- Les blocs posés de cette carte, dans l'ordre de `Blocs`.
+function CarteService.blocs(nom: string): { BasePart }
+	return parts[nom]
 end
 
 function CarteService.carteDe(joueur: Player): Plan.Carte

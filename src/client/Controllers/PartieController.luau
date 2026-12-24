@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Modes = require(ReplicatedStorage.Shared.Modes)
 local DecorController = require(script.Parent.DecorController)
+local EtatRobot = require(script.Parent.EtatRobot)
 local Habillage = require(script.Parent.Habillage)
 local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
@@ -30,6 +31,11 @@ local gui: ScreenGui
 local barre: Frame
 local gauche: Case
 local droite: Case
+local cadreBoss: ImageLabel -- la vie du géant, sous les scores : sa tête, et dessous son corps
+local titreBoss: TextLabel
+local vieBoss: TextLabel
+local jaugeBoss: Habillage.Jauge
+local corpsBoss: Habillage.Jauge
 local milieu: TextLabel
 local sous: TextLabel
 local grand: TextLabel
@@ -261,6 +267,26 @@ local function bouton(nom: string, y: UDim, taille: UDim2, couleur: Color3, icon
 	return b
 end
 
+-- Où commence ce qui vient sous les scores ; plus bas quand la vie du géant s'y montre.
+local HAUT_BOSS = 32
+function PartieController.dessous(ecran: Vector2): number
+	local k, y = Habillage.scores(ecran)
+	return if vue and vue.Boss then y + (HAUT_BOSS + 2) * k else y
+end
+
+-- La vie du géant. `tete`, `corps` : de 0 à 1.
+function PartieController.viderBoss(v: PartieVue.Vue?, tete: number, corps: number)
+	local x = if v then v.Boss else nil
+	cadreBoss.Visible = x ~= nil
+	if x then
+		titreBoss.Text = x.Titre
+		titreBoss.TextColor3 = COULEURS[x.Camp]
+		vieBoss.Text = `{math.ceil(tete * 100)} %`
+		Habillage.remplir(jaugeBoss, tete, COULEURS[x.Camp])
+		Habillage.remplir(corpsBoss, corps, EtatRobot.couleur(corps))
+	end
+end
+
 -- Dessine une vue ; nil : rien ne se joue.
 function PartieController.dessiner(v: PartieVue.Vue?)
 	barre.Visible = v ~= nil
@@ -315,6 +341,8 @@ local function sonner(v: PartieVue.Vue?)
 end
 
 local etatVu = ""
+local placer = function() end -- ce qui est sous les scores
+local avecBoss = false
 local function rafraichir()
 	local f = PartieController.fiche()
 	vue = if f then PartieVue.lire(f:GetAttributes(), joueur.UserId, heure()) else nil
@@ -327,6 +355,17 @@ local function rafraichir()
 	end
 	choisir()
 	PartieController.dessiner(vue)
+	local dossier = if vue and vue.Boss then workspace:FindFirstChild("Robots") else nil
+	local boss = if dossier and vue and vue.Boss then dossier:FindFirstChild(vue.Boss.Robot) :: Model? else nil
+	local tete, corps = 0, 0
+	if boss and not boss:GetAttribute("Detruit") then
+		tete, corps = EtatRobot.vies(boss)
+	end
+	PartieController.viderBoss(vue, tete, corps)
+	if avecBoss ~= cadreBoss.Visible then
+		avecBoss = cadreBoss.Visible
+		placer()
+	end
 	sonner(vue)
 	boutonSuivant.Objet.Visible = suivi ~= nil and vue ~= nil and vue.Etat ~= "Fin"
 	if suivi then
@@ -354,6 +393,18 @@ function PartieController.interface(parent: Instance)
 	Habillage.ajuster(milieu, 26) -- « CHACUN POUR SOI » est long
 	sous = ecrire(centre, "Sous", 16, P.Gras, UDim2.fromOffset(6, 28), UDim2.new(1, -12, 0, 17))
 	sous.TextColor3 = Color3.fromRGB(222, 227, 235)
+
+	cadreBoss = Habillage.plaque(barre, "Plaque", UDim2.fromOffset(0, 56), UDim2.fromOffset(476, HAUT_BOSS))
+	cadreBoss.Name = "Boss"
+	cadreBoss.Visible = false
+	Habillage.icone(cadreBoss, "Boss", UDim2.fromOffset(22, 15), 24, C.Accent)
+	titreBoss = Habillage.texte(cadreBoss, "", 17, P.Titre, UDim2.fromOffset(40, 5), UDim2.fromOffset(132, 20))
+	titreBoss.Name = "Titre"
+	Habillage.ajuster(titreBoss, 17) -- un nom de joueur est long
+	jaugeBoss = Habillage.jauge(cadreBoss, UDim2.fromOffset(178, 7), UDim.new(1, -238), 11)
+	corpsBoss = Habillage.jauge(cadreBoss, UDim2.fromOffset(178, 21), UDim.new(1, -238), 4)
+	vieBoss = ecrire(cadreBoss, "Vie", 18, P.Choc, UDim2.new(1, -56, 0, 5), UDim2.fromOffset(46, 20))
+	Habillage.ajuster(vieBoss, 18)
 
 	bande = Instance.new("Frame")
 	bande.Name = "Bande"
@@ -406,7 +457,8 @@ function PartieController.interface(parent: Instance)
 	local echelle = Instance.new("UIScale")
 	echelle.Parent = barre
 	local function ajuster()
-		local k, dessous = Habillage.scores(gui.AbsoluteSize + Vector2.new(0, 36)) -- la barre de Roblox
+		local ecran = gui.AbsoluteSize + Vector2.new(0, 36) -- la barre de Roblox
+		local k, dessous = Habillage.scores(ecran), PartieController.dessous(ecran)
 		echelle.Scale = k
 		boutonSuivant.Objet.Position = UDim2.new(0.5, 0, 0, dessous)
 		-- Un résultat s'écrit au tiers de l'écran, jamais sur les scores.
@@ -415,6 +467,7 @@ function PartieController.interface(parent: Instance)
 		bande.Position, boutonVoter.Objet.Position = UDim2.new(0.5, 0, 0, y + 12), UDim2.new(0.5, 0, 0, y + 92)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajuster)
+	placer = ajuster
 	gui.Parent = parent
 	repere.Parent = parent
 	ajuster()

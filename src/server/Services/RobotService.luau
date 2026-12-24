@@ -17,7 +17,10 @@ local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Modifs = require(ReplicatedStorage.Shared.Robots.Modifs)
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Equilibre = require(ReplicatedStorage.Shared.Robots.Equilibre)
+local Conduite = require(ReplicatedStorage.Shared.Robots.Conduite)
 local Pilote = require(ReplicatedStorage.Shared.Robots.Pilote)
+local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
+local Demolition = require(ReplicatedStorage.Shared.Cartes.Demolition)
 local CarteService = require(script.Parent.CarteService)
 local CombatService = require(script.Parent.CombatService)
 local MembreService = require(script.Parent.MembreService)
@@ -38,16 +41,18 @@ local VOL_MAX = 3.7 -- secondes en l'air, en plus de ce que ses turbos poussent 
 local VOL_EAU = 3 -- de plus sous l'eau
 local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
 local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
+local COEUR_GEANT = { Rayon = 1.6 * Taille.Boss, Bas = 4.4 * Taille.Boss, Haut = 5.6 * Taille.Boss, Bord = 0 }
 local ENTREE = 20 -- le décor arrive, puis la scène : bien assez pour un vieux téléphone
 local BAS, HAUT = -10, 90 -- on peut voler depuis un toit ; la barrière des murs monte à 100
 
 local murs: { [string]: Murs.Murs } = {} -- par carte
+local mursGeant: { [string]: Murs.Murs } = {} -- sans ce qu'il casse
 
-type Suivi = { Turbos: Modifs.Turbos, Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
+type Suivi = { Taille: number, Turbos: Modifs.Turbos, Carte: Plan.Carte, Racine: BasePart, Depart: CFrame, Bonne: CFrame, Quand: number, Allure: number, Dash: number, Doute: number?, Sol: number, BonneSol: CFrame }
 local suivis: { [Player]: Suivi } = {}
 
--- Partie en cours : son camp et sa place de départ.
-export type Ordre = { Equipe: number?, Depart: CFrame? }
+-- Partie en cours : son camp, sa place de départ, et sa taille (nil : 1).
+export type Ordre = { Equipe: number?, Depart: CFrame?, Taille: number? }
 -- Posés par PartieService : quel robot donner à ce joueur (nil : aucun, il regarde), et si l'on revient quand on est détruit.
 -- `carcasse` : il voudrait remonter dans une épave.
 local arbitre: ((Player, boolean) -> Ordre?)? = nil
@@ -75,7 +80,7 @@ function RobotService.depart(carte: Plan.Carte, equipe: number?): CFrame
 end
 
 -- Zone invisible où un tir peut toucher ; suit la racine sans la freiner.
-local function zone(racine: BasePart, nom: string, taille: Vector3, place: CFrame)
+local function poserZone(racine: BasePart, nom: string, taille: Vector3, place: CFrame)
 	local p = Instance.new("Part")
 	p.Name = nom
 	p.Size = taille
@@ -92,7 +97,9 @@ local function zone(racine: BasePart, nom: string, taille: Vector3, place: CFram
 end
 
 -- Construit la partie serveur d'un robot (joueur ou IA), sans la placer dans le monde. `equipement` : texte de Modifs.ecrire.
-function RobotService.fabriquer(nom: string, titre: string, pilote: number, depart: CFrame, equipe: number?, equipement: string?): (Model, BasePart)
+-- `taille` : voir Shared/Robots/Taille.
+function RobotService.fabriquer(nom: string, titre: string, pilote: number, depart: CFrame, equipe: number?, equipement: string?, taille: number?): (Model, BasePart)
+	local k = taille or 1
 	local ancien = dossier:FindFirstChild(nom)
 	if ancien then
 		ancien:Destroy()
@@ -106,10 +113,11 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 	modele:SetAttribute("Poste", if pilote ~= 0 then true else nil) -- un siège pour son pilote
 	modele:SetAttribute("Equipement", Modifs.ecrire(Modifs.lire(equipement)))
 	modele:SetAttribute("Carte", Liste.ici(depart.Position).Nom)
+	modele:SetAttribute("Taille", if k > 1 then k else nil)
 
 	local racine = Instance.new("Part")
 	racine.Name = "Racine"
-	racine.Size = Arachnide.Racine.Taille
+	racine.Size = Arachnide.Racine.Taille * k
 	racine.CFrame = depart
 	racine.Transparency = 1
 	racine.CollisionGroup = "Robots"
@@ -141,6 +149,9 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 	cap.Parent = racine
 
 	local bas = -Arachnide.Racine.Hauteur
+	local function zone(ici: BasePart, nomZone: string, taille1: Vector3, place: CFrame)
+		poserZone(ici, nomZone, taille1 * k, place.Rotation + place.Position * k)
+	end
 	zone(racine, "ZoneTete", Vector3.new(5.4, 4, 5.4), CFrame.new(0, 7.6 + bas, 0))
 	if pilote ~= 0 then
 		-- La vitre du pilote, derrière la tête ; brisée, seulement lui (CombatService dit laquelle des deux compte).
@@ -214,15 +225,22 @@ local function creer(joueur: Player, epave: MembreService.Objet?)
 	else
 		depart = ordre.Depart or RobotService.depart(carte, ordre.Equipe)
 	end
+	local k = if epave then 1 else ordre.Taille or 1
+	if k > 1 then
+		depart += Vector3.new(0, Arachnide.Racine.Hauteur * (k - 1), 0)
+		if not mursGeant[carte.Nom] then
+			mursGeant[carte.Nom] = Murs.nouveau(carte, Conduite.corps(k), Demolition.fragiles(carte))
+		end
+	end
 	local equipement = if epave then epave.Fiche:GetAttribute("Equipement") :: string? else PreferencesService.robot(joueur)
-	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart, ordre.Equipe, equipement)
+	local modele, racine = RobotService.fabriquer(`Robot_{joueur.UserId}`, joueur.DisplayName, joueur.UserId, depart, ordre.Equipe, equipement, k)
 	CombatService.inscrire(modele, joueur, function() end)
 	if epave then
 		relever(modele, epave)
 	end
 	RobotService.placer(modele)
 	racine:SetNetworkOwner(joueur)
-	suivis[joueur] = { Turbos = Modifs.turbos(Modifs.lire(modele:GetAttribute("Equipement"))), Carte = carte, Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Doute = nil, Sol = os.clock(), BonneSol = depart }
+	suivis[joueur] = { Taille = k, Turbos = if k > 1 then Taille.Geant.Turbos else Modifs.turbos(Modifs.lire(modele:GetAttribute("Equipement"))), Carte = carte, Racine = racine, Depart = depart, Bonne = depart, Quand = os.clock(), Allure = 1, Dash = 0, Doute = nil, Sol = os.clock(), BonneSol = depart }
 end
 
 function retirer(joueur: Player)
@@ -288,19 +306,25 @@ local function verifier(joueur: Player, suivi: Suivi)
 	if hauteur < 4 then
 		suivi.Sol = maintenant
 	end
+	local k = suivi.Taille
+	local elan = MARGE_DASH * (if k > 1 then Taille.Geant.Elan else 1)
 	local marge = MARGE_STUDS
 		+ (if CombatService.pousse(modele) then MARGE_COUP else 0)
-		+ (if maintenant - suivi.Dash < DUREE_DASH then MARGE_DASH else 0)
+		+ (if maintenant - suivi.Dash < DUREE_DASH then elan else 0)
 	local p = suivi.Racine.Position - suivi.Carte.Centre
 	local trajet = (suivi.Racine.Position - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
-	local pieds = p - Vector3.new(0, Arachnide.Racine.Hauteur, 0)
-	if not (p.Y >= BAS and p.Y <= HAUT and Plan.dedans(suivi.Carte, p, MARGE_MUR) and murs[suivi.Carte.Nom]:libre(pieds, DANS_UN_MUR)) then
+	local pieds = p - Vector3.new(0, Arachnide.Racine.Hauteur * k, 0)
+	local ici, coeur = murs[suivi.Carte.Nom], DANS_UN_MUR
+	if k > 1 then
+		ici, coeur = mursGeant[suivi.Carte.Nom], COEUR_GEANT
+	end
+	if not (p.Y >= BAS and p.Y <= HAUT and Plan.dedans(suivi.Carte, p, MARGE_MUR * k) and ici:libre(pieds, coeur)) then
 		-- Dehors, ou dans un mur : retour à la dernière bonne place.
 		ramener(suivi, suivi.Bonne)
 	elseif not (trajet.Magnitude <= VITESSE * suivi.Allure * dt + marge) then
 		local doute = suivi.Doute or maintenant
-		if maintenant - suivi.Dash >= suivi.Turbos.Repos + REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= MARGE_DASH + VITESSE * dt + marge then
+		if maintenant - suivi.Dash >= suivi.Turbos.Repos + REPOS_DASH and maintenant - doute < ATTENTE_DASH and trajet.Magnitude <= elan + VITESSE * dt + marge then
 			-- Il s'est peut-être élancé : l'annonce arrive.
 			suivi.Doute, suivi.Quand = doute, maintenant - dt
 		else
@@ -411,7 +435,7 @@ function RobotService.demarrer()
 		local retour = revient
 		for joueur, suivi in suivis do
 			if suivi.Racine.Parent == modele then
-				if not PiloteService.sortir(joueur, suivi.Racine.CFrame, not retour or retour(joueur), auteur, fin) then
+				if not PiloteService.sortir(joueur, suivi.Racine.CFrame, not retour or retour(joueur), auteur, fin, suivi.Taille) then
 					-- Pas de personnage en ce moment : le robot neuf vient tout seul.
 					task.delay(Pilote.Retour, function()
 						if suivis[joueur] == suivi then

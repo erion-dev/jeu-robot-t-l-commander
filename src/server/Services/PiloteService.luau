@@ -17,6 +17,7 @@ local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Pilote = require(ReplicatedStorage.Shared.Robots.Pilote)
+local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 local CarteService = require(script.Parent.CarteService)
 
 local PiloteService = {}
@@ -85,15 +86,16 @@ local saisir: (Player, Sorti, BasePart, Model) -> ()
 local tuer: (Player, Model, Vector3) -> ()
 
 -- Son robot vient d'être détruit par `chasseur` (nil : personne) : il est éjecté au-dessus. `retour` : ce mode lui rend un robot. Rend faux
--- s'il n'a pas de personnage à faire sortir. `fin` : il a été « Tue » dans son siège, ou « Sorti » par la pince du chasseur.
-function PiloteService.sortir(joueur: Player, robot: CFrame, retour: boolean, chasseur: Model?, fin: string?): boolean
+-- s'il n'a pas de personnage à faire sortir. `fin` : il a été « Tue » dans son siège, ou « Sorti » par la pince du chasseur. `taille` :
+-- celle de son robot.
+function PiloteService.sortir(joueur: Player, robot: CFrame, retour: boolean, chasseur: Model?, fin: string?, taille: number?): boolean
 	local racine = racineDe(joueur)
 	if not racine or sortis[joueur] then
 		return false
 	end
 	local maintenant = os.clock()
 	local _, cap = robot:ToOrientation()
-	local place = CFrame.new(if fin then robot * Pilote.Assis else robot.Position + Vector3.new(0, Pilote.Sortie.Haut, 0)) * CFrame.Angles(0, cap, 0)
+	local place = CFrame.new(if fin then robot * (Pilote.Assis * (taille or 1)) else robot.Position + Vector3.new(0, Pilote.Sortie.Haut * (taille or 1), 0)) * CFrame.Angles(0, cap, 0)
 	local vitesse = if fin then Vector3.zero else CFrame.Angles(0, cap, 0) * Pilote.Sortie.Vitesse
 	local s: Sorti = {
 		Porteur = nil,
@@ -377,7 +379,7 @@ function PiloteService.demarrer()
 			avance = if d and maintenant - d.Quand < 0.5 and maintenant > d.Quand then (ici - d.Place) / (maintenant - d.Quand) else Vector3.zero
 			avances[robot], avant[robot] = avance, { Place = ici, Quand = maintenant }
 		end
-		if not s.Porteur and not s.Mort and os.clock() >= s.Libre and Pilote.pietine(racine.Position - base.Position, avance) then
+		if not s.Porteur and not s.Mort and os.clock() >= s.Libre and Pilote.pietine((racine.Position - base.Position) / Taille.de(robot), avance) then
 			tuer(joueur, robot, avance * Vector3.new(0.8, 0, 0.8) + Vector3.new(0, 14, 0))
 		end
 	end
