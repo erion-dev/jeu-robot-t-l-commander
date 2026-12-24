@@ -181,6 +181,13 @@ function objet.__index(o, cle)
 end
 function objet.__newindex(o, cle, valeur)
 	local i = infos[o]
+	if i.Classe == "WeldConstraint" then
+		-- Une pièce soudée suit l'autre : on retient où elle est, vue d'elle.
+		local a, b = if cle == "Part0" then valeur else i.Valeurs.Part0, if cle == "Part1" then valeur else i.Valeurs.Part1
+		if a and b then
+			b.Relatif = a.CFrame:ToObjectSpace(b.CFrame)
+		end
+	end
 	if cle == "Parent" then
 		assert(not (i.Detruit and valeur), "objet détruit")
 		if i.Parent then
@@ -210,6 +217,7 @@ end
 
 local monde = serveur.creer("Folder")
 serveur.monde = monde
+monde.Gravity = 196.2
 local arene = serveur.creer("Folder")
 arene.Name = "Arene"
 arene.Parent = monde
@@ -218,6 +226,24 @@ bloc.Parent = arene
 local Liste: any, Murs: any = nil, nil
 local murs: { [string]: any } = {}
 local GRAIN = { Rayon = 0.2, Bas = 0, Haut = 0.3, Bord = 0 }
+
+-- La vitre d'un pilote, et lui derrière : leurs vraies boîtes. Distance le long du rayon, ou nil.
+local function boite(zone: any, racine: any, de: any, sens: any, grosseur: number): number?
+	local place = racine.CFrame * zone.Relatif
+	local o, d, demi = place:PointToObjectSpace(de), place:VectorToObjectSpace(sens), zone.Size / 2 + Vector3.new(1, 1, 1) * grosseur
+	local entre, sort = 0, math.huge
+	for _, axe in { "X", "Y", "Z" } do
+		if math.abs(d[axe]) < 1e-6 then
+			if math.abs(o[axe]) > demi[axe] then
+				return nil
+			end
+		else
+			local a, b = (-demi[axe] - o[axe]) / d[axe], (demi[axe] - o[axe]) / d[axe]
+			entre, sort = math.max(entre, math.min(a, b)), math.min(sort, math.max(a, b))
+		end
+	end
+	return if entre <= sort then entre else nil
+end
 
 local function lancerRayon(de: any, vers: any, params: any, grosseur: number): any
 	local carte = Liste.ici(de)
@@ -249,6 +275,13 @@ local function lancerRayon(de: any, vers: any, params: any, grosseur: number): a
 		else
 			local r = x.PrimaryPart
 			local avant = (r.Position - de):Dot(sens)
+			for _, nom in { "ZoneVitre", "ZonePilote" } do
+				local z = x:FindFirstChild(nom)
+				local loin = if z and z.CanQuery then boite(z, r, de, sens, grosseur) else nil
+				if loin and loin < record then
+					record, choix, place = loin, z, de + sens * loin
+				end
+			end
 			if avant > 0 and avant - 3 < record then
 				local p = de + sens * avant
 				local ecart = p - r.Position
@@ -361,6 +394,7 @@ function serveur.lancer()
 	serveur.charger(S .. "EmoteService.luau").demarrer(serveur.charger(S .. "RobotService.luau").robotDe)
 	serveur.charger(S .. "IAService.luau").demarrer()
 	serveur.charger(S .. "PartieService.luau").demarrer()
+	serveur.charger(S .. "VoteService.luau").demarrer()
 	serveur.charger(S .. "CarteService.luau").demarrer()
 end
 

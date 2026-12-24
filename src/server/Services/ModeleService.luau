@@ -93,13 +93,14 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		end
 		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Telecommande" or nom == "Modifs" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
-		if surface and piece.Material ~= Enum.Material.Neon then
+		local verre = fichePiece.Segment == "Vitre" and fichePiece.Nom ~= "Vitre_Corps" -- sans peinture : RobotPieces lui donne sa matière
+		if surface and piece.Material ~= Enum.Material.Neon and not verre then
 			piece.Reflectance = 0
 			local copie = surface:Clone()
 			copie.Name = "Surface"
 			copie.Parent = piece
 			piece:SetAttribute("Texturee", true)
-			piece:SetAttribute("Peinture", `{nom}_{jeu}_Nue`) -- version claire, pour les autres couleurs
+			piece:SetAttribute("Peinture", `{nom}_{jeu}`) -- ses versions claire (_Nue) et polie (_Chrome), pour les autres couleurs
 		end
 		piece.Parent = dossier
 	end
@@ -113,7 +114,7 @@ function ModeleService.charger()
 	local peintures = Instance.new("Folder")
 	peintures.Name = "Peintures"
 	for _, surface in (ServerStorage :: any).Surfaces:GetChildren() do
-		if surface.Name:match("_Nue$") then
+		if surface.Name:match("_Nue$") or surface.Name:match("_Chrome$") then
 			surface:Clone().Parent = peintures
 		end
 	end

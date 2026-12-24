@@ -102,6 +102,38 @@ local Sons: { [string]: Son } = {
 		},
 	},
 
+	Fele = { -- la vitre du pilote se fend
+		Voix = 3,
+		Couches = {
+			{ Ids = { 9114591567, 9114592817, 9114591322, 9114592829 }, Force = 0.55, Haut = { 0.8, 0.95 } }, -- petit choc sur du verre, quelques éclats
+		},
+	},
+	Verre = { -- elle vole en éclats
+		Loin = 240,
+		Couches = {
+			{ Ids = { 9114590265, 9114590269 }, Force = 0.85, Haut = { 0.85, 0.95 }, Fin = 2.6 }, -- grande vitre qui éclate
+			{ Ids = { 9118763988, 9118763999 }, Force = 0.6, Retard = 0.12, Fin = 2.4 }, -- pare-brise : les morceaux retombent
+		},
+	},
+
+	-- ---- Un joueur à pied
+	Tue = {
+		Loin = 200,
+		Couches = {
+			{ Ids = { 9113515276, 9113515107, 9113514914, 9113514934 }, Force = 0.75 }, -- métal qui frappe un corps
+			{ Ids = { 9114540027, 9114616114, 9114615843 }, Force = 0.55, Haut = { 0.85, 1 }, Fin = 1.4 }, -- éclaboussure épaisse
+			{ Ids = { 9113542363, 9113542856, 9113542694, 9113542746 }, Force = 0.4, Retard = 0.03 }, -- os qui craque
+		},
+	},
+	Tombe = { -- un corps heurte le sol
+		Loin = 140,
+		Voix = 3,
+		Couches = {
+			{ Ids = { 9113470802, 9113470969 }, Force = 0.6 }, -- chute d'un corps sur du béton
+			{ Ids = { 9113480915, 9113480917 }, Force = 0.45, Haut = { 0.85, 1 } }, -- choc sourd
+		},
+	},
+
 	-- ---- Le laser
 	Charge = {
 		Couches = {

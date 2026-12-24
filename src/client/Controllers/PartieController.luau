@@ -37,7 +37,7 @@ local petit: TextLabel
 local gonfle: UIScale
 local bande: Frame -- derrière un résultat, d'un bord à l'autre de l'écran
 local lignes: { ImageLabel } = {} -- ses deux bandes de chantier
-local boutonRejouer: Habillage.Bouton
+local boutonVoter: Habillage.Bouton
 local boutonSuivant: Habillage.Bouton
 local repere: BillboardGui
 local but: Attachment -- où flotte le repère vers la zone
@@ -52,6 +52,8 @@ local dehors = false
 local suivi: Model? -- robot regardé quand on n'en a plus
 local suiveurs: { () -> () } = {} -- la caméra doit changer de robot
 local changements: { () -> () } = {} -- le mode ou l'état change
+local voter = function() end -- ouvre le menu
+local cache = false -- le menu est ouvert : pas de texte au milieu
 
 local function heure(): number
 	return workspace:GetServerTimeNow()
@@ -73,9 +75,19 @@ function PartieController.demander(...: any)
 	end
 end
 
--- La partie est finie et son résultat est à l'écran.
-function PartieController.finie(): boolean
-	return vue ~= nil and vue.Etat == "Fin"
+-- Quelque chose se joue ici, ou son résultat est encore à l'écran.
+function PartieController.encours(): boolean
+	return vue ~= nil
+end
+
+-- Le menu est ouvert : le résultat ne s'écrit pas dessus.
+function PartieController.cacher(oui: boolean)
+	cache = oui
+	prochaine = 0
+end
+
+function PartieController.surVoter(faire: () -> ())
+	voter = faire
 end
 
 -- Notre robot est hors de la zone du battle royale.
@@ -249,12 +261,6 @@ local function bouton(nom: string, y: UDim, taille: UDim2, couleur: Color3, icon
 	return b
 end
 
-function PartieController.rejouer()
-	if PartieController.finie() then
-		PartieController.demander("Rejouer")
-	end
-end
-
 -- Dessine une vue ; nil : rien ne se joue.
 function PartieController.dessiner(v: PartieVue.Vue?)
 	barre.Visible = v ~= nil
@@ -266,12 +272,12 @@ function PartieController.dessiner(v: PartieVue.Vue?)
 		TweenService:Create(gonfle, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	end
 	grand.Text = texte
-	grand.Visible = texte ~= ""
+	grand.Visible = texte ~= "" and not cache
 	petit.Text = if v and v.Petit then v.Petit else ""
-	petit.Visible = petit.Text ~= ""
+	petit.Visible = petit.Text ~= "" and not cache
 	bande.Visible = v ~= nil and grand.Visible and (v.Etat == "Fin" or v.Etat == "Pause")
-	boutonRejouer.Objet.Visible = v ~= nil and v.Rejouer
-	boutonRejouer.Texte.Text = "Rejouer" .. PreferencesController.indice("Invoquer")
+	boutonVoter.Objet.Visible = v ~= nil and v.Voter and not cache
+	boutonVoter.Texte.Text = "Voter" .. PreferencesController.indice("Invoquer")
 	if not v then
 		return
 	end
@@ -324,7 +330,9 @@ local function rafraichir()
 	sonner(vue)
 	boutonSuivant.Objet.Visible = suivi ~= nil and vue ~= nil and vue.Etat ~= "Fin"
 	if suivi then
-		boutonSuivant.Texte.Text = `Tu regardes {suivi:GetAttribute("Titre") or "un robot"} · suivant{PreferencesController.indice("Frapper")}`
+		local quoi = if vue and PartieVue.attend(vue.Mode, if f then f:GetAttributes() else {}, joueur.UserId) then (if vue.Mode.Cle == "Survie" then "Tu entres à la prochaine vague" else "Tu entres à la prochaine manche")
+			else `Tu regardes {suivi:GetAttribute("Titre") or "un robot"}`
+		boutonSuivant.Texte.Text = `{quoi} · suivant{PreferencesController.indice("Frapper")}`
 	end
 end
 
@@ -379,7 +387,9 @@ function PartieController.interface(parent: Instance)
 	petit.TextYAlignment = Enum.TextYAlignment.Top
 	Habillage.cerner(grand, 3)
 	Habillage.cerner(petit, 2)
-	boutonRejouer = bouton("Rejouer", UDim.new(0.36, 92), UDim2.fromOffset(210, 44), C.Accent, "Retour", PartieController.rejouer)
+	boutonVoter = bouton("Voter", UDim.new(0.36, 92), UDim2.fromOffset(210, 44), C.Accent, "Choisi", function()
+		voter()
+	end)
 	boutonSuivant = bouton("Suivant", UDim.new(0, 108), UDim2.fromOffset(380, 32), C.Sombre, "Camera", PartieController.suivant)
 	boutonSuivant.Texte.FontFace, boutonSuivant.Texte.TextSize = P.Gras, 17
 
@@ -402,7 +412,7 @@ function PartieController.interface(parent: Instance)
 		-- Un résultat s'écrit au tiers de l'écran, jamais sur les scores.
 		local y = math.max(gui.AbsoluteSize.Y * 0.36, dessous + 64)
 		grand.Position, petit.Position = UDim2.new(0.5, 0, 0, y), UDim2.new(0.5, 0, 0, y + 34)
-		bande.Position, boutonRejouer.Objet.Position = UDim2.new(0.5, 0, 0, y + 12), UDim2.new(0.5, 0, 0, y + 92)
+		bande.Position, boutonVoter.Objet.Position = UDim2.new(0.5, 0, 0, y + 12), UDim2.new(0.5, 0, 0, y + 92)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajuster)
 	gui.Parent = parent

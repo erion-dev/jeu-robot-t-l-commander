@@ -1,5 +1,5 @@
 --[[
-	Menu des modes de jeu et scores à l'écran : fait tourner le vrai code sur un faux écran (lib/ecran), appuie sur tous les boutons, regarde ce
+	Menu du vote, annonce en haut de l'écran et scores : fait tourner le vrai code sur un faux écran (lib/ecran), appuie sur tous les boutons, regarde ce
 	qui part vers le serveur et ce que le joueur lit.
 	  lune run dev/tests/modes.test.luau [vues.json]    (le fichier sert à tools/apercu_menu.py)
 ]]
@@ -91,17 +91,23 @@ local function evenement(nom: string): any
 end
 local invoquer = evenement("Invoquer")
 evenement("Partie")
+evenement("Vote")
+local scrutin = ecran.creer("Folder", { Name = "Scrutin" })
+ecran.communs.Scrutin = scrutin
 
 local Preferences = ecran.charger("src/client/Controllers/PreferencesController.luau")
 Preferences.demarrer()
 local Partie = ecran.charger("src/client/Controllers/PartieController.luau")
 Partie.demarrer()
+local Annonce = ecran.charger("src/client/Controllers/VoteController.luau")
+Annonce.demarrer()
 local Menu = ecran.charger("src/client/Controllers/MenuController.luau")
 Menu.demarrer()
-local guiMenu, guiPartie = dossier:WaitForChild("MenuRobot"), dossier:WaitForChild("Partie")
+local guiMenu, guiPartie, guiVote = dossier:WaitForChild("MenuRobot"), dossier:WaitForChild("Partie"), dossier:WaitForChild("Vote")
+local annonce = guiVote:WaitForChild("Annonce")
 local cadre, ouvrir = guiMenu:WaitForChild("Menu"), guiMenu:WaitForChild("Ouvrir")
 
-task.delay(15, function() -- le menu guette le portail sans fin : une erreur ne doit pas laisser le test ouvert
+task.delay(30, function() -- le menu guette le portail sans fin : une erreur ne doit pas laisser le test ouvert
 	print("modes : bloqué")
 	process.exit(1)
 end)
@@ -183,52 +189,123 @@ local function separes(o: any)
 	end
 end
 
--- ---- Dans le hangar : chaque mode, chaque niveau, chaque arène
+-- Le vote, comme le serveur l'écrit ; l'écran le relit quatre fois par seconde.
+local function voter(valeurs: { [string]: any })
+	for cle in scrutin:GetAttributes() do
+		scrutin:SetAttribute(cle, nil)
+	end
+	for cle, x in valeurs do
+		scrutin:SetAttribute(cle, x)
+	end
+	task.wait(0.3)
+end
+local function gros(): string
+	return cadre:WaitForChild("Lancer").Texte.Text
+end
+local function ecrit(o: any, morceau: string): boolean
+	for _, t in ecran.tous(o, "TextLabel") do
+		if t.Text:find(morceau, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+-- ---- Dans le hangar : chaque mode, chaque force de robots, chaque arène ; sans robots tant qu'on n'en demande pas
+local FORCES = { "Sans", "Facile", "Normal", "Difficile", "Extrême" }
 aller(Liste.Accueil)
 assert(ouvrir.Texte.Text:find("JOUER"), ouvrir.Texte.Text)
 fiche = parties:WaitForChild("Arene")
+voter({ Etat = "Vote", Votants = 0 })
+ouvert()
+assert(cadre:WaitForChild("Sans").Choisi.Visible and not annonce.Visible, "des robots IA sont choisis d'avance")
+assert(ecrit(cadre, "Tu es seul ici"), "seul et sans robots, rien ne le dit")
 for i, mode in Modes.Liste do
 	ouvert()
 	appuyer(mode.Cle)
-	appuyer(ecran.charger("src/shared/Robots/Difficultes.luau")[(i - 1) % 4 + 1].Nom)
+	local force = i % 5
+	appuyer(FORCES[force + 1])
 	local nom = arenes[(i - 1) % #arenes + 1]
 	appuyer(nom)
 	dansLeCadre(cadre)
 	separes(cadre)
+	assert(ecrit(cadre, mode.Texte), `la règle de {mode.Nom} n'est pas écrite`)
 	if mode.Cle == "Equipes" then
-		photo("Hangar", guiMenu)
+		photo("Hangar", guiMenu, guiVote)
 	end
 	local e = appuyer("Lancer")
-	assert(e and e[1] == "Partie" and e[2] == "Lancer" and e[3] == mode.Cle and e[4] == (i - 1) % 4 + 1 and e[5] == nom, `{mode.Nom} : {serde.encode("json", e)}`)
-	assert(not cadre.Visible, "le menu reste ouvert")
+	if mode.Cle == "Libre" then
+		assert(e and e[1] == "Vote" and e[2] == "Libre" and e[3] == nom and not cadre.Visible, serde.encode("json", e))
+	else
+		assert(e and e[1] == "Vote" and e[2] == "Voter" and e[3] == mode.Cle and e[4] == nom and e[5] == force, `{mode.Nom} : {serde.encode("json", e)}`)
+		assert(cadre.Visible, "on ne voit pas les votes")
+	end
 end
+-- Notre vote est compté : on ne peut que le changer. Deux autres joueurs sont là.
+for _ = 1, 2 do
+	table.insert(presents, ecran.creer("Folder"))
+end
+appuyer("Duel")
+appuyer("Sans")
+appuyer("Casse")
+joueur:SetAttribute("Vote", "Duel/Casse/0")
+voter({ Etat = "Vote", Votants = 3, Fin = HEURE + 14, Mode_Duel = 2, Mode_Royale = 1, Carte_Casse = 1, Carte_Abysses = 2, Robots_0 = 2, Robots_2 = 1 })
+assert(gros() == "VOTE ENVOYÉ" and appuyer("Lancer") == nil and ecrit(cadre, "Fin du vote dans 14 s · 3 votes"), gros())
+assert(cadre:WaitForChild("Duel").Voix.Visible and cadre:WaitForChild("Duel").Voix:FindFirstChildWhichIsA("TextLabel").Text == "2" and not cadre:WaitForChild("Survie").Voix.Visible, "voix mal comptées")
+photo("Le vote", guiMenu, guiVote)
+appuyer("Royale")
+assert(gros() == "CHANGER MON VOTE", gros())
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+-- L'annonce du haut ouvre le menu.
+assert(annonce.Visible and annonce.Titre.Text == "VOTE : 14 s" and annonce.Agir.Texte.Text == "CHANGER", annonce.Titre.Text)
+joueur:SetAttribute("Vote", nil)
+task.wait(0.3)
+assert(annonce.Agir.Texte.Text == "VOTER")
+photo("Annonce du vote", guiMenu, guiVote)
+ecran.tirer(annonce.Agir, "Activated")
+assert(cadre.Visible, "l'annonce n'ouvre pas le menu")
+-- La partie choisie se joue ailleurs : on la rejoint quand on veut, d'ici ou de l'annonce.
+ecrire({ Mode = "Royale", Etat = "Attente", Fin = HEURE + 9, Meneur = 7 })
+voter({ Etat = "Partie", Votants = 0, Mode = "Royale", Carte = "Arene", Robots = 0 })
+assert(gros() == "REJOINDRE : BATTLE ROYALE" and ecrit(cadre, "dans 9 s"), gros())
+photo("Rejoindre", guiMenu, guiVote)
+local e = appuyer("Lancer")
+assert(e[1] == "Vote" and e[2] == "Rejoindre" and not cadre.Visible)
 ecrire({ Mode = "Royale", Etat = "Jeu", Fin = HEURE, Meneur = 7 })
-ouvert()
-appuyer("Arene")
-assert(cadre:WaitForChild("Lancer").Texte.Text == "REJOINDRE : BATTLE ROYALE", cadre:WaitForChild("Lancer").Texte.Text)
-appuyer("Lancer")
+task.wait(0.3)
+assert(annonce.Visible and annonce.Titre.Text == "BATTLE ROYALE" and annonce.Sous.Text:find("en cours"), annonce.Sous.Text)
+photo("Annonce d'une partie", guiMenu, guiVote)
+table.clear(ecran.envois)
+ecran.tirer(annonce.Agir, "Activated")
+assert(ecran.envois[1][2] == "Rejoindre")
 
--- ---- Dans une arène
+-- ---- Dans une arène, seul
+presents[2], presents[3] = nil, nil
 ecrire({})
+voter({ Etat = "Vote", Votants = 0 })
 aller("Arene")
 ouvert()
-assert(not cadre:WaitForChild("Casse").Visible and not cadre:WaitForChild("Retirer").Visible)
+assert(not cadre:WaitForChild("Retirer").Visible)
 appuyer("Libre")
+appuyer("Sans")
+assert(gros() == "CHOISIS UN ROBOT IA" and appuyer("Lancer") == nil, gros())
 appuyer("Extrême")
-assert(cadre:WaitForChild("Lancer").Texte.Text == "INVOQUER UN ROBOT : EXTRÊME", cadre:WaitForChild("Lancer").Texte.Text)
-local e = appuyer("Lancer")
+assert(gros() == "INVOQUER UN ROBOT : EXTRÊME", gros())
+e = appuyer("Lancer")
 assert(e[1] == "Invoquer" and e[2] == 4)
 invoquer:SetAttribute("Niveau_Arene", 4)
 ouvert()
 separes(cadre)
 dansLeCadre(cadre)
-photo("Dans une arène, un robot IA invoqué", guiMenu)
+photo("Dans une arène, un robot IA invoqué", guiMenu, guiVote)
 assert(appuyer("Retirer")[2] == 0)
 invoquer:SetAttribute("Niveau_Arene", 0)
 ouvert()
 appuyer("Survie")
-photo("Dans une arène, la survie", guiMenu)
+appuyer("Sans")
+assert(not ecrit(cadre, "Tu es seul ici"), "la survie se joue seul")
 assert(appuyer("Lancer")[3] == "Survie")
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
 
 -- ---- Une partie : ce que dit l'écran, et le bouton du menu à chaque moment
 local BASE = { Mode = "Duel", Meneur = moi, Manche = 1, Score1 = 1, Score2 = 0, Titre1 = "Léa", Titre2 = "Vérin", Vivants = 2, Total = 2, Depuis = HEURE - 42, [`Camp_{moi}`] = 1, [`Points_{moi}`] = 1 }
@@ -244,56 +321,77 @@ local function texte(nom: string): string
 	return if not t.Visible then "" elseif t:IsA("GuiButton") then t.Texte.Text else t.Text
 end
 partie({ Etat = "Attente", Fin = HEURE + 8, Manche = 0 })
-photo("On attend les autres", guiMenu, guiPartie)
+photo("On attend les autres", guiPartie, guiVote, guiMenu)
 ouvert()
 assert(appuyer("Lancer")[2] == "Commencer")
+-- Personne en face, sans robots IA : c'est dit, et on peut arrêter d'attendre.
+partie({ Etat = "Attente", Fin = HEURE - 2, Manche = 0, Manque = true })
+assert(texte("Petit"):find("Personne en face"), texte("Petit"))
+photo("Personne en face", guiPartie, guiVote, guiMenu)
+ouvert()
+assert(appuyer("Lancer")[2] == "Arreter")
+ouvert()
 table.clear(bruits)
 for n = 3, 1, -1 do
 	partie({ Etat = "Compte", Fin = HEURE + n - 0.1 })
 	assert(texte("Grand") == tostring(n), texte("Grand"))
 end
-photo("Compte à rebours", guiMenu, guiPartie)
+assert(not cadre.Visible, "le menu cache le départ")
+photo("Compte à rebours", guiPartie, guiMenu)
 partie({ Etat = "Jeu", Depuis = HEURE - 0.2 })
 assert(texte("Grand") == "COMBAT !")
 partie({ Etat = "Jeu" })
-assert(texte("Grand") == "" and texte("Petit") == "" and texte("Rejouer") == "")
-photo("Duel", guiMenu, guiPartie)
+assert(texte("Grand") == "" and texte("Petit") == "" and texte("Voter") == "")
+photo("Duel", guiPartie, guiMenu)
 ouvert()
 assert(appuyer("Lancer")[2] == "Arreter")
 partie({ Etat = "Pause", Gagnant = "2", Fin = HEURE + 3 })
 assert(texte("Grand") == "MANCHE PERDUE")
 partie({ Etat = "Fin", Gagnant = "1", Score1 = 2, GagnantTitre = "Léa", [`Rang_{moi}`] = 1 })
-assert(texte("Grand") == "VICTOIRE" and texte("Rejouer") ~= "")
-photo("Victoire", guiMenu, guiPartie)
+assert(texte("Grand") == "VICTOIRE" and texte("Voter") ~= "")
+photo("Victoire", guiPartie, guiMenu)
 assert(table.concat(bruits, " ") == "Compte Compte Compte Depart Victoire", table.concat(bruits, " "))
-table.clear(ecran.envois)
-ecran.tirer(guiPartie:WaitForChild("Rejouer"), "Activated")
-assert(ecran.envois[1][2] == "Rejouer")
+-- Le vote suivant est lancé : le bouton ouvre le menu ; sinon il s'ouvre tout seul après le résultat, une seule fois.
+ecran.tirer(guiPartie:WaitForChild("Voter"), "Activated")
+assert(cadre.Visible, "on ne peut pas voter après une partie")
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+partie({ Etat = "Jeu" })
+voter({ Etat = "Vote", Votants = 0, Fin = HEURE + 25 })
+partie({ Etat = "Fin", Gagnant = "1", Score1 = 2, GagnantTitre = "Léa", [`Rang_{moi}`] = 1 })
+task.wait(4)
+assert(not cadre.Visible, "le menu cache le résultat")
+task.wait(1.6)
+assert(cadre.Visible and not annonce.Visible, "le vote suivant ne s'affiche pas")
+photo("Vote après une partie", guiPartie, guiVote, guiMenu)
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+task.wait(0.6)
+assert(not cadre.Visible, "le menu se rouvre tout seul")
+voter({ Etat = "Vote", Votants = 0 })
 partie({ Etat = "Fin", Gagnant = "2", GagnantTitre = "Vérin", [`Camp_{moi}`] = "rien" })
 assert(texte("Grand") == "VÉRIN GAGNE", texte("Grand"))
 partie({ Mode = "Equipes", Etat = "Jeu", Score1 = 4, Score2 = 7, [`Camp_{moi}`] = 2 })
-photo("Équipes, dans l'autre camp", guiMenu, guiPartie)
+photo("Équipes, dans l'autre camp", guiPartie, guiMenu)
 partie({ Mode = "Roi", Etat = "Jeu", Score1 = 21, Score2 = 38, Tient = 1 })
-photo("Roi de la zone", guiMenu, guiPartie)
+photo("Roi de la zone", guiPartie, guiMenu)
 partie({ Mode = "Royale", Etat = "Jeu", Vivants = 5, Total = 8, [`Camp_{moi}`] = 0, Depuis = HEURE - 10 })
-photo("Battle royale", guiMenu, guiPartie)
+photo("Battle royale", guiPartie, guiMenu)
 partie({ Mode = "Royale", Etat = "Fin", Gagnant = "IA_Arene_8", GagnantTitre = "Étincelle", Vivants = 1, Total = 8, [`Camp_{moi}`] = 0, [`Rang_{moi}`] = 3 })
 assert(texte("Grand") == "3e SUR 8" and texte("Petit") == "Étincelle gagne la partie")
-photo("Battle royale, perdu", guiMenu, guiPartie)
+photo("Battle royale, perdu", guiPartie, guiMenu)
 local grandEcran = ecran.taille
 -- Téléphone : un résultat ne s'écrit pas sur les scores.
 ecran.taille = roblox.Vector2.new(667, 339)
 ecran.tirer(guiPartie, "@AbsoluteSize")
 local barreHaut, bandeau = guiPartie:WaitForChild("Barre"), guiPartie:WaitForChild("Bande")
 assert(bandeau.Position.Y.Offset - bandeau.Size.Y.Offset / 2 >= barreHaut.Position.Y.Offset + barreHaut.Size.Y.Offset * barreHaut:FindFirstChildWhichIsA("UIScale").Scale, "le résultat recouvre les scores")
-photo("Téléphone", guiMenu, guiPartie)
+photo("Téléphone", guiPartie, guiMenu)
 vues[#vues].Taille = { 667, 339 }
 ecran.taille = grandEcran
 ecran.tirer(guiPartie, "@AbsoluteSize")
 partie({ Mode = "Chacun", Etat = "Jeu", Premier = "Chalumeau", PremierPoints = 4, Total = 6, [`Camp_{moi}`] = 0 })
-photo("Chacun pour soi", guiMenu, guiPartie)
+photo("Chacun pour soi", guiPartie, guiMenu)
 partie({ Mode = "Survie", Etat = "Pause", Manche = 4, Vivants = 0, Fin = HEURE + 3 })
-photo("Survie", guiMenu, guiPartie)
+photo("Survie", guiPartie, guiMenu)
 
 -- Quelqu'un d'autre a lancé la partie : on ne peut pas l'arrêter.
 local autre = ecran.creer("Folder")
@@ -301,7 +399,10 @@ autre:SetAttribute("Carte", "Arene")
 table.insert(presents, autre)
 partie({ Etat = "Jeu", Meneur = 7 })
 ouvert()
-assert(cadre:WaitForChild("Lancer").Texte.Text == "PARTIE EN COURS : DUEL")
+assert(gros() == "PARTIE EN COURS", gros())
+partie({ Etat = "Attente", Fin = HEURE + 8, Manche = 0, Meneur = 7 })
+ouvert()
+assert(gros() == "ÇA VA COMMENCER", gros())
 assert(appuyer("Lancer") == nil and cadre.Visible, "un bouton inactif agit")
 ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
 ecrire({})

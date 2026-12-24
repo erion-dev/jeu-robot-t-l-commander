@@ -44,6 +44,7 @@ export type Valeurs = {
 	ListeTouches: boolean,
 	BoutonsTactiles: number,
 	Film: boolean,
+	Sang: boolean, -- voir du sang quand un joueur est tué
 	Robot: string, -- ses modifications et ses couleurs (texte de Modifs.ecrire), choisies au garage
 }
 
@@ -115,7 +116,7 @@ Preferences.Nombres = {
 	BoutonsTactiles = { Defaut = 100, Min = 70, Max = 140, Pas = 5 },
 } :: { [string]: { Defaut: number, Min: number, Max: number, Pas: number } }
 Preferences.Bascules = {
-	Inverse = false, ViseurAvecImage = false, ViseurImageCouleur = false, ViseurGris = true, ViseurTouche = true, ListeTouches = true, Film = true,
+	Inverse = false, ViseurAvecImage = false, ViseurImageCouleur = false, ViseurGris = true, ViseurTouche = true, ListeTouches = true, Film = true, Sang = true,
 } :: { [string]: boolean }
 
 -- Touches qu'on peut choisir. Les autres servent à marcher (W A S D et flèches, selon leur place sur le clavier) ou à Roblox

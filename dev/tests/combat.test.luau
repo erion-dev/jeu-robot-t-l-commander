@@ -273,7 +273,7 @@ do
 		for zone, d in Combat[mode].Degats do
 			d *= c.Force
 			if nom == "Standard" then print(`{mode} sur {zone} : {math.round(d * c.Coups * 10) / 10} si tout touche`) end
-			assert(d * c.Coups * 1.35 * Combat.TeteExposee < 100, `une salve tue : {nom} sur {zone}`)
+			assert(d * c.Coups * 1.35 * (if zone == "Vitre" then 1 else Combat.TeteExposee) < 100, `une salve tue : {nom} sur {zone}`)
 		end
 	end
 	end

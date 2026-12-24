@@ -13,13 +13,13 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Liste = require(Shared.Cartes.Liste)
-local Attaches = require(Shared.Film.Attaches)
 local Fiche = require(Shared.Film.TelecommandeFiche)
 local Ouverture = require(Shared.Film.Ouverture)
 local Posture = require(Shared.Film.Posture)
 local Couleurs = require(Shared.Robots.Arachnide).Couleurs
 local AnimationController = require(script.Parent.AnimationController)
 local DecorController = require(script.Parent.DecorController)
+local Double = require(script.Parent.Double)
 local EffetsController = require(script.Parent.EffetsController)
 local Habillage = require(script.Parent.Habillage)
 local Plateau = require(script.Parent.Plateau)
@@ -187,53 +187,19 @@ end
 
 ---- Le personnage.
 
--- Plus rien ne tient ni ne bouge tout seul là-dedans : c'est nous qui plaçons chaque morceau.
-local function figer(objet: Instance)
-	for _, d in objet:GetDescendants() do
-		if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") or d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("Sound") then
-			d:Destroy()
-		elseif d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanCollide, d.CanTouch, d.CanQuery = false, false, false
-			d.LocalTransparencyModifier = 0
-		elseif d:IsA("Decal") then
-			d.LocalTransparencyModifier = 0
-		end
-	end
-end
-
 -- Double du personnage du joueur, sans articulations : on place chaque morceau nous-mêmes. nil : personnage inconnu.
 local function doubler(personnage: Model): Acteur?
 	local gabarit = Telecommande.mesurer(personnage)
 	if not gabarit then
 		return nil
 	end
-	local avant = personnage.Archivable
-	personnage.Archivable = true
-	local double = personnage:Clone()
-	personnage.Archivable = avant
-	double.Name = "Pilote"
-	local h = double:FindFirstChildOfClass("Humanoid")
-	if h then -- gardé pour les vêtements
-		h.RequiresNeck = false
-		h.BreakJointsOnDeath = false
-		h.EvaluateStateMachine = false
-		h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-		h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	end
-	for _, a in double:GetChildren() do
-		if a:IsA("Accoutrement") or a:IsA("Tool") then
-			a:Destroy() -- `habiller` les remet un par un
-		end
-	end
-	figer(double)
+	local double = Double.faire(personnage)
 	local membres: { Membre } = {}
 	for _, d in double:GetChildren() do
 		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
 			table.insert(membres, { Nom = d.Name, Part = d })
 		end
 	end
-	double.PrimaryPart = nil
 	return { Modele = double, Gabarit = gabarit, Membres = membres, Accessoires = {} }
 end
 
@@ -243,26 +209,14 @@ local function habiller(acteur: Acteur, personnage: Model): RBXScriptConnection
 		if not a:IsA("Accoutrement") then
 			return
 		end
-		local anse = a:FindFirstChild("Handle") or a:WaitForChild("Handle", 10)
-		if not anse or a.Parent ~= personnage then
-			return
+		if not a:FindFirstChild("Handle") then
+			a:WaitForChild("Handle", 10)
 		end
-		a.Archivable, anse.Archivable = true, true
-		local copie = a:Clone()
-		local part = copie:FindFirstChild("Handle")
-		if not (anse:IsA("BasePart") and part and part:IsA("BasePart")) then
-			return
+		local x = Double.porter(personnage, a)
+		if x then
+			x.Objet.Parent = acteur.Modele
+			table.insert(acteur.Accessoires, x)
 		end
-		local sur, place = Attaches.porter(personnage, anse) -- sur le vrai : la copie n'est attachée à rien
-		local souple = part:FindFirstChildWhichIsA("WrapLayer")
-		if souple and sur == "Head" then
-			-- Une chevelure qui épouse la tête a besoin des articulations : ici elle garde sa forme et suit la tête d'un bloc.
-			souple.Enabled = false
-			souple = nil
-		end
-		figer(copie)
-		copie.Parent = acteur.Modele
-		table.insert(acteur.Accessoires, { Part = part, Sur = sur, Place = place, Souple = souple ~= nil })
 	end
 	for _, a in personnage:GetChildren() do
 		task.spawn(ajouter, a)

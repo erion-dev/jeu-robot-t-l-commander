@@ -402,6 +402,17 @@ local function monter(modele: Model)
 	if not modele:GetAttribute("Film") then
 		EffetsController.apparition(racine.Position - Vector3.new(0, genre.Reglages.Racine.Hauteur, 0), if modele:GetAttribute("Pilote") == 0 then AMBRE else CYAN)
 	end
+	-- La vitre du pilote se fend, puis éclate.
+	local vitre = habit.Vitre
+	modele:GetAttributeChangedSignal("Vitre"):Connect(function()
+		local reste = (modele:GetAttribute("Vitre") or 100) :: number
+		local v = visuels[modele]
+		if v and reste <= 0 and vitre > 0 and v.Dernier then
+			EffetsController.briserVitre(v.Dernier.Corps)
+		end
+		vitre = reste
+		RobotPieces.vitrer(pieces, reste)
+	end)
 	modele:GetAttributeChangedSignal("Detruit"):Connect(function()
 		eteindre(modele)
 	end)

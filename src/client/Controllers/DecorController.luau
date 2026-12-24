@@ -15,6 +15,7 @@ local DecorFiche = require(Shared.Cartes.DecorFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local Liste = require(Shared.Cartes.Liste)
 local Modes = require(Shared.Modes)
+local Nage = require(Shared.Cartes.Nage)
 local Plan = require(Shared.Cartes.Plan)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
 local Annonce = require(script.Parent.Annonce)
@@ -32,7 +33,7 @@ local PILON = 5.6 -- secondes entre deux coups du marteau-pilon
 local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
 
-type Anime = { Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Centre: CFrame, Rayon: number }
+type Anime = { Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Nageur: Nage.Nageur }
 type Panneau = { Carte: string, Texte: TextLabel }
 type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number }
 type Prete = {
@@ -434,8 +435,8 @@ local function construire(c: Plan.Carte): Prete
 				Cadre = cadre,
 				Genre = p.Anime,
 				Phase = i,
-				Centre = CFrame.new(c.Centre),
-				Rayon = (p.Cadre.Position * Vector3.new(1, 0, 1)).Magnitude,
+				-- Une queue suit le corps posé juste avant elle.
+				Nageur = if p.Anime == "Queue" and #prete.Animes > 0 then prete.Animes[#prete.Animes].Nageur else { Cadre = cadre, Centre = CFrame.new(c.Centre), Phase = i, Gros = p.Nom == "Baleine" },
 			} else nil
 			for _, piece in parNom[p.Nom] or {} do
 				local copie, ici = copier(piece, cadre, p.Taille, dossier)
@@ -682,11 +683,7 @@ local function animer()
 		end
 		local tour
 		if a.Genre == "Ronde" or a.Genre == "Queue" then
-			-- Il nage en rond autour du centre de la carte, le nez en avant. La queue de la baleine bat à sa suite.
-			local grand = a.Rayon > 160
-			local angle = CFrame.Angles(0, t * (if grand then 9 else 7) / a.Rayon, 0)
-			local nage = if a.Genre == "Queue" then CFrame.Angles(math.sin(t * 1.15) * 0.3, 0, 0) else CFrame.new(0, math.sin(t * 0.8 + a.Phase) * 0.6, 0) * CFrame.Angles(0, math.sin(t * 5 + a.Phase) * (if grand and #a.Parts > 0 and a.Parts[1].Part.Size.Magnitude > 20 then 0 else 0.14), 0)
-			local cadre = a.Centre * angle * a.Centre:ToObjectSpace(a.Cadre) * nage
+			local cadre = if a.Genre == "Queue" then Nage.queue(a.Nageur, a.Cadre, t) else Nage.place(a.Nageur, t)
 			for _, x in a.Parts do
 				x.Part.CFrame = cadre * x.Place
 			end

@@ -19,7 +19,7 @@ export type Rotor = { Centre: CFrame, Dedans: CFrame, Axe: Vector3, Angle: numbe
 export type Manche = { Cote: number, Centre: CFrame, Dedans: CFrame }
 export type Piece = { Part: BasePart, Place: CFrame, Segment: string, Patte: number?, Machoire: number?, Rotor: Rotor?, Manche: Manche? }
 -- `Pattes` : équipement des pattes prises à un autre robot ; elles gardent leur blindage et leurs couleurs.
-export type Habit = { Equipement: Modifs.Equipement, Outils: string, Poste: boolean, Pattes: { [number]: Modifs.Equipement } }
+export type Habit = { Equipement: Modifs.Equipement, Outils: string, Poste: boolean, Vitre: number, Pattes: { [number]: Modifs.Equipement } }
 export type Assemblage = {
 	Pieces: { Piece },
 	Voyants: { BasePart }, -- résistances du canon, de l'arrière vers la bouche
@@ -29,6 +29,7 @@ export type Assemblage = {
 local RobotPieces = {}
 
 local CYAN = Color3.fromRGB(40, 190, 255)
+local BRILLE = 0.3 -- reflet des pièces simples, sans peinture, quand la couleur est métallisée
 RobotPieces.Voyants = 5
 -- Où est la sortie de chaque turbo, sous le tuyau, dans le repère du corps.
 RobotPieces.Turbos = { Vector3.new(-3.05, 4.6, 0), Vector3.new(3.05, 4.6, 0) }
@@ -47,7 +48,7 @@ function RobotPieces.habit(x: Instance): Habit
 			pattes[i] = Modifs.lire(origine)
 		end
 	end
-	return { Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true, Pattes = pattes }
+	return { Equipement = equipement, Outils = (x:GetAttribute("Outils") or Modifs.outils(equipement)) :: string, Poste = x:GetAttribute("Poste") == true, Vitre = (x:GetAttribute("Vitre") or 100) :: number, Pattes = pattes }
 end
 
 -- Modèle envoyé par le serveur, une fois toutes ses pièces arrivées ; nil : il n'existe pas.
@@ -75,24 +76,49 @@ function RobotPieces.source(nom: string): Instance?
 	return arrivee(nom, genre.Fiche.Pieces, 120)
 end
 
--- Teinte une pièce selon sa zone. La peinture d'origine a déjà sa couleur : une autre se pose sur une version claire et sans couleur.
+-- Teinte une pièce selon sa zone. La peinture d'origine a déjà sa couleur : une autre se pose sur une version claire et sans couleur,
+-- et une couleur métallisée sur une version polie qui brille.
 local function peindre(part: BasePart, equipement: Modifs.Equipement)
 	local nom = part.Name
 	local cle = if nom:match("_Lumiere$") then "Lumiere" elseif nom:match("_Coque$") or nom:match("_Corps$") then "Coque" else "Noyau"
-	local couleur, origine = Modifs.couleur(equipement, cle)
+	local couleur, origine, brillante = Modifs.couleur(equipement, cle)
 	if origine then
 		return
 	end
 	part.Color = couleur
 	local surface = part:FindFirstChild("Surface")
 	local peintures = ReplicatedStorage:FindFirstChild("Peintures")
-	local nue = if peintures then peintures:FindFirstChild((part:GetAttribute("Peinture") or "") :: string) else nil
+	local nue = if peintures then peintures:FindFirstChild(`{part:GetAttribute("Peinture") or ""}_{if brillante then "Chrome" else "Nue"}`) else nil
 	if surface and nue and cle ~= "Lumiere" then
 		surface:Destroy()
 		local copie = nue:Clone() :: SurfaceAppearance
 		copie.Name = "Surface"
 		copie.Color = couleur
 		copie.Parent = part
+	elseif brillante then
+		part.Material, part.Reflectance = Enum.Material.Metal, BRILLE
+	end
+end
+
+-- La vitre du pilote (tools/modeles/modifs.py) : le verre, deux étages de fissures, et les éclats qui restent accrochés au cadre une fois
+-- brisée. Une matière lisse : le verre de Roblox (Glass) cacherait les effets transparents derrière lui.
+local VERRE: { [string]: { Couleur: Color3, Voile: number, Reflet: number, Fissure: boolean? } } = {
+	Vitre_Verre = { Couleur = Color3.fromRGB(150, 190, 212), Voile = 0.72, Reflet = 0.12 },
+	Vitre_Fissures = { Couleur = Color3.fromRGB(240, 247, 252), Voile = 0.2, Reflet = 0, Fissure = true },
+	Vitre_Casse = { Couleur = Color3.fromRGB(240, 247, 252), Voile = 0.2, Reflet = 0, Fissure = true },
+	Vitre_Eclats = { Couleur = Color3.fromRGB(176, 208, 224), Voile = 0.45, Reflet = 0.2 },
+}
+local FELE, CASSE = 75, 40 -- pour cent : au-dessous, le premier puis le second étage de fissures
+
+-- Montre l'état de la vitre : `reste`, de 0 (brisée) à 100. Rien d'autre que les pièces de VERRE ne change.
+function RobotPieces.vitrer(pieces: { Piece }, reste: number)
+	for _, p in pieces do
+		local v = VERRE[p.Part.Name]
+		if v then
+			local nom = p.Part.Name
+			local la = if nom == "Vitre_Verre" then reste > 0 elseif nom == "Vitre_Fissures" then reste > 0 and reste < FELE elseif nom == "Vitre_Casse" then reste > 0 and reste < CASSE else reste <= 0
+			p.Part.Transparency = if la then v.Voile else 1
+		end
 	end
 end
 
@@ -114,7 +140,12 @@ end
 
 local function copier(parent: Instance, piece: Instance, segment: string, patte: number?, habit: Habit): Piece
 	local copie = piece:Clone() :: BasePart
-	peindre(copie, habit.Equipement)
+	local verre = VERRE[piece.Name]
+	if verre then
+		copie.Color, copie.Material, copie.Reflectance, copie.CastShadow = verre.Couleur, if verre.Fissure then Enum.Material.Neon else Enum.Material.SmoothPlastic, verre.Reflet, false
+	else
+		peindre(copie, habit.Equipement)
+	end
 	copie.Parent = parent
 	local place = piece:GetAttribute("Place") :: CFrame
 	return {
@@ -232,18 +263,23 @@ function RobotPieces.assembler(parent: Instance, source: Instance, nom: string, 
 	if habit.Poste then
 		monterModif(parent, "Poste", "Corps", nil, habit, pieces)
 		monterModif(parent, "PosteManche", "Corps", nil, habit, pieces)
+		monterModif(parent, "Vitre", "Corps", nil, habit, pieces)
+		RobotPieces.vitrer(pieces, habit.Vitre)
 	end
 
+	local couleurs: any, brillantes: { [string]: boolean } = {}, {}
+	for cle, zone in { Coque = "Coque", Noyau = "Noyau", Accent = "Lumiere" } :: { [string]: string } do
+		local couleur, _, brillante = Modifs.couleur(habit.Equipement, zone)
+		couleurs[cle], brillantes[cle] = couleur, brillante
+	end
 	local function poser(sorte: Enum.PartType, taille: Vector3, couleur: Color3, matiere: Enum.Material, segment: string, place: CFrame): Piece
 		local piece: Piece = { Part = RobotPieces.forme(parent, sorte, taille, couleur, matiere), Place = place, Segment = segment, Patte = nil, Machoire = nil, Rotor = nil }
+		if (brillantes.Coque and couleur == couleurs.Coque) or (brillantes.Noyau and couleur == couleurs.Noyau) then
+			piece.Part.Reflectance = BRILLE
+		end
 		table.insert(pieces, piece)
 		return piece
 	end
-	local couleurs: any = {
-		Coque = Modifs.couleur(habit.Equipement, "Coque"),
-		Noyau = Modifs.couleur(habit.Equipement, "Noyau"),
-		Accent = Modifs.couleur(habit.Equipement, "Lumiere"),
-	}
 	local metal, neon = Enum.Material.Metal, Enum.Material.Neon
 	local cylindre, boule = Enum.PartType.Cylinder, Enum.PartType.Ball
 	local debout = CFrame.Angles(0, 0, math.pi / 2) -- un cylindre Roblox est couché

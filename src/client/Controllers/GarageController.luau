@@ -27,6 +27,7 @@ local joueur = Players.LocalPlayer
 local LARGE, HAUT = 516, 392
 local GAUCHE, COLONNE = 16, 150 -- la colonne des emplacements
 local DROITE, LARGEUR = 178, 322 -- celle des choix
+local RANGEE, CASE = 6, Vector2.new(54, 39) -- couleurs par ligne, et la place de chacune
 local SOCLE = 1.02 -- hauteur du plateau
 local CHAMP = 50
 local PLACE = 0.1 -- secondes entre deux regards sur la plaque
@@ -201,6 +202,25 @@ end
 
 -- ---- Le menu
 
+-- Un reflet en travers d'une couleur métallisée, pour la reconnaître. Un dégradé multiplie la couleur : il ne peut qu'assombrir.
+local REFLET = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.new(0.62, 0.62, 0.62)), ColorSequenceKeypoint.new(0.36, Color3.new(0.5, 0.5, 0.5)),
+	ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(0.62, Color3.new(0.95, 0.95, 0.95)),
+	ColorSequenceKeypoint.new(0.7, Color3.new(0.45, 0.45, 0.45)), ColorSequenceKeypoint.new(1, Color3.new(0.75, 0.75, 0.75)),
+})
+local function briller(objet: GuiObject, oui: boolean)
+	local reflet = objet:FindFirstChild("Reflet") :: UIGradient?
+	if oui and not reflet then
+		local g = Instance.new("UIGradient")
+		g.Name = "Reflet"
+		g.Color = REFLET
+		g.Rotation = 38
+		g.Parent = objet
+	elseif reflet then
+		reflet.Enabled = oui
+	end
+end
+
 local function rafraichir()
 	local e = equipement()
 	local onglet = FICHES[choisi]
@@ -212,7 +232,9 @@ local function rafraichir()
 		Habillage.dessiner(icone, iconeDe(cle, e[cle]))
 		icone.ImageColor3 = if oui then C.Accent else C.Pale
 		if pastilles[cle] then
-			pastilles[cle].BackgroundColor3 = Modifs.couleur(e, cle)
+			local couleur, _, metal = Modifs.couleur(e, cle)
+			pastilles[cle].BackgroundColor3 = couleur
+			briller(pastilles[cle], metal)
 		end
 	end
 	for cle, page in pages do
@@ -227,6 +249,9 @@ local function rafraichir()
 			(b.Icone :: ImageLabel).ImageColor3 = if oui then C.Accent else C.Blanc
 		end
 	end
+	-- Une couleur n'a que son nom à dire : la fiche laisse sa place à la palette.
+	fiche.Position = UDim2.fromOffset(DROITE, if onglet then 246 else 286)
+	fiche.Size = UDim2.fromOffset(LARGEUR, if onglet then 90 else 49)
 	ficheIcone.Visible, fichePastille.Visible = onglet ~= nil, onglet == nil
 	if onglet then
 		local x = onglet[e[choisi]]
@@ -237,6 +262,7 @@ local function rafraichir()
 			for _, t in if z.Cle == choisi then z.Teintes else {} do
 				if t.Cle == e[choisi] then
 					fichePastille.BackgroundColor3 = t.Couleur
+					briller(fichePastille, t.Metal == true)
 					ficheNom.Text, fichePlus.Text, ficheMoins.Text = t.Nom, "", ""
 				end
 			end
@@ -368,7 +394,7 @@ local function caseDe(cle: string, nom: string, y: number)
 	local page = Instance.new("Frame")
 	page.Name = `Page{cle}`
 	page.BackgroundTransparency = 1
-	page.Position, page.Size = UDim2.fromOffset(DROITE, 84), UDim2.fromOffset(LARGEUR, 156)
+	page.Position, page.Size = UDim2.fromOffset(DROITE, 84), UDim2.fromOffset(LARGEUR, if FICHES[cle] then 156 else 198)
 	page.Visible = false
 	page.Parent = cadre
 	pages[cle] = page
@@ -398,7 +424,8 @@ local function remplir()
 		caseDe(z.Cle, z.Nom, 60 + (#Modifs.Emplacements + i - 1) * 38 + 10)
 		pastilles[z.Cle] = pastille(cases[z.Cle].Objet, UDim2.new(1, -20, 0.5, 0), 15)
 		for n, t in z.Teintes do
-			local b = Habillage.bouton(pages[z.Cle], t.Cle, "", UDim2.fromOffset((n - 1) % 5 * 65, (n - 1) // 5 * 53), UDim2.fromOffset(60, 46), t.Couleur)
+			local b = Habillage.bouton(pages[z.Cle], t.Cle, "", UDim2.fromOffset((n - 1) % RANGEE * CASE.X, (n - 1) // RANGEE * CASE.Y), UDim2.fromOffset(CASE.X - 5, CASE.Y - 5), t.Couleur)
+			briller(b.Objet, t.Metal == true)
 			b.Objet.Activated:Connect(function()
 				local e = table.clone(equipement())
 				e[z.Cle] = t.Cle

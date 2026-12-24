@@ -842,6 +842,7 @@ local function interface()
 			return `{x} %`
 		end)
 	end
+	bascule(son, "Sang", "Sang quand un joueur est tué")
 	bascule(son, "Film", "Cinématiques")
 	local f = ligne(son)
 	ecrire(f, "Revoir la cinématique", 17, UDim2.fromOffset(12, 0), UDim2.new(1, -120, 1, 0))

@@ -69,7 +69,10 @@ local function chasser(): (any, any)
 	serveur.avancer(0.1)
 	local place = sien().PrimaryPart.Position
 	local vers = ((carte.Centre - place) * Vector3.new(1, 0, 1)).Unit
-	local chasseur, autre = robot("Chasseur", place + vers * 8), robot("Autre", place + vers * 8 + vers:Cross(Vector3.yAxis) * 14)
+	-- L'autre est à côté du chasseur, jamais face à lui (-Z) : une pince préfère la patte d'un ennemi à un joueur à pied.
+	local cote = vers:Cross(Vector3.yAxis)
+	cote = if cote.Z > 0 then -cote else cote
+	local chasseur, autre = robot("Chasseur", place + vers * 8), robot("Autre", place + vers * 8 + cote * 14)
 	serveur.avancer(Combat.Protection + 0.4)
 	CombatService.user(sien(), 98)
 	assert(not sien():GetAttribute("Detruit"))
@@ -157,6 +160,26 @@ local FACONS: { [string]: (any) -> () } = {
 		CombatService.jeter(m, ((aPied().Position - m.PrimaryPart.Position - Vector3.new(0, 3, 0)).Unit) * 95)
 		serveur.avancer(1)
 	end,
+	["piétinée"] = function(m) -- il lui marche dessus, sans rien faire d'autre
+		devant(m, 9)
+		for _ = 1, 10 do
+			m.PrimaryPart.CFrame += Vector3.new(0, 0, -1)
+			serveur.avancer(0.1)
+		end
+	end,
+	["fracassée"] = function(m) -- attrapée, puis lancée contre le sol ou un mur
+		devant(m, 6)
+		m:SetAttribute("ViseeLacet", 0)
+		CombatService.tendre(m, true)
+		serveur.avancer(0.2)
+		assert(ana:GetAttribute("Captif") == m.Name, "il ne l'attrape pas")
+		CombatService.tendre(m, false)
+		serveur.avancer(0.2)
+		CombatService.jeter(m, Vector3.new(0, 20, -60))
+		serveur.avancer(0.1)
+		assert(not ana:GetAttribute("Captif") and not ana:GetAttribute("Mort"), "elle meurt avant de toucher quoi que ce soit")
+		serveur.avancer(3)
+	end,
 	["dans sa pince"] = function(m)
 		devant(m, 6)
 		m:SetAttribute("ViseeLacet", 0)
@@ -180,6 +203,10 @@ for facon, faire in FACONS do
 	serveur.avancer(0.3)
 	assert(not ana:GetAttribute("Mort"), `{facon} : tuée à peine sortie`)
 	serveur.avancer(Pilote.Prise.Repit)
+	-- Immobile tout contre elle, il ne la tue pas ; la poser par terre non plus.
+	devant(chasseur, 3)
+	serveur.avancer(0.5)
+	assert(not ana:GetAttribute("Mort"), "un robot qui ne bouge pas la tue")
 	if facon ~= "dans sa pince" then
 		faire(autre)
 		assert(ana:GetAttribute("APied") and not ana:GetAttribute("Mort"), `{facon} : tuée par un autre`)
@@ -250,6 +277,13 @@ for tour = 1, 12 do
 	ana.Character:PivotTo(CFrame.new(place + (place - chasseur.PrimaryPart.Position).Unit * Vector3.new(1, 0, 1) * (Combat.Carcasse.Portee + 3)))
 	assert(monter() == ancien, "elle monte de trop loin")
 	ana.Character:PivotTo(CFrame.new(place + Vector3.new(3, 0, 3)))
+	-- C'est la sienne : elle attend 7 secondes depuis qu'elle en est sortie.
+	assert(ana:GetAttribute("Sienne") and monter() == ancien, "elle reprend sa propre épave tout de suite")
+	repeat
+		serveur.avancer(0.5)
+	until ana:GetAttribute("Sienne") - (serveur.temps + 5e5) < 0.6
+	assert(monter() == ancien, "elle reprend sa propre épave avant les 7 secondes")
+	serveur.avancer(0.6)
 	local pattes, outils = epave:GetAttribute("Pattes"), epave:GetAttribute("Outils")
 	local restantes = Equilibre.etat(pattes).Restantes
 	local m = monter()
@@ -267,12 +301,19 @@ for tour = 1, 12 do
 	assert(siennes.Restantes >= math.max(restantes, Combat.Carcasse.Pattes) and siennes.Debout, `{siennes.Restantes} pattes : elle ne tient pas debout`)
 	assert(m:GetAttribute("Tete") == Combat.Carcasse.Tete and m:GetAttribute("Corps") == Combat.Carcasse.Corps and m:GetAttribute("Chute"), "sa vie")
 	assert(monter() == m, "elle remonte dans une épave alors qu'elle pilote")
+	assert(not ana:GetAttribute("Sienne"))
 	serveur.avancer(3)
+	-- Pas de bouclier, quoi qu'elle demande et même en attendant.
+	serveur.envoyer(ana, "Bloquer", true)
+	serveur.avancer(0.3)
+	assert(not m:GetAttribute("Bloque") and m:GetAttribute("Bouclier") == 0, "la carcasse a un bouclier")
+	serveur.envoyer(ana, "Bloquer", false)
 	assert(not m:GetAttribute("Chute") and not m:GetAttribute("Protege") and not m:GetAttribute("Gele"), "elle ne se relève pas")
 	-- Elle frappe et blesse comme un autre robot.
-	chasseur.PrimaryPart.CFrame = CFrame.new(m.PrimaryPart.Position + Vector3.new(0, 0, -8))
+	local avant = m.PrimaryPart.CFrame.LookVector -- face à face : dans son dos, le coup irait sur sa vitre
+	chasseur.PrimaryPart.CFrame = CFrame.new(m.PrimaryPart.Position + avant * 8)
 	local vie = chasseur:GetAttribute("Corps")
-	serveur.envoyer(ana, "Frapper", 0, Combat.site("Corps", 8))
+	serveur.envoyer(ana, "Frapper", math.atan2(-avant.X, -avant.Z), Combat.site("Corps", 8))
 	serveur.avancer(0.6)
 	assert(chasseur:GetAttribute("Corps") < vie, "la carcasse ne frappe pas")
 	-- Deux coups lourds suffisent presque : bien plus fragile qu'un robot neuf. Détruite, elle explose, et Ana est à pied.
@@ -281,7 +322,7 @@ for tour = 1, 12 do
 	if tour % 2 == 0 then
 		CombatService.user(m, 5)
 	else
-		CombatService.frapper(chasseur, math.pi, Combat.site("Tete", 8))
+		CombatService.frapper(chasseur, math.atan2(avant.X, avant.Z), Combat.site("Tete", 8))
 		serveur.avancer(0.3)
 	end
 	assert(m:GetAttribute("Detruit") and ana:GetAttribute("APied"), "la carcasse tient toujours")
@@ -300,7 +341,7 @@ do
 	local r = aPied()
 	local place = r.Position * Vector3.new(1, 0, 1) + Vector3.new(0, 4, 0)
 	local rouge = Modifs.ecrire({ Coque = "Rouge", Blindage = "Leger" })
-	MembreService.creer("Epave", nil, place, Vector3.zero, { Pattes = "90000000", Outils = Modifs.Pinces, Equipement = tenue })
+	MembreService.creer("Epave", nil, place, Vector3.zero, { Pattes = "90000000", Outils = Modifs.Pinces, Equipement = tenue, Robot = "Un autre" })
 	MembreService.creer("Patte", "D", place + Vector3.new(4, 0, 0), Vector3.zero, { Outil = "Foreuse", Equipement = rouge })
 	serveur.avancer(3)
 	ana.Character:PivotTo(CFrame.new(place + Vector3.new(2, 0, 2)))

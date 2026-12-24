@@ -18,9 +18,10 @@ for x in ("poses", "dossier"): a.add_argument(x)
 a.add_argument("--images"); a.add_argument("--vue", default="persp"); a.add_argument("--res", type=int, default=700)
 a.add_argument("--qualite", type=int, default=16); a.add_argument("--cadre", type=float, default=17); a.add_argument("--part", default="0/1"); a.add_argument("--schema", action="store_true")
 a.add_argument("--modifs", default="", help="pièces de Modifs.glb à monter : Marteau:1,Scie:2,Obusier,Epaule,Poste")
-a.add_argument("--teintes", default="", help="couleurs du garage, 0 à 255 : Coque=40/92/196,Noyau=38/52/96,Lumiere=40/215/255")
+a.add_argument("--vitre", type=int, default=100, help="ce qui reste de la vitre du poste, en pour cent (avec Vitre dans --modifs)")
+a.add_argument("--teintes", default="", help="couleurs du garage, 0 à 255 : Coque=40/92/196,Noyau=38/52/96,Lumiere=40/215/255 ; métallisée : Coque=255/186/58/m")
 a = a.parse_args()
-TEINTES = {c: [(int(v) / 255) ** 2.2 for v in t.split("/")] for c, t in (x.split("=") for x in a.teintes.split(",") if x)}
+TEINTES = {c: [(int(v) / 255) ** 2.2 if v != "m" else 1 for v in t.split("/")] for c, t in (x.split("=") for x in a.teintes.split(",") if x)}
 
 def mat(nom, c, rough=.45, metal=0., emit=0.):
     m = bpy.data.materials.new(nom); m.use_nodes = True; b = m.node_tree.nodes["Principled BSDF"]
@@ -37,11 +38,12 @@ def texture(jeu, teinte=None):
     if not os.path.exists(base + "Couleur.png"): return None
     m = mat(jeu, (1, 1, 1)); nt = m.node_tree; b = nt.nodes["Principled BSDF"]
     for genre, prise in (("Couleur", "Base Color"), ("Rugosite", "Roughness"), ("Metal", "Metallic"), ("Relief", None)):
-        n = nt.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(base + ("Nue_" if teinte and genre == "Couleur" else "") + genre + ".png")
+        jeuDe = "Chrome_" if teinte and len(teinte) > 3 and genre != "Relief" else "Nue_" if teinte and genre == "Couleur" else ""
+        n = nt.nodes.new("ShaderNodeTexImage"); n.image = bpy.data.images.load(base + jeuDe + genre + ".png")
         if genre != "Couleur": n.image.colorspace_settings.name = "Non-Color"
         if teinte and genre == "Couleur":
             x = nt.nodes.new("ShaderNodeMix"); x.data_type = "RGBA"; x.blend_type = "MULTIPLY"; x.inputs[0].default_value = 1
-            nt.links.new(n.outputs[0], x.inputs[6]); x.inputs[7].default_value = (*teinte, 1); nt.links.new(x.outputs[2], b.inputs[prise])
+            nt.links.new(n.outputs[0], x.inputs[6]); x.inputs[7].default_value = (*teinte[:3], 1); nt.links.new(x.outputs[2], b.inputs[prise])
         elif prise: nt.links.new(n.outputs[0], b.inputs[prise])
         else:
             nm = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(n.outputs[0], nm.inputs["Color"]); nt.links.new(nm.outputs[0], b.inputs["Normal"])
@@ -86,6 +88,9 @@ if any("Arme" in im for im in images):
     for o in neufs: bpy.data.objects.remove(o)
 # modifications : mêmes places que dans RobotPieces
 SUR = {"Obusier": "Canon", "Mitrailleur": "Canon", "Cryo": "Canon", "Verins": "Tibia", "Epaule": "Cuisse", "Pointes": "Cuisse", "Marteau": "Pince", "Scie": "Pince", "Foreuse": "Pince", "Poing": "Pince", "Fourche": "Pince"}
+def verre(c, alpha):  # la vitre : comme dans RobotPieces, une matière lisse à moitié transparente
+    m = mat("verre", c, .08); m.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = alpha; return m
+VERRE = {"Vitre_Verre": verre((.45, .62, .72), .3), "Vitre_Fissures": verre((.95, .98, 1), .85), "Vitre_Casse": verre((.95, .98, 1), .85), "Vitre_Eclats": verre((.6, .75, .82), .6)}
 if a.modifs:
     avant = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/Modifs.glb"))
     neufs = {o.name: o for o in bpy.data.objects if o not in avant}
@@ -96,7 +101,8 @@ if a.modifs:
     for n, seg, c in re.findall(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', texte):
         base = next((k for k in sorted(choix, key=len, reverse=True) if seg.startswith(k)), None)
         if not base: continue
-        sur = SUR.get(base, "Corps"); d = neufs[n].data; d.materials.clear(); d.materials.append(M["Accent"] if n.endswith("Lumiere") else mm)
+        if base == "Vitre" and n not in ["Vitre_Corps"] + (["Vitre_Eclats"] if a.vitre <= 0 else ["Vitre_Verre"] + ["Vitre_Fissures"] * (a.vitre < 75) + ["Vitre_Casse"] * (a.vitre < 40)): continue
+        sur = SUR.get(base, "Corps"); d = neufs[n].data; d.materials.clear(); d.materials.append(M["Accent"] if n.endswith("Lumiere") else VERRE[n] if n in VERRE else mm)
         pattes = [int(choix[base]) - 1] if choix[base] else range(8) if sur in ("Cuisse", "Tibia") else [None]
         for q in pattes:
             for cote in (1, -1) if seg == "PosteManche" else (1,):

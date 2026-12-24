@@ -1,5 +1,6 @@
 --!strict
 -- État d'un robot : sa silhouette vue de dessus (l'avant en haut), chaque partie teintée selon ce qu'il en reste, avec son pourcentage.
+-- Dessous, la vitre de son pilote : brisée, il est à découvert.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
@@ -17,13 +18,13 @@ local ENTIER = Color3.fromRGB(196, 204, 216) -- acier : rien à signaler
 local ABIME = Color3.fromRGB(255, 150, 40)
 local CRITIQUE = Color3.fromRGB(245, 70, 58)
 local SILHOUETTE = Vector2.new(140, 157.5) -- même forme que l'image
-local MILIEU = Vector2.new(116, 144) -- son centre dans le panneau
+local MILIEU = Vector2.new(116, 162) -- son centre dans le panneau
 local PIXELS = 157.5 / 13.4 -- pixels par stud : l'image montre 13,4 studs
 
-EtatRobot.Taille = Vector2.new(232, 268)
+EtatRobot.Taille = Vector2.new(232, 286)
 
 export type Schema = {
-	Textes: { TextLabel }, Cadre: ImageLabel, Titre: TextLabel, Tete: TextLabel, Corps: TextLabel, Pattes: { TextLabel }, Morceaux: { ImageLabel }, Bouclier: Habillage.Jauge, TexteBouclier: TextLabel,
+	Textes: { TextLabel }, Cadre: ImageLabel, Titre: TextLabel, Tete: TextLabel, Corps: TextLabel, Pattes: { TextLabel }, Morceaux: { ImageLabel }, Bouclier: Habillage.Jauge, TexteBouclier: TextLabel, Vitre: TextLabel,
 }
 
 function EtatRobot.couleur(part: number): Color3
@@ -76,15 +77,15 @@ function EtatRobot.nouveau(parent: Instance, nom: string): Schema
 		local cote = math.abs(x) > math.abs(y)
 		pattes[i] = case(MILIEU.X + (if cote then math.sign(x) * 88 else x * 1.05), MILIEU.Y + (if cote then y * 1.35 else math.sign(y) * 84), 46, 17, P.Gras)
 	end
-	Habillage.icone(cadre, "Bloquer", UDim2.fromOffset(22, 249), 16, C.Pale)
-	local bouclier = Habillage.jauge(cadre, UDim2.fromOffset(34, 244), UDim.new(1, -48), 10)
-	local texte = case(116, 249, 176, 17, P.Gras)
+	Habillage.icone(cadre, "Bloquer", UDim2.fromOffset(22, 267), 16, C.Pale)
+	local bouclier = Habillage.jauge(cadre, UDim2.fromOffset(34, 262), UDim.new(1, -48), 10)
+	local texte = case(116, 267, 176, 17, P.Gras)
 	texte.ZIndex = 3
 	Habillage.cerner(texte, 1.5)
 	cadre.Parent = parent
 	return {
 		Textes = textes, Cadre = cadre, Titre = titre, Tete = case(64, 41, 104, 17, P.Gras), Corps = case(168, 41, 104, 17, P.Gras), Pattes = pattes, Morceaux = morceaux,
-		Bouclier = bouclier, TexteBouclier = texte,
+		Bouclier = bouclier, TexteBouclier = texte, Vitre = case(116, 60, 200, 17, P.Gras),
 	}
 end
 
@@ -126,9 +127,12 @@ function EtatRobot.montrer(schema: Schema, modele: Model?, titre: string)
 	schema.Corps.Text = `Corps {math.ceil(corps * 100)} %`
 	peindre(schema.Morceaux[1], schema.Corps, corps)
 	peindre(schema.Morceaux[2], schema.Tete, tete)
+	local vitre = modele:GetAttribute("Vitre") :: number?
+	schema.Vitre.Text = if not vitre then "Robot sans pilote" elseif vitre <= 0 then "Pilote à découvert" else `Vitre {vitre} %`
+	schema.Vitre.TextColor3 = if not vitre then C.Pale elseif vitre <= 0 then CRITIQUE elseif vitre > 60 then C.Blanc else EtatRobot.couleur(vitre / 100)
 	local part, casse = EtatRobot.bouclier(modele)
 	EtatRobot.remplir(schema.Bouclier, part, casse)
-	schema.TexteBouclier.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" elseif casse then `Bouclier brisé {math.ceil(part * 100)} %` else `Bouclier {math.ceil(part * 100)} %`
+	schema.TexteBouclier.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" elseif modele:GetAttribute("Carcasse") then "Sans bouclier" elseif casse then `Bouclier brisé {math.ceil(part * 100)} %` else `Bouclier {math.ceil(part * 100)} %`
 	for i, case in schema.Pattes do
 		local n = pattes[i] or 100
 		case.Text = if n <= 0 then "—" else `{n} %`

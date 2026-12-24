@@ -1,7 +1,7 @@
 --!strict
 -- Où est chaque pilote de notre arène : assis dans son robot, les mains sur les manches (Pilote.asseoir) ; tenu par la pince d'un autre,
--- le corps qui pend (Pilote.pendre) ; ou lancé, qui bat des bras. À pied, Roblox l'anime comme d'habitude. Le serveur ne connaît que sa
--- place dans le public ou dans l'arène : tout ceci est calculé sur chaque écran, d'après les attributs de PiloteService.
+-- le corps qui pend (Pilote.pendre) ; ou à terre, qui se relève. À pied, Roblox l'anime comme d'habitude, et ChuteController le fait tomber.
+-- Le serveur ne connaît que sa place dans le public ou dans l'arène : tout ceci est calculé sur chaque écran, d'après les attributs de PiloteService.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,10 +19,11 @@ local PosteController = {}
 
 local REGARD = 0.5 -- secondes entre deux recherches de nouveaux pilotes
 local LOIN = 110 -- studs : au-delà, son corps est recalculé une image sur quatre
-local VOL = 2.5 -- secondes au plus à battre des bras après avoir été lancé
+local LOIN_DU_CORPS = 9 -- studs : plus loin de l'endroit où il est tombé, il est debout d'un coup
+local RELEVE = 0.5 -- secondes pour se relever après une chute
 
 type Joint = { Joint: any, Nom: string, Porteur: string, Dans: CFrame, Ici: CFrame }
-type Etat = "Assis" | "Tenu" | "Lance"
+type Etat = "Assis" | "Tenu"
 type Corps = {
 	Personnage: Model,
 	Racine: BasePart,
@@ -41,11 +42,11 @@ type Corps = {
 	Site: number,
 	Vitesse: Vector3, -- de la pince qui le tient
 	Avant: Vector3?,
+	Releve: { Depuis: number, Poses: { [string]: CFrame } }?, -- où était son corps, à terre, dans le monde
 }
 
 local corps: { [Player]: Corps } = {}
 local prepare: { [Player]: boolean } = {}
-local lances: { [Player]: number } = {}
 local image = 0
 
 -- Articulation qui porte cette pièce : les personnages récents ont des AnimationConstraint, les anciens des Motor6D.
@@ -105,6 +106,7 @@ local function installer(j: Player, personnage: Model)
 		Site = 0,
 		Vitesse = Vector3.zero,
 		Avant = nil,
+		Releve = nil,
 	}
 end
 
@@ -235,15 +237,6 @@ local function placer(dt: number)
 				continue
 			end
 		end
-		local lance = lances[j]
-		local mort = j:GetAttribute("Mort") == true
-		if mort or (lance and not captif and temps - lance < VOL and (temps - lance < 0.4 or c.Racine.AssemblyLinearVelocity.Magnitude > 14)) then
-			changer(c, "Lance")
-			local tronc = c.Racine.CFrame * c.Base.Dans * c.Base.Ici:Inverse()
-			c.Poses = Posture.articuler(c.Gabarit, tronc, Pilote.pendre(c.Gabarit.R6, tronc:VectorToObjectSpace(c.Racine.AssemblyLinearVelocity), temps + c.Rang, if mort then 0 else 1)) -- mort, tout pend
-			continue
-		end
-		lances[j] = nil
 		changer(c, nil)
 	end
 end
@@ -256,18 +249,40 @@ local function poser()
 				x.Joint.Transform = (c.Poses[x.Porteur] * x.Dans):Inverse() * c.Poses[x.Nom] * x.Ici
 			end
 			c.Base.Joint.Transform = CFrame.identity
+			c.Releve = nil
+		elseif c.Releve and c.Racine.Parent then
+			-- De la pose où il est tombé vers celle que Roblox lui donne.
+			local a = math.min((os.clock() - c.Releve.Depuis) / RELEVE, 1)
+			local doux = a * a * (3 - 2 * a)
+			local terre = c.Releve.Poses
+			for _, x in c.Joints do
+				local porteur, ici = terre[x.Porteur], terre[x.Nom]
+				if porteur and ici then
+					x.Joint.Transform = if a < 1 then ((porteur * x.Dans):Inverse() * ici * x.Ici):Lerp(x.Joint.Transform, doux) else CFrame.identity
+				end
+			end
+			local base = (c.Racine.CFrame * c.Base.Dans):Inverse() * terre[c.Tronc] * c.Base.Ici
+			if a < 1 and base.Position.Magnitude < LOIN_DU_CORPS then
+				c.Base.Joint.Transform = base:Lerp(c.Base.Joint.Transform, doux)
+			else
+				c.Base.Joint.Transform = CFrame.identity
+				c.Releve = nil
+			end
 		end
 	end
 end
 
--- Il vient d'être lancé, ou éjecté : il bat des bras jusqu'au sol.
-function PosteController.lancer(j: Player)
-	lances[j] = os.clock()
+-- Il était à terre, le corps dans ces poses du monde : il se relève.
+function PosteController.relever(j: Player, poses: { [string]: CFrame })
+	local c = corps[j]
+	if c and poses[c.Tronc] then
+		c.Releve = { Depuis = os.clock(), Poses = poses }
+	end
 end
 
 function PosteController.demarrer()
 	Players.PlayerRemoving:Connect(function(j)
-		corps[j], lances[j] = nil, nil
+		corps[j] = nil
 	end)
 	RunService.PreSimulation:Connect(poser)
 	RunService:BindToRenderStep("Pilotes", Enum.RenderPriority.Camera.Value + 2, placer)

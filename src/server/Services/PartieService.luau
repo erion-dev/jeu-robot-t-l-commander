@@ -1,9 +1,10 @@
 --!strict
--- Parties : duel, équipes, battle royale, roi de la zone, chacun pour soi, survie (règles dans Shared/Modes). Une à la fois par arène,
--- lancée par un joueur (événement Partie). Tous ceux qui sont dans l'arène jouent, des robots IA prennent les places vides, les autres
--- regardent. Le serveur décide seul des camps, des points et du gagnant.
+-- Parties : duel, équipes, battle royale, roi de la zone, chacun pour soi, survie (règles dans Shared/Modes). Lancées par le vote du serveur
+-- (VoteService). Tous ceux qui sont dans l'arène jouent, dès qu'ils arrivent si le mode le permet ; les autres regardent. Des robots IA ne
+-- prennent les places vides que si le vote l'a voulu (Niveau, 0 : sans). Le serveur décide seul des camps, des points et du gagnant.
 -- Les écrans lisent la fiche ReplicatedStorage.Parties.<carte>, qui n'a pas de `Mode` quand rien ne se joue :
---   Mode, Etat (Attente, Compte, Jeu, Pause, Fin), Fin (heure du serveur où cet état finit), Niveau, Meneur, Joueurs (combien),
+--   Mode, Etat (Attente, Compte, Jeu, Pause, Fin), Fin (heure du serveur où cet état finit), Niveau, Meneur (le premier arrivé), Joueurs (combien),
+--   Manque (personne contre qui jouer),
 --   Manche (ou vague), Score1, Score2, Titre1, Titre2, Vivants, Total, Depuis (heure du début du jeu),
 --   Premier et PremierPoints (chacun pour soi : le meilleur), Tient (roi de la zone : 0 personne, 1, 2, 3 disputée),
 --   ZoneCentre, ZoneRayon, ZoneFinale (battle royale), Gagnant (camp, ou nom de robot ; vide : égalité), GagnantTitre,
@@ -12,7 +13,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Modes = require(ReplicatedStorage.Shared.Modes)
-local Difficultes = require(ReplicatedStorage.Shared.Robots.Difficultes)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local CarteService = require(script.Parent.CarteService)
@@ -26,7 +26,9 @@ local PartieService = {}
 
 local PAS = 0.1 -- secondes entre deux regards sur les parties
 local DELAI = 0.6 -- entre deux demandes d'un joueur
-local SEUL = 3 -- attente quand il n'y a personne d'autre sur le serveur
+local SEUL = 3 -- attente quand tout le serveur est déjà là, ou quand le premier n'arrive qu'à la fin
+local VIDE = 25 -- secondes de plus si personne n'est encore venu
+local NORMAL = 2 -- niveau des vagues de la survie, si le vote ne voulait pas de robots
 local ENTREES = 20 -- secondes au plus à attendre ceux qui regardent leur robot entrer : d'autres peuvent arriver sans arrêt
 local USURE = 0.5 -- secondes entre deux dégâts hors de la zone
 local ARMES = { Debut = 5, Delai = 11, Maximum = 7 } -- battle royale : beaucoup d'armes
@@ -48,7 +50,10 @@ type Partie = {
 	Carte: Plan.Carte,
 	Mode: Modes.Mode,
 	Niveau: number,
-	Meneur: Player,
+	Meneur: Player?,
+	Complet: boolean, -- tout le serveur est là
+	Desert: number?, -- plus d'adversaire depuis cet instant
+	Partis: { [Player]: boolean }, -- une seule vie : qui s'en va ne revient pas avec une autre
 	Etat: "Attente" | "Compte" | "Jeu" | "Pause" | "Fin",
 	Fin: number, -- de cet état
 	Debut: number, -- du jeu : manche, vague ou partie
@@ -278,7 +283,7 @@ local function commencer(p: Partie)
 			table.insert(p.Places, robotIA(p, 2, niveau))
 		end
 	else
-		for i = joueurs + 1, Modes.effectif(mode, joueurs) do
+		for i = joueurs + 1, Modes.effectif(mode, joueurs, p.Niveau) do
 			table.insert(p.Places, robotIA(p, Modes.camp(mode, i), p.Niveau))
 		end
 	end
@@ -319,7 +324,7 @@ local function fermer(p: Partie)
 	end
 end
 
-local function preparer(meneur: Player, carte: Plan.Carte, mode: Modes.Mode, niveau: number)
+local function preparer(carte: Plan.Carte, mode: Modes.Mode, niveau: number)
 	local ancienne = parties[carte.Nom]
 	if ancienne then
 		oublier(ancienne)
@@ -329,7 +334,10 @@ local function preparer(meneur: Player, carte: Plan.Carte, mode: Modes.Mode, niv
 		Carte = carte,
 		Mode = mode,
 		Niveau = niveau,
-		Meneur = meneur,
+		Meneur = nil,
+		Complet = false,
+		Desert = nil,
+		Partis = {},
 		Etat = "Attente",
 		Fin = 0,
 		Debut = 0,
@@ -347,9 +355,7 @@ local function preparer(meneur: Player, carte: Plan.Carte, mode: Modes.Mode, niv
 	parties[carte.Nom] = p
 	fiche:SetAttribute("Mode", mode.Cle)
 	fiche:SetAttribute("Niveau", niveau)
-	fiche:SetAttribute("Meneur", meneur.UserId)
-	-- Personne à attendre s'il n'y a que lui, ou si c'est une revanche.
-	passer(p, "Attente", if #Players:GetPlayers() <= #presents(carte) or ancienne ~= nil then SEUL else Modes.Attente)
+	passer(p, "Attente", Modes.Attente)
 end
 
 -- Rang de chacun à la fin : points, ou qui a tenu le plus longtemps.
@@ -389,10 +395,10 @@ local function finir(p: Partie, gagnant: number)
 end
 
 local function bilan(p: Partie): Modes.Bilan
-	local x: Modes.Bilan = { Temps = os.clock() - p.Debut, Scores = p.Scores, Points = {}, Vivants = {}, Camps = {}, Vies = {}, Humains = {}, Pietons = {} }
+	local x: Modes.Bilan = { Temps = os.clock() - p.Debut, Scores = p.Scores, Points = {}, Vivants = {}, Camps = {}, Vies = {}, Morts = {}, Humains = {}, Pietons = {} }
 	for i, place in p.Places do
 		local modele = robot(place)
-		x.Points[i], x.Vivants[i], x.Camps[i], x.Humains[i] = place.Points, place.Vivant, place.Camp, place.Joueur ~= nil
+		x.Points[i], x.Vivants[i], x.Camps[i], x.Humains[i], x.Morts[i] = place.Points, place.Vivant, place.Camp, place.Joueur ~= nil, place.Mort
 		x.Pietons[i] = place.Joueur ~= nil and PiloteService.vivant(place.Joueur)
 		x.Vies[i] = if modele then CombatService.vie(modele) else 0
 	end
@@ -482,20 +488,108 @@ local function entrent(carte: Plan.Carte): boolean
 	return false
 end
 
+-- On attend ceux qui veulent jouer, puis au moins un adversaire s'il n'y a pas de robots IA.
+local function attendre(p: Partie, ici: { Player })
+	local maintenant = os.clock()
+	if #ici == 0 then
+		if maintenant >= p.Fin + VIDE then
+			fermer(p) -- personne n'est venu
+		end
+		return
+	end
+	if not (p.Meneur and table.find(ici, p.Meneur)) then
+		if not p.Meneur and p.Fin < maintenant + SEUL then
+			passer(p, "Attente", SEUL)
+		end
+		p.Meneur = ici[1]
+		p.Fiche:SetAttribute("Meneur", ici[1].UserId)
+	end
+	if not p.Complet and #ici >= #Players:GetPlayers() then
+		p.Complet = true
+		if p.Fin > maintenant + SEUL then
+			passer(p, "Attente", SEUL)
+		end
+	end
+	if maintenant < p.Fin or (maintenant < p.Fin + ENTREES and entrent(p.Carte)) then
+		return
+	end
+	local manque = p.Fiche:GetAttribute("Manque") == true
+	if not Modes.possible(p.Mode, #ici, p.Niveau) then
+		if not manque then
+			p.Fiche:SetAttribute("Manque", true)
+		elseif maintenant >= p.Fin + Modes.Patience then
+			fermer(p)
+		end
+	elseif manque then
+		p.Fiche:SetAttribute("Manque", nil) -- le voilà : le temps qu'il s'installe
+		passer(p, "Attente", SEUL)
+	else
+		commencer(p)
+	end
+end
+
+-- Tout le monde d'en face est parti, et aucun robot IA ne prend les places : on laisse un moment à quelqu'un pour arriver.
+local function deserte(p: Partie): boolean
+	local camps = {}
+	for _, x in p.Places do
+		table.insert(camps, x.Camp)
+	end
+	if p.Niveau > 0 or not p.Mode.Retour or Modes.opposes(p.Mode, camps) then
+		if p.Desert then
+			p.Desert = nil
+			p.Fiche:SetAttribute("Manque", nil)
+		end
+		return false
+	end
+	local depuis = p.Desert or os.clock()
+	if not p.Desert then
+		p.Desert = depuis
+		p.Fiche:SetAttribute("Manque", true)
+	end
+	if os.clock() - depuis < Modes.Desert then
+		return false
+	elseif #camps == 0 then
+		fermer(p)
+	else
+		finir(p, if p.Mode.Equipes then camps[1] else 1)
+	end
+	return true
+end
+
+-- Entre deux manches d'un duel, un joueur qui regarde prend la place du robot IA.
+local function releve(p: Partie)
+	for _, j in presents(p.Carte) do
+		if not placeDe(p, j) and not p.Partis[j] then
+			for i, x in p.Places do
+				if not x.Joueur then
+					IAService.retirer(x.Nom)
+					p.Places[i] = nouvelle(j.DisplayName, j, `Robot_{j.UserId}`, x.Camp, p.Niveau)
+					p.Fiche:SetAttribute(`Titre{x.Camp}`, j.DisplayName)
+					duels[j] = os.clock()
+					break
+				end
+			end
+		end
+	end
+end
+
 local function avancer(p: Partie)
-	if #presents(p.Carte) == 0 then
+	local ici = presents(p.Carte)
+	if p.Etat == "Attente" then
+		attendre(p, ici)
+		return
+	elseif #ici == 0 then
 		fermer(p)
 		return
-	end
-	if p.Etat == "Jeu" then
-		jouer(p)
+	elseif p.Etat == "Jeu" then
+		if not deserte(p) then
+			jouer(p)
+		end
 		return
-	elseif os.clock() < p.Fin or (p.Etat == "Attente" and os.clock() < p.Fin + ENTREES and entrent(p.Carte)) then
+	elseif os.clock() < p.Fin then
 		return
 	end
-	if p.Etat == "Attente" then
-		commencer(p)
-	elseif p.Etat == "Compte" then
+	if p.Etat == "Compte" then
 		p.Debut = os.clock()
 		p.Fiche:SetAttribute("Depuis", heure(p.Debut))
 		passer(p, "Jeu", 0)
@@ -503,6 +597,7 @@ local function avancer(p: Partie)
 		if p.Mode.Cle == "Survie" then
 			vague(p)
 		else
+			releve(p)
 			demarrer(p)
 		end
 	else
@@ -510,7 +605,7 @@ local function avancer(p: Partie)
 	end
 end
 
--- Un joueur arrive pendant une partie où l'on revient : il prend la place d'un robot IA, dans le camp qui a le moins de joueurs.
+-- Un joueur arrive pendant la partie : il prend la place d'un robot IA, dans le camp qui a le moins de joueurs ; ou une place de plus.
 local function rejoindre(p: Partie, joueur: Player): Place?
 	local humains = { [0] = 0, 0, 0 }
 	for _, x in p.Places do
@@ -518,7 +613,7 @@ local function rejoindre(p: Partie, joueur: Player): Place?
 	end
 	local choix: Place? = nil
 	for _, x in p.Places do
-		if not x.Joueur and (not choix or humains[x.Camp] < humains[choix.Camp]) then
+		if not x.Joueur and (x.Vivant or p.Mode.Retour) and (not choix or humains[x.Camp] < humains[choix.Camp]) then
 			choix = x
 		end
 	end
@@ -536,7 +631,7 @@ local function rejoindre(p: Partie, joueur: Player): Place?
 	return place
 end
 
--- Un joueur s'en va : un robot IA prend sa place si l'on revient dans ce mode, sinon il est éliminé.
+-- Un joueur s'en va : si l'on revient dans ce mode, un robot IA prend sa place, ou personne quand on joue sans eux. Sinon il est éliminé.
 local function quitter(joueur: Player, carte: Plan.Carte?)
 	for _, p in table.clone(parties) do
 		local x = placeDe(p, joueur)
@@ -546,7 +641,10 @@ local function quitter(joueur: Player, carte: Plan.Carte?)
 		p.Fiche:SetAttribute(Modes.cle("Camp", joueur.UserId), nil)
 		p.Fiche:SetAttribute(Modes.cle("Points", joueur.UserId), nil)
 		local i = table.find(p.Places, x) :: number
-		if p.Mode.Retour and p.Etat ~= "Fin" then
+		p.Partis[joueur] = true
+		if p.Mode.Retour and p.Etat ~= "Fin" and p.Niveau == 0 then
+			table.remove(p.Places, i)
+		elseif p.Mode.Retour and p.Etat ~= "Fin" then
 			local robotNeuf = robotIA(p, x.Camp, p.Niveau)
 			p.Places[i] = robotNeuf
 			if #presents(p.Carte) > 0 then
@@ -564,13 +662,6 @@ local function quitter(joueur: Player, carte: Plan.Carte?)
 				finir(p, 3 - x.Camp)
 			end
 		end
-		if p.Meneur == joueur then
-			local autres = presents(p.Carte)
-			if #autres > 0 then
-				p.Meneur = autres[1]
-				p.Fiche:SetAttribute("Meneur", p.Meneur.UserId)
-			end
-		end
 		ecrire(p)
 	end
 end
@@ -584,7 +675,8 @@ local function arbitrer(joueur: Player, carcasse: boolean): RobotService.Ordre?
 		return {}
 	end
 	local x = placeDe(p, joueur)
-	if not x and p.Mode.Retour and (p.Etat == "Jeu" or p.Etat == "Compte") then
+	local temps = if p.Etat == "Jeu" then os.clock() - p.Debut else 0
+	if not x and (p.Etat == "Jeu" or p.Etat == "Compte") and Modes.entre(p.Mode, temps) and (p.Mode.Retour or not p.Partis[joueur]) then
 		x = rejoindre(p, joueur)
 		ecrire(p)
 	end
@@ -684,22 +776,21 @@ local function guider(modele: Model, moi: Vector3): Vector3?
 	return nil
 end
 
-local function lancer(joueur: Player, cle: any, niveau: any, nomCarte: any)
-	local mode = if typeof(cle) == "string" then Modes.ParCle[cle] else nil
-	local force = if typeof(niveau) == "number" and Difficultes[niveau] then niveau else 2
-	if not mode then
-		return
+-- Prépare une partie dans cette arène. `niveau` : celui des robots IA, 0 sans. Faux : une autre s'y joue encore.
+function PartieService.lancer(cle: string, nomCarte: string, niveau: number): boolean
+	local mode, carte = Modes.ParCle[cle], Liste.Cartes[nomCarte]
+	local p = parties[nomCarte]
+	if not (mode and carte) or #carte.Departs == 0 or mode.Cle == "Libre" or (p and p.Etat ~= "Fin") then
+		return false
 	end
-	-- Depuis le hangar, il choisit aussi l'arène.
-	if typeof(nomCarte) == "string" and Liste.Cartes[nomCarte] and #Liste.Cartes[nomCarte].Departs > 0 then
-		CarteService.aller(joueur, nomCarte)
-	end
-	local carte = CarteService.carteDe(joueur)
-	local p = parties[carte.Nom]
-	if #carte.Departs == 0 or mode.Cle == "Libre" or (p and p.Etat ~= "Fin") then
-		return
-	end
-	preparer(joueur, carte, mode, force)
+	preparer(carte, mode, if mode.Cle == "Survie" and niveau == 0 then NORMAL else niveau)
+	return true
+end
+
+-- Où en est la partie de cette arène ; nil : rien ne s'y joue.
+function PartieService.etat(nomCarte: string): string?
+	local p = parties[nomCarte]
+	return if p then p.Etat else nil
 end
 
 function PartieService.demarrer()
@@ -721,31 +812,25 @@ function PartieService.demarrer()
 		return parties[nom] ~= nil
 	end)
 
-	-- Lancer (mode, niveau, carte), Commencer (sans attendre les autres), Rejouer (à la fin), Arreter (le meneur, ou celui qui est seul).
+	-- Commencer (sans attendre les autres : le premier arrivé), Arreter (celui qui est seul dans l'arène).
 	local evenement = Instance.new("RemoteEvent")
 	evenement.Name = "Partie"
 	local derniers: { [Player]: number } = {}
-	evenement.OnServerEvent:Connect(function(joueur: Player, action: any, ...: any)
+	evenement.OnServerEvent:Connect(function(joueur: Player, action: any)
 		local maintenant = os.clock()
 		if maintenant - (derniers[joueur] or 0) < DELAI then
 			return
 		end
 		derniers[joueur] = maintenant
-		if action == "Lancer" then
-			lancer(joueur, ...)
-			return
-		end
 		local carte = CarteService.carteDe(joueur)
 		local p = parties[carte.Nom]
 		if not p then
 			return
 		end
-		local maitre = p.Meneur == joueur or #presents(carte) == 1
-		if action == "Rejouer" and p.Etat == "Fin" then
-			preparer(joueur, carte, p.Mode, p.Niveau)
-		elseif action == "Commencer" and p.Etat == "Attente" and maitre then
-			p.Fin = os.clock()
-		elseif action == "Arreter" and maitre then
+		local seul = #presents(carte) == 1
+		if action == "Commencer" and p.Etat == "Attente" and (seul or p.Meneur == joueur) then
+			p.Fin = math.min(p.Fin, os.clock())
+		elseif action == "Arreter" and seul then
 			fermer(p)
 		end
 	end)

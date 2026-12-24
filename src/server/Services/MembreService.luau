@@ -239,12 +239,12 @@ function MembreService.prendre(o: Objet)
 	retirer(o, false)
 end
 
--- Patte (ou épave) au sol la plus proche, de n'importe quel côté.
-function MembreService.autour(moi: Vector3, portee: number, genre: string?): Objet?
+-- Patte (ou épave) au sol la plus proche, de n'importe quel côté. `sauf` : pas ce qui reste du robot de ce nom.
+function MembreService.autour(moi: Vector3, portee: number, genre: string?, sauf: string?): Objet?
 	local choix, record = nil, portee
 	for _, o in objets do
 		local loin = (o.Position - moi).Magnitude
-		if o.Genre == (genre or "Patte") and o.Etat == "Sol" and loin < record then
+		if o.Genre == (genre or "Patte") and o.Etat == "Sol" and loin < record and not (sauf and o.Fiche:GetAttribute("Robot") == sauf) then
 			choix, record = o, loin
 		end
 	end

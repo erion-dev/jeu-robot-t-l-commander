@@ -16,7 +16,7 @@ local Conduite = require(Robots.Conduite)
 local Difficultes = require(Robots.Difficultes)
 local Membre = require(Robots.Membre)
 local Modifs = require(Robots.Modifs)
-local Prise = require(Robots.Pilote).Prise
+local Prise, ASSIS = require(Robots.Pilote).Prise, require(Robots.Pilote).Assis
 local Turbo = require(Robots.Turbo)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
@@ -77,6 +77,7 @@ type Pilote = {
 	Ramasse: number, -- prochain regard aux armes par terre
 	Dessus: boolean, -- sa cible vole au-dessus de lui
 	Vise: Vector2, -- écart de visée du rayon continu
+	ViseVitre: boolean, -- pour cette salve, il vise le pilote derrière sa vitre
 	Fete: number, -- il vient de gagner : il fête ça jusqu'à cet instant, s'il n'a plus personne à combattre
 }
 
@@ -170,6 +171,7 @@ function IAService.creer(carte: Plan.Carte, numeroNiveau: number, options: Optio
 		Ramasse = 0,
 		Dessus = false,
 		Vise = Vector2.zero,
+		ViseVitre = false,
 		Fete = 0,
 	}
 	if not options then
@@ -412,7 +414,8 @@ local function penser(p: Pilote, dt: number)
 
 	-- La tourelle suit la cible à vitesse limitée.
 	local bouche = Combat.tourelle(moi)
-	local vers = but.Position + Vector3.new(0, 1, 0) - bouche
+	local vitre = if but.Parent then but.Parent:GetAttribute("Vitre") :: number? else nil -- nil : pas de pilote là-dedans
+	local vers = (if p.ViseVitre and vitre then but.CFrame * ASSIS else but.Position + Vector3.new(0, 1, 0)) - bouche
 	local plat = math.max(Vector3.new(vers.X, 0, vers.Z).Magnitude, 0.1)
 	local reste = (math.atan2(-vers.X, -vers.Z) - p.Lacet + math.pi) % (2 * math.pi) - math.pi
 	p.Lacet += math.clamp(reste, -n.Rotation * dt, n.Rotation * dt)
@@ -488,17 +491,21 @@ local function penser(p: Pilote, dt: number)
 		local ecart2 = Vector3.new(alea() - 0.5, alea() - 0.5, alea() - 0.5) * n.Erreur * distance
 		CombatService.jeter(p.Modele, Membre.viser(moi + Vector3.new(0, 3.2, 0), but.Position + Vector3.new(0, 1, 0) + ecart2))
 	elseif not porte and distance < 15 and maintenant >= p.Prise and maintenant >= p.Garde then
-		p.Prise = maintenant + n.Prise * (0.8 + 0.5 * alea())
+		p.Prise = maintenant + n.Prise * (if vitre == 0 then 0.4 else 0.8 + 0.5 * alea()) -- un pilote à découvert : il insiste
 		p.Tend = maintenant + 1.4
 	elseif distance < (if arme then arme.Portee else Combat.PorteeCoup) - 1 and maintenant >= p.Coup then
 		p.Coup = maintenant + math.max(n.Coup * (0.7 + 0.6 * alea()), Combat.RechargeCoup)
 		local tirage = alea()
 		local zone = if tirage < n.ViseTete then "Tete" elseif tirage < n.ViseTete + 0.25 then "Corps" else "Patte"
+		if vitre and alea() < n.ViseTete * (if vitre == 0 then 1 else 0.5) then
+			zone = "Vitre"
+		end
 		CombatService.frapper(p.Modele, math.atan2(-vers.X, -vers.Z), Combat.site(zone, distance))
 	end
 	if maintenant >= p.Tir and math.abs(reste) < 0.15 and vers.Magnitude < PORTEE then
 		if workspace:Raycast(bouche, vers, rayon) == nil then
 			p.Tir = maintenant + math.max((if traque then math.min(n.Tir, TIR) else n.Tir) * (0.8 + 0.4 * alea()), Modifs.canon(Modifs.lire(p.Modele:GetAttribute("Equipement"))).Recharge + 2.5)
+			p.ViseVitre = vitre ~= nil and alea() < n.ViseTete * 0.7
 			p.Vise = Vector2.new(alea() * 2 - 1, alea() * 2 - 1) * n.Erreur * 0.6
 			CombatService.chauffer(p.Modele, if alea() < 0.6 then "Rafale" else "Continu")
 		else

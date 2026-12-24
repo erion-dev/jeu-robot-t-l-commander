@@ -1,4 +1,4 @@
-"""Ce qu'on monte sur le robot : outils au bout des pattes de devant, canons, turbos, blindages, et le poste de pilotage.
+"""Ce qu'on monte sur le robot : outils au bout des pattes de devant, canons, turbos, blindages, le poste de pilotage et sa vitre.
 
   python3 tools/modeles/modifs.py                      écrit assets/models/Modifs.glb, sa fiche src/shared/Robots/ModifsFiche.luau
                                                        et assets/textures/Modifs_Tout_*
@@ -9,7 +9,7 @@ Modélisé quatre fois trop grand (mêmes outils que decor.py), réduit à la fi
 Chaque pièce est dans le repère du segment du robot qui la porte (table SUR de src/shared/Robots/Modifs.luau) :
   outils     la cheville : X vers l'extérieur, Z en haut, le sol en Z = -5
   canons     le tourillon : Y vers la bouche, en Y = 12,8
-  turbos, plastron, poste   le corps du robot, au sol sous lui : Y devant
+  turbos, plastron, poste, vitre   le corps du robot, au sol sous lui : Y devant
   verins     le tibia, du genou (origine) à la cheville (12,5, 0, -9,3)
   épaules    la cuisse, de la hanche (origine) au genou (1,4, 0, -8,4)
 """
@@ -29,7 +29,8 @@ GLB = os.path.join(ROOT, "assets", "models", "Modifs.glb")
 FICHE = os.path.join(ROOT, "src", "shared", "Robots", "ModifsFiche.luau")
 ECHELLE = 0.25
 TAU = 2 * math.pi
-LAME, FORET, BARILLET, MANCHE = (2.3, 0, -1.2), (0.4, 0, -1.0), (0, 0, 0), (5.4, -10.2, 26.0)  # pièces mobiles : place de leur axe
+RECULE = 3.6  # le poste est aussi loin derrière la tête : il faut la place de la vitre entre les deux
+LAME, FORET, BARILLET, MANCHE = (2.3, 0, -1.2), (0.4, 0, -1.0), (0, 0, 0), (5.4, -10.2 - RECULE, 26.0)  # pièces mobiles : place de leur axe
 
 
 def deux(p, classe, *formes, axe=0):
@@ -398,15 +399,11 @@ def poste():
     deux(p, N, incline(rond([(24.5, 0.5), (24.8, 0.85), (31.4, 0.85), (31.8, 0.5)], 14, "z", (3.4, -18.2, 0))))
     deux(p, O, incline(rond([(29.6, 0.86), (29.7, 0.98), (30.4, 0.98), (30.5, 0.86)], 14, "z", (3.4, -18.2, 0))))
     p.luit(incline(bloc(-2.2, 2.2, -18.55, -18.2, 30.6, 31.1, 0.04)), incline(bloc(-2.2, 2.2, -18.55, -18.2, 29.5, 30.0, 0.04)))
-    # Bras qui portent le siège, posés sur le dôme du corps.
-    deux(p, N, cable([(2.7, -8.0, 17.6), (2.8, -9.0, 19.5), (2.9, -11.5, 21.2)], 0.55, 10, 3), cable([(2.9, -9.6, 16.6), (3.0, -12.6, 18.0), (3.0, -15.0, 21.0)], 0.6, 10, 3))
-    deux(p, S, cable([(1.2, -8.6, 17.2), (1.3, -11.0, 19.0), (1.3, -14.0, 20.8)], 0.32, 8, 3))
-    deux(p, O, rond([(17.0, 0.8), (17.1, 1.0), (17.7, 1.0), (17.8, 0.8)], 12, "z", (2.7, -7.9, 0)))
     # Repose-pieds.
     p(N, bloc(-3.4, 3.4, -9.2, -5.6, 19.0, 19.6, 0.12))
     p(H, bloc(-3.4, 3.4, -5.9, -5.3, 19.1, 19.9, 0.06))
     # Consoles de chaque côté : socle des manches, voyants.
-    x, y, z = MANCHE
+    x, y, z = MANCHE[0], MANCHE[1] + RECULE, MANCHE[2]
     console = [(-14.6, 23.4), (-14.2, 25.0), (-11.6, 25.6), (-8.4, 25.6), (-7.4, 24.2), (-8.4, 22.6), (-12.0, 22.4)]
     deux(p, C, prisme(console, x - 1.15, x + 1.15, "x", 0.2))
     deux(p, N, rond([(z - 0.7, 0.85), (z - 0.25, 0.95), (z - 0.05, 0.7), (z + 0.1, 0.4)], 14, "z", (x, y, 0)), bloc(x - 0.85, x + 0.85, -14.0, -11.8, 25.2, 25.75, 0.08))
@@ -421,7 +418,209 @@ def poste():
     p(N, cable([(-5.1, -18.8, 36.6), (0, -18.7, 36.4), (5.1, -18.8, 36.6)], 0.36, 8, 3))
     p(N, bloc(-2.2, 2.2, -18.3, -16.7, 41.9, 42.5, 0.12))
     p.luit(*[bloc(-1.9 + 1.35 * k, -0.8 + 1.35 * k, -17.2, -16.55, 42.0, 42.85, 0.08) for k in range(3)])
+    p.corps[:] = [(c, va(m, 0, -RECULE)) for c, m in p.corps]
+    p.lumiere[:] = [va(m, 0, -RECULE) for m in p.lumiere]
+    # Bras qui portent le siège, posés sur le dôme du corps.
+    r = RECULE
+    deux(p, N, cable([(2.7, -8.0, 17.6), (2.8, -9.4, 19.6), (2.9, -11.5 - r, 21.2)], 0.6, 10, 4), cable([(2.9, -9.6, 16.6), (3.0, -11.8 - r / 2, 17.8), (3.0, -15.0 - r, 21.0)], 0.66, 10, 4))
+    deux(p, S, cable([(1.2, -8.6, 17.2), (1.3, -10.6 - r / 2, 18.9), (1.3, -14.0 - r, 20.8)], 0.32, 8, 4))
+    deux(p, O, rond([(17.0, 0.8), (17.1, 1.0), (17.7, 1.0), (17.8, 0.8)], 12, "z", (2.7, -7.9, 0)))
     return p
+
+
+# ---- Vitre du poste : quatre arceaux de l'avant à l'arrière (le dernier est l'arceau de sécurité), six points chacun, du bas au sommet.
+# En studs, repère de Roblox (x, y, z), côté droit ; l'autre est son reflet.
+ARCS = np.array([
+    [(1.55, 5.75, 2.20), (1.70, 7.2, 2.20), (1.65, 8.5, 2.50), (1.50, 9.60, 2.72), (1.00, 10.35, 2.95), (0, 10.50, 3.00)],
+    [(2.55, 5.90, 3.10), (2.72, 7.2, 3.10), (2.68, 8.4, 3.30), (2.30, 9.70, 3.50), (1.35, 10.75, 3.70), (0, 11.00, 3.75)],
+    [(2.50, 5.90, 4.70), (2.70, 7.2, 4.75), (2.65, 8.4, 4.80), (2.20, 9.75, 4.90), (1.25, 10.70, 5.00), (0, 10.95, 5.05)],
+    [(1.35, 5.90, 5.20), (1.45, 7.2, 5.55), (1.42, 8.3, 5.68), (1.38, 9.20, 5.68), (0.95, 10.20, 5.55), (0, 10.55, 5.45)]])
+
+
+def flanc(u, v):
+    """Point du côté droit : `u` de 0 (avant) à 3 (arrière), `v` de 0 (bas) à 5 (sommet)."""
+    i, j = min(int(u), 2), min(int(v), 4)
+    a, b = u - i, v - j
+    return (ARCS[i, j] * (1 - a) + ARCS[i + 1, j] * a) * (1 - b) + (ARCS[i, j + 1] * (1 - a) + ARCS[i + 1, j + 1] * a) * b
+
+
+def gauche(u, v):
+    return flanc(u, v) * (-1, 1, 1)
+
+
+def face(u, v):
+    """Pare-brise : `u` de -1 (gauche) à 1 (droite)."""
+    q = flanc(0, v)
+    return np.array([q[0] * u, q[1], q[2]])
+
+
+def dos(u, v):
+    """Vitre arrière, au-dessus du siège : `v` de 3 à 5."""
+    q = flanc(3, v)
+    return np.array([q[0] * u, q[1], q[2] + 0.02])
+
+
+CARREAUX = ((flanc, (0, 3), (0.28, 5), 1), (gauche, (0, 3), (0.28, 5), -1), (face, (-1, 1), (0.28, 5), 1), (dos, (-1, 1), (3, 5), -1))  # sens : le dehors
+
+
+def brute(nom, points, faces):
+    """Maille telle quelle, points en studs (Roblox) : les faces restent tournées comme on les donne."""
+    me = bpy.data.meshes.new(nom)
+    me.from_pydata([(x / ECHELLE, -z / ECHELLE, y / ECHELLE) for x, y, z in points], [], faces)
+    ob = bpy.data.objects.new(nom, me)
+    bpy.context.collection.objects.link(ob)
+    return ob
+
+
+def dehors(f, u, v, sens):
+    e = 1e-3
+    n = np.cross(f(u + e, v) - f(u - e, v), f(u, v + e) - f(u, v - e))
+    return n / np.linalg.norm(n) * sens
+
+
+def triangle(points, faces, a, b, c, n, deux_faces=False):
+    k = len(points)
+    points += [a, b, c]
+    t = (k, k + 1, k + 2)
+    droit = np.dot(np.cross(np.subtract(b, a), np.subtract(c, a)), n) > 0
+    faces.append(t if droit else t[::-1])
+    if deux_faces:
+        points += [a, b, c]
+        faces.append(tuple(i + 3 for i in (t[::-1] if droit else t)))
+
+
+def verre():
+    points, faces = [], []
+    for f, (u0, u1), (v0, v1), sens in CARREAUX:
+        us = np.arange(u0, u1 + 1e-6, 0.25 if u1 - u0 > 2.5 else 0.5)
+        vs = np.unique(np.r_[v0, np.arange(math.ceil(v0 * 4 + 0.5) / 4, v1 + 1e-6, 0.25)])
+        for i in range(len(us) - 1):
+            for j in range(len(vs) - 1):
+                a, b, c, d = (f(us[i + x], vs[j + y]) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)))
+                n = dehors(f, us[i] + 0.05, vs[j] + 0.03, sens)
+                triangle(points, faces, a, b, c, n)
+                triangle(points, faces, a, c, d, n)
+    return brute("Vitre_Verre", points, faces)
+
+
+def fissures(nom, impacts, graine):
+    """Étoiles de fissures : (carreau, u, v, taille en studs) pour chaque impact."""
+    g = np.random.default_rng(graine)
+    points, faces = [], []
+
+    def trait(f, sens, chemin, l0, l1):
+        for k in range(len(chemin) - 1):
+            (ua, va_), (ub, vb) = chemin[k], chemin[k + 1]
+            a, b, n = f(ua, va_), f(ub, vb), dehors(f, (ua + ub) / 2, (va_ + vb) / 2, sens)
+            w = np.cross(n, b - a)
+            if np.linalg.norm(w) < 1e-6:
+                continue
+            w = w / np.linalg.norm(w)
+            la, lb = l0 + (l1 - l0) * k / (len(chemin) - 1), l0 + (l1 - l0) * (k + 1) / (len(chemin) - 1)
+            a, b = a + n * 0.025, b + n * 0.025
+            triangle(points, faces, a - w * la, b - w * lb, b + w * lb, n)
+            triangle(points, faces, a - w * la, b + w * lb, a + w * la, n)
+
+    for quel, u0, v0, taille in impacts:
+        f, (ua, ub), (va_, vb), sens = CARREAUX[quel]
+        e = 1e-2
+        du, dv = np.linalg.norm(f(u0 + e, v0) - f(u0 - e, v0)) / (2 * e), np.linalg.norm(f(u0, v0 + e) - f(u0, v0 - e)) / (2 * e)
+        dedans = lambda q: ua + 0.03 < q[0] < ub - 0.03 and va_ + 0.03 < q[1] < vb - 0.03
+        rayons, m = [], int(g.integers(8, 11))
+        for r in range(m):
+            angle, long = (r + g.uniform(-0.3, 0.3)) * TAU / m, taille * g.uniform(0.55, 1.15)
+            q, chemin = np.array([u0, v0]), [np.array([u0, v0])]
+            for _ in range(6):
+                angle += g.uniform(-0.28, 0.28)
+                q = q + np.array([math.cos(angle) / du, math.sin(angle) / dv]) * long / 6
+                if not dedans(q):
+                    break
+                chemin.append(q)
+            if len(chemin) > 2:
+                trait(f, sens, chemin, 0.034, 0.008)
+                if g.uniform() < 0.6 and len(chemin) > 4:  # une branche
+                    q, b = chemin[3], angle + g.choice((-0.8, 0.8))
+                    branche = [q, q + np.array([math.cos(b) / du, math.sin(b) / dv]) * long * 0.22, q + np.array([math.cos(b * 1.05) / du, math.sin(b * 1.05) / dv]) * long * 0.4]
+                    if all(dedans(x) for x in branche):
+                        trait(f, sens, branche, 0.018, 0.006)
+            rayons.append(chemin)
+        for tour_, epais in ((1, 0.024), (3, 0.014)):  # toile autour de l'impact
+            for r in range(m):
+                a, b = rayons[r], rayons[(r + 1) % m]
+                if len(a) > tour_ and len(b) > tour_ and g.uniform() < 0.85:
+                    trait(f, sens, [a[tour_], (a[tour_] + b[tour_]) / 2 * 0.94 + np.array([u0, v0]) * 0.06, b[tour_]], epais, epais)
+        n = dehors(f, u0, v0, sens)
+        centre, t1 = f(u0, v0) + n * 0.03, np.cross(n, (0.3, 1, 0.2))
+        t1 = t1 / np.linalg.norm(t1)
+        t2, bord = np.cross(n, t1), []
+        for k in range(9):
+            r = taille * g.uniform(0.05, 0.1)
+            bord.append(centre + (t1 * math.cos(k * TAU / 9) + t2 * math.sin(k * TAU / 9)) * r)
+        for k in range(9):
+            triangle(points, faces, centre, bord[k], bord[(k + 1) % 9], n)
+    return brute(nom, points, faces)
+
+
+def eclats():
+    """Ce qui reste accroché au cadre, une fois la vitre brisée."""
+    g = np.random.default_rng(5)
+    points, faces = [], []
+
+    def bordure(f, bord, vers, long, sens):
+        """`bord(t)` et `vers(t, r)` : place dans le carreau, sur le cadre et à la distance `r` du cadre."""
+        t = 0.0
+        while t < long - 0.05:
+            pas = min(g.uniform(0.1, 0.3), long - t)
+            if g.uniform() < 0.8:
+                pointe_ = vers(t + pas * g.uniform(0.2, 0.8), g.uniform(0.12, 0.62) * (1.5 if g.uniform() < 0.2 else 1))
+                a, b, c = f(*bord(t)), f(*bord(t + pas)), f(*pointe_)
+                triangle(points, faces, a, b, c, dehors(f, *pointe_, sens), True)
+            t += pas
+
+    for f, sens in ((flanc, 1), (gauche, -1)):
+        bordure(f, lambda t: (t, 0.28), lambda t, r: (t, 0.28 + r * 0.9), 3, sens)  # le rail du bas
+        for u, s in ((1, 1), (1, -1), (3, -1), (0, 1)):  # les arceaux
+            bordure(f, lambda t: (u, t + 0.28), lambda t, r: (u + s * r * 0.6, t + 0.28), 4.6, sens)
+    bordure(face, lambda t: (t - 1, 0.28), lambda t, r: (t - 1, 0.28 + r), 2, 1)
+    for s in (-1, 1):
+        bordure(face, lambda t: (s, t + 0.28), lambda t, r: (s * (1 - r * 0.6), t + 0.28), 4.0, 1)
+        bordure(dos, lambda t: (s, t + 3), lambda t, r: (s * (1 - r * 0.6), t + 3), 1.6, -1)
+    return brute("Vitre_Eclats", points, faces)
+
+
+def vitre():
+    """Le cadre : arceaux, rail, pattes qui le tiennent au siège."""
+    p = Piece()
+    b = lambda q: (q[0] / ECHELLE, -q[2] / ECHELLE, q[1] / ECHELLE)
+    ligne = lambda f, uv: [b(f(*q)) for q in uv]
+    entier = lambda u: [(u, v) for v in (0, 1, 2, 3, 4, 5)]
+    for f in (flanc, gauche):
+        p(N, cable(ligne(f, entier(1)), 0.42, 8, 3))
+        p(N, cable(ligne(f, entier(0)), 0.3, 8, 3))
+        p(N, cable(ligne(f, [(0, 0), (1, 0), (2, 0), (3, 0)]), 0.44, 8, 3))
+        p(O, cable(ligne(f, [(1, 1.55), (1, 2), (1, 2.35)]), 0.52, 8, 2))
+        p(O, cable(ligne(f, [(1.35, 0), (1.65, 0)]), 0.54, 8, 2))
+        # Tôle au-dessus du rail, jusqu'où commence la vitre.
+        us = np.linspace(0, 3, 13)
+        for i in range(12):
+            coin = [f(us[i], 0), f(us[i + 1], 0), f(us[i + 1], 0.3), f(us[i], 0.3)]
+            n = dehors(f, us[i] + 0.1, 0.15, 1 if f is flanc else -1) * 0.05
+            p(C, (np.array([b(q + n) for q in coin] + [b(q - n) for q in coin]), [[0, 1, 2, 3], [7, 6, 5, 4], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]))
+    p(N, cable(ligne(flanc, [(0, 5), (1, 5), (2, 5), (3, 5)]), 0.26, 8, 3))  # l'arête du toit
+    bas = [b(face(u, v)) for u, v in ((-1, 0), (1, 0))]
+    p(N, cable([bas[0], tuple((np.array(bas[0]) + bas[1]) / 2), bas[1]], 0.4, 8, 2))
+    p(H, prisme([(bas[0][0], bas[0][2]), (bas[1][0], bas[1][2]), (bas[1][0], bas[1][2] + 1.7), (bas[0][0], bas[0][2] + 1.7)], bas[0][1] - 0.15, bas[0][1] + 0.15, "y", 0.05))
+    # Pattes, du siège au rail.
+    for z, large in ((3.55, 1.0), (4.75, 1.05)):
+        deux(p, N, cable([(large / ECHELLE, -z / ECHELLE, 21.9), (1.8 / ECHELLE, -z / ECHELLE, 21.8), (2.5 / ECHELLE, -z / ECHELLE, 23.4)], 0.42, 8, 3))
+    deux(p, O, *[boulon_ for boulon_ in (rond([(23.0, 0.3), (23.1, 0.62), (23.9, 0.62), (24.0, 0.3)], 10, "z", (2.52 / ECHELLE, -3.1 / ECHELLE, 0)),)])
+    return p
+
+
+def morceaux_vitre():
+    """Ce qui n'a pas de peinture : le verre, deux étages de fissures, et les éclats qui restent."""
+    return [verre(), fissures("Vitre_Fissures", ((0, 1.45, 2.3, 1.0), (1, 2.1, 3.3, 0.8), (2, 0.35, 2.6, 0.9)), 3),
+            fissures("Vitre_Casse", ((0, 2.2, 1.5, 1.15), (0, 0.6, 3.4, 0.9), (0, 1.7, 4.2, 0.9), (1, 1.2, 1.6, 1.2), (1, 0.5, 3.0, 0.9), (1, 1.6, 4.3, 0.8), (2, -0.45, 3.3, 0.8), (2, -0.2, 1.5, 0.9), (3, 0.1, 4.0, 0.6)), 8), eclats()]
 
 
 def manche():
@@ -438,7 +637,7 @@ def manche():
 PIECES = (("Marteau", marteau), ("Scie", scie), ("ScieLame", lame), ("Foreuse", foreuse), ("ForeuseForet", foret), ("Poing", poing), ("Fourche", fourche),
           ("Obusier", obusier), ("Mitrailleur", mitrailleur), ("MitrailleurBarillet", barillet), ("Cryo", cryo),
           ("Reacteurs", reacteurs), ("Propulseurs", propulseurs), ("Verins", verins),
-          ("Epaule", epaule), ("Plastron", plastron), ("Pointes", pointes), ("Herse", herse), ("Poste", poste), ("PosteManche", manche))
+          ("Epaule", epaule), ("Plastron", plastron), ("Pointes", pointes), ("Herse", herse), ("Poste", poste), ("PosteManche", manche), ("Vitre", vitre))
 AXES = {"ScieLame": LAME, "ForeuseForet": FORET, "MitrailleurBarillet": BARILLET, "PosteManche": MANCHE}
 
 
@@ -467,15 +666,17 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     choix = args[2:] if "--formes" in args else []
     pieces = D.construire([x for x in PIECES if not choix or x[0] in choix])
+    if not choix or "Vitre" in choix:
+        pieces += [(ob.name, "Vitre", ob) for ob in morceaux_vitre()]
     for nom, _, ob in pieces:
         v = np.array([x.co[:] for x in ob.data.vertices])
         print(f"  {nom} : {len(ob.data.polygons)} triangles, de {v.min(0).round(1)} à {v.max(0).round(1)}")
     if "--formes" in args:
         for nom, segment, ob in pieces:  # tout à la même hauteur, vu de près
-            if segment in ("Reacteurs", "Propulseurs", "Plastron", "Herse", "Poste"):
-                ob.data.transform(Matrix.Translation((0, 12 if segment == "Poste" else 0, -19)))
-            ob.data.transform(Matrix.Scale({"Poste": 1.0, "Reacteurs": 0.7, "Propulseurs": 0.7}.get(segment, 1.8), 4))
-        D.formes(pieces, args[args.index("--formes") + 1], 34, 2)
+            if segment in ("Reacteurs", "Propulseurs", "Plastron", "Herse", "Poste", "Vitre"):
+                ob.data.transform(Matrix.Translation((0, 14 if segment in ("Poste", "Vitre") else 0, -19)))
+            ob.data.transform(Matrix.Scale({"Poste": 1.0, "Vitre": 1.0, "Reacteurs": 0.7, "Propulseurs": 0.7}.get(segment, 1.8), 4))
+        D.formes([x for x in pieces if x[0].endswith(("_Corps", "_Lumiere"))], args[args.index("--formes") + 1], 34, 2)
     else:
         obs = [o for n, _, o in pieces if n.endswith("Corps")]
         P.deplier(obs)

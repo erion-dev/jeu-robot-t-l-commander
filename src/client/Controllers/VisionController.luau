@@ -17,6 +17,7 @@ local couleurs: ColorCorrectionEffect
 local bords: { Frame } = {}
 local secousse = 0
 local alerte = false -- une grenade va sauter tout près : les bords battent
+local mort, agonie = false, 0 -- notre personnage vient d'être tué : tout rougit et perd ses couleurs
 local poussee = 0 -- élargit la vue pendant un élan
 local courant = false
 local course = 0 -- 0 à 1 : la vue s'élargit un peu tant qu'on court
@@ -35,6 +36,14 @@ end
 -- Danger immédiat : les bords de l'image battent en rouge.
 function VisionController.alerter(oui: boolean)
 	alerte = oui
+end
+
+-- Notre personnage est tué, ou de nouveau vivant.
+function VisionController.mourir(oui: boolean)
+	if oui and not mort then
+		agonie = 1
+	end
+	mort = oui
 end
 
 -- Sensation de vitesse d'un élan.
@@ -56,10 +65,12 @@ function VisionController.avancer(tete: number?, dt: number)
 	local force = trouble * trouble * (3 - 2 * trouble)
 	flou.Enabled = force > 0
 	flou.Size = 26 * force
-	couleurs.Enabled = force > 0
-	couleurs.Saturation = -0.6 * force
-	couleurs.Contrast = 0.15 * force
-	couleurs.TintColor = Color3.new(1, 1 - 0.25 * force, 1 - 0.3 * force)
+	-- Mort : un voile rouge d'un coup, qui s'éclaircit pour laisser voir son corps.
+	agonie += ((if mort then 0.45 else 0) - agonie) * (1 - math.exp(-(if mort then 1.6 else 5) * dt))
+	couleurs.Enabled = force > 0 or agonie > 0.01
+	couleurs.Saturation = -0.6 * math.max(force, agonie)
+	couleurs.Contrast = 0.15 * math.max(force, agonie)
+	couleurs.TintColor = Color3.new(1, 1 - 0.25 * force - 0.5 * agonie, 1 - 0.3 * force - 0.5 * agonie)
 
 	local camera = workspace.CurrentCamera
 	if camera then
@@ -86,7 +97,7 @@ function VisionController.avancer(tete: number?, dt: number)
 	end
 
 	local rouge = if tete and tete > 0 then math.clamp((FAIBLE - tete) / FAIBLE, 0, 1) * 0.5 else 0
-	rouge = math.max(rouge, force * 0.6, if alerte and tete then 0.35 + 0.3 * math.sin(os.clock() * 14) else 0)
+	rouge = math.max(rouge, force * 0.6, if agonie > 0.01 then agonie * 0.9 else 0, if alerte and tete then 0.35 + 0.3 * math.sin(os.clock() * 14) else 0)
 	for _, bord in bords do
 		bord.Visible = rouge > 0
 		bord.BackgroundTransparency = 1 - rouge

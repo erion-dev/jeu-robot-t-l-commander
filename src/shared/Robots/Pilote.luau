@@ -6,8 +6,11 @@
 local Posture = require(script.Parent.Parent.Film.Posture)
 local ModifsFiche = require(script.Parent.ModifsFiche)
 
+local PAS_DE_VOL = 0.05 -- secondes entre deux points du trajet de quelqu'un qu'on lance
+
 local Pilote = {
-	Siege = CFrame.new(0, 5.875, 3.9), -- milieu de l'assise, contre le dossier
+	Siege = CFrame.new(0, 5.875, 4.8), -- milieu de l'assise, contre le dossier
+	Assis = Vector3.new(0, 3.6, 4.4), -- le milieu de son corps dans son siège, vu de la racine du robot
 	Manche = (ModifsFiche.Axes :: any).PosteManche :: Vector3, -- pied du manche droit
 	Poignee = Vector3.new(0, 0.62, 0.06), -- paume, depuis le pied du manche
 	Pieds = Vector3.new(0.42, -0.97, -1.98), -- semelle droite sur le repose-pieds, vue du siège
@@ -17,7 +20,7 @@ local Pilote = {
 	-- son chasseur n'a plus de robot), il l'a au bout de `Retour` secondes. Une seule vie : `Limite` secondes pour monter dans une carcasse.
 	Retour = 8,
 	Limite = 30,
-	Mort = 2.4, -- secondes à terre, une fois tué
+	Mort = 3.4, -- secondes à terre, une fois tué : on voit son corps tomber
 	Taille = 2.8, -- studs : un tir ou une lame qui passe aussi près de lui le touche
 	Sortie = { Haut = 4.5, Vitesse = Vector3.new(0, 62, 15) }, -- éjecté par-dessus le dossier, vu du robot
 	Prise = {
@@ -30,6 +33,10 @@ local Pilote = {
 		Bras = 5.2, -- longueur du bras qui le tient
 	},
 	Lancer = 78, -- studs par seconde
+	-- Tout dans le robot de son chasseur le tue : ses pattes s'il lui marche dessus à cette vitesse, si près de son centre ; et le sol ou le
+	-- mur contre lequel il l'a lancé, dès cette vitesse.
+	Pietine = { Vitesse = 5, Rayon = 5, Bas = -6, Haut = 4 },
+	Fracasse = 45,
 }
 
 -- Ce que fait le pilote. Manches de -1 à 1 : X à droite, Y vers l'avant. `Lacet`, `Site` : regard, vus du corps du robot.
@@ -40,13 +47,13 @@ function Pilote.manche(pousse: Vector2): CFrame
 end
 
 -- Une pince tendue vers `lacet` attrape-t-elle quelqu'un qui se tient à `ecart` du centre du robot ? Plus la note est basse, mieux il est
--- placé ; nil : trop loin.
-function Pilote.saisissable(ecart: Vector3, lacet: number): number?
+-- placé ; nil : trop loin. `portee`, `large` : pour un pilote dans son siège.
+function Pilote.saisissable(ecart: Vector3, lacet: number, portee: number?, large: number?): number?
 	local avant = Vector3.new(-math.sin(lacet), 0, -math.cos(lacet))
 	local devant = ecart:Dot(avant)
 	local cote = math.abs(ecart.X * avant.Z - ecart.Z * avant.X)
 	-- « not (a <= b) » refuse aussi les places NaN.
-	if not (devant >= 1.5 and devant <= Pilote.Prise.Portee and cote <= Pilote.Prise.Large and ecart.Y > -6 and ecart.Y < 7) then
+	if not (devant >= 1.5 and devant <= (portee or Pilote.Prise.Portee) and cote <= (large or Pilote.Prise.Large) and ecart.Y > -6 and ecart.Y < 7) then
 		return nil
 	end
 	return math.abs(devant - 6.5) + cote
@@ -57,6 +64,28 @@ function Pilote.ecart(place: Vector3, de: Vector3, vers: Vector3): number
 	local trajet = vers - de
 	local part = if trajet.Magnitude > 1e-3 then math.clamp((place - de):Dot(trajet) / trajet:Dot(trajet), 0, 1) else 0
 	return (place - de - trajet * part).Magnitude
+end
+
+-- Ce robot lui marche-t-il dessus ? `ecart` : du centre du robot à lui ; `avance` : déplacement du robot par seconde.
+function Pilote.pietine(ecart: Vector3, avance: Vector3): boolean
+	local p = Pilote.Pietine
+	return avance.Magnitude >= p.Vitesse and (ecart * Vector3.new(1, 0, 1)).Magnitude < p.Rayon and ecart.Y > p.Bas and ecart.Y < p.Haut
+end
+
+-- Où et quand touche-t-il quelque chose, lancé de là ? `rayon` : cherche un obstacle entre deux points. nil : rien pendant `duree` secondes.
+-- Rend le temps de vol et sa vitesse juste après le choc.
+function Pilote.vol(de: Vector3, vitesse: Vector3, pesanteur: number, duree: number, rayon: (Vector3, Vector3) -> Vector3?): (number?, Vector3)
+	local ici, v, t = de, vitesse, 0
+	while t < duree do
+		local apres = v - Vector3.new(0, pesanteur * PAS_DE_VOL, 0)
+		local pas = (v + apres) / 2 * PAS_DE_VOL
+		local normale = rayon(ici, pas)
+		if normale then
+			return t, (v - normale * 2 * v:Dot(normale)) * 0.3 -- il rebondit mollement
+		end
+		ici, v, t = ici + pas, apres, t + PAS_DE_VOL
+	end
+	return nil, v
 end
 
 -- Où la pince tient quelqu'un, depuis le centre du robot : elle suit tout le regard, du sol jusqu'au-dessus de la tête. `arme` : le bras

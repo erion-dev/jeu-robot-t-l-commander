@@ -72,20 +72,40 @@
       }
     },
     {
+      "Name": "Arachnide_Pattes_Chrome",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://92130267379443",
+        "MetalnessMap": "rbxassetid://125256820371472",
+        "NormalMap": "rbxassetid://126529571001241",
+        "RoughnessMap": "rbxassetid://122024884095739"
+      }
+    },
+    {
+      "Name": "Arachnide_Tronc_Chrome",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://94164154966838",
+        "MetalnessMap": "rbxassetid://112440035931994",
+        "NormalMap": "rbxassetid://86359133330252",
+        "RoughnessMap": "rbxassetid://113056325194683"
+      }
+    },
+    {
       "Name": "Modifs_Tout",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://134019163873793",
-        "MetalnessMap": "rbxassetid://112010205569366",
-        "NormalMap": "rbxassetid://93563859396572",
-        "RoughnessMap": "rbxassetid://78334031147319"
+        "ColorMap": "rbxassetid://137340405528441",
+        "MetalnessMap": "rbxassetid://132056341521603",
+        "NormalMap": "rbxassetid://83845373078879",
+        "RoughnessMap": "rbxassetid://93121145625828"
       }
     },
     {
       "Name": "Arachnide_Pattes_Nue",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://90823399458229",
+        "ColorMap": "rbxassetid://126177177040446",
         "MetalnessMap": "rbxassetid://124614281645865",
         "NormalMap": "rbxassetid://126529571001241",
         "RoughnessMap": "rbxassetid://82050109182901"
@@ -95,7 +115,7 @@
       "Name": "Arachnide_Tronc_Nue",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://109719574053845",
+        "ColorMap": "rbxassetid://135949470647095",
         "MetalnessMap": "rbxassetid://103214762982993",
         "NormalMap": "rbxassetid://86359133330252",
         "RoughnessMap": "rbxassetid://102397759294628"
@@ -105,10 +125,20 @@
       "Name": "Modifs_Tout_Nue",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://84225773103453",
-        "MetalnessMap": "rbxassetid://112010205569366",
-        "NormalMap": "rbxassetid://93563859396572",
-        "RoughnessMap": "rbxassetid://78334031147319"
+        "ColorMap": "rbxassetid://125331981458086",
+        "MetalnessMap": "rbxassetid://132056341521603",
+        "NormalMap": "rbxassetid://83845373078879",
+        "RoughnessMap": "rbxassetid://93121145625828"
+      }
+    },
+    {
+      "Name": "Modifs_Tout_Chrome",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://92966275041709",
+        "MetalnessMap": "rbxassetid://120613705012968",
+        "NormalMap": "rbxassetid://83845373078879",
+        "RoughnessMap": "rbxassetid://125819567241265"
       }
     }
   ]

@@ -1,20 +1,19 @@
 --!strict
 -- Notre robot est détruit : nous voilà à pied dans l'arène. Ici : l'éjection, celui qui doit nous tuer pour qu'on ait un robot neuf (ou le
--- temps qu'il reste, s'il n'y a plus personne), l'épave où remonter, et la pince qui nous tient (se débattre), nous lance et nous fait rouler
--- par terre. Et le contour du pilote qu'on doit tuer. Le serveur décide de tout (PiloteService) ; notre écran donne
--- seulement sa vitesse à notre corps, parce qu'il en est le maître. Les autres voient les mêmes effets.
+-- temps qu'il reste, s'il n'y a plus personne), l'épave où remonter, et la pince qui nous tient (se débattre) ou nous lance. Et le contour du
+-- pilote qu'on doit tuer. Le serveur décide de tout (PiloteService) ; ChuteController fait tomber les corps, le nôtre et ceux des autres.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Combat = require(ReplicatedStorage.Shared.Robots.Combat)
 local Pilote = require(ReplicatedStorage.Shared.Robots.Pilote)
+local ChuteController = require(script.Parent.ChuteController)
 local DecorController = require(script.Parent.DecorController)
 local EffetsController = require(script.Parent.EffetsController)
 local Habillage = require(script.Parent.Habillage)
 local MembreController = require(script.Parent.MembreController)
 local PartieController = require(script.Parent.PartieController)
-local PosteController = require(script.Parent.PosteController)
 local PreferencesController = require(script.Parent.PreferencesController)
 local SonController = require(script.Parent.SonController)
 local VisionController = require(script.Parent.VisionController)
@@ -22,7 +21,6 @@ local VisionController = require(script.Parent.VisionController)
 local SortieController = {}
 
 local C, P = Habillage.Couleurs, Habillage.Polices
-local ROULE = 2.2 -- secondes au plus avant de se relever
 local MONTE = Combat.Carcasse.Portee - 0.5 -- un peu moins que le serveur : quand le bouton est là, ça marche
 local VUE = 60 -- on entoure l'épave la plus proche jusqu'à cette distance
 
@@ -36,7 +34,6 @@ local bouton: Habillage.Bouton
 local boutonMonter: Habillage.Bouton
 local proie: Highlight -- celui qu'on doit tuer
 local efforts, dernier = 0, 0
-local chute = 0 -- numéro de la dernière chute : une nouvelle annule la fin de l'ancienne
 
 local function racineDe(j: Player): (BasePart?, Humanoid?)
 	local p = j.Character
@@ -54,14 +51,26 @@ function SortieController.aPied(): boolean
 	return joueur:GetAttribute("APied") == true
 end
 
--- L'épave la plus proche. Vrai : on peut y monter d'ici.
-function SortieController.epave(): (Instance?, boolean)
+-- L'épave la plus proche. Vrai : on peut y monter d'ici. Le nombre : c'est la nôtre, et il faut encore attendre autant de secondes.
+function SortieController.epave(): (Instance?, boolean, number)
 	local racine = racineDe(joueur)
 	if not racine or not SortieController.aPied() or SortieController.tenu() or joueur:GetAttribute("Mort") or PreferencesController.bloque() then
-		return nil, false
+		return nil, false, 0
+	end
+	local attente = math.max(((joueur:GetAttribute("Sienne") or 0) :: number) - workspace:GetServerTimeNow(), 0)
+	if attente > 0 then
+		-- Une autre tout près : on peut y monter sans attendre.
+		local sienne = `Robot_{joueur.UserId}`
+		local autre, proche = MembreController.epave(racine.Position, sienne)
+		local fiche, loin = MembreController.epave(racine.Position)
+		if proche < MONTE then
+			return autre, true, 0
+		elseif fiche and fiche:GetAttribute("Robot") == sienne then
+			return if loin < VUE then fiche else nil, false, if loin < MONTE then attente else 0
+		end
 	end
 	local fiche, loin = MembreController.epave(racine.Position)
-	return if loin < VUE then fiche else nil, loin < MONTE
+	return if loin < VUE then fiche else nil, loin < MONTE, 0
 end
 
 -- Aux commandes de cette épave.
@@ -88,37 +97,17 @@ function SortieController.debattre(): boolean
 	return true
 end
 
--- Notre corps part à cette vitesse, dès que le serveur nous l'a rendu. `roule` : comme une poupée, jusqu'au sol. `reste` : il ne se relève pas.
-local function partir(place: Vector3, vitesse: Vector3, roule: boolean, reste: boolean?)
-	chute += 1
-	local moi = chute
+-- Pas de poupée pour ce personnage (inconnu, ou pas encore là en entier) : notre corps part d'un bloc, dès que le serveur nous l'a rendu.
+local function partir(place: Vector3, vitesse: Vector3)
 	local debut = os.clock()
-	local racine, h = racineDe(joueur)
+	local racine = racineDe(joueur)
 	while racine and racine.Anchored and os.clock() - debut < 1 do
 		task.wait()
 	end
-	if not (racine and h) or racine.Anchored or moi ~= chute then
-		return
+	if racine and not racine.Anchored then
+		racine.CFrame = racine.CFrame.Rotation + place
+		racine.AssemblyLinearVelocity = vitesse
 	end
-	racine.CFrame = racine.CFrame.Rotation + place
-	racine.AssemblyLinearVelocity = vitesse
-	if not roule then
-		return
-	end
-	h.PlatformStand = true
-	local axe = vitesse:Cross(Vector3.yAxis)
-	racine.AssemblyAngularVelocity = if axe.Magnitude > 1 then axe.Unit * -7 else Vector3.zero
-	if reste then
-		return
-	end
-	task.delay(0.35, function()
-		while moi == chute and os.clock() - debut < ROULE and racine.Parent and not racine.Anchored and racine.AssemblyLinearVelocity.Magnitude > 9 do
-			task.wait(0.05)
-		end
-		if moi == chute then
-			h.PlatformStand = false
-		end
-	end)
 end
 
 local function voir(action: string, j: Player, modele: Model?, place: Vector3, vitesse: Vector3)
@@ -127,39 +116,29 @@ local function voir(action: string, j: Player, modele: Model?, place: Vector3, v
 		return
 	end
 	local moi = j == joueur
+	if action ~= "Prend" and not ChuteController.tomber(j, place, vitesse, action == "Meurt") and moi then
+		task.spawn(partir, place, vitesse)
+	end
 	if action == "Sort" then
 		EffetsController.doubleSaut(place)
 		SonController.jouer("Dash", racine, 1.25, 0.7)
-		if moi then
-			partir(place, vitesse, false)
-		end
 	elseif action == "Prend" then
 		SonController.jouer("Ferraille", racine, 1.2, 0.6)
+		ChuteController.arreter(j)
 		if moi then
 			efforts = 0
-			chute += 1
-			local _, h = racineDe(joueur)
-			if h then
-				h.PlatformStand = false
-			end
 			VisionController.troubler(0.25)
 		end
 	elseif action == "Lance" then
 		local fort = vitesse.Magnitude > 45
-		PosteController.lancer(j)
 		SonController.jouer(if fort then "Fauche" else "Geste", racine)
 		if fort then
 			EffetsController.elan(place, vitesse.Unit)
 		end
-		if moi then
-			partir(place, vitesse, fort)
-		end
 	elseif action == "Meurt" then
-		EffetsController.impact(place, false)
-		SonController.jouer("Fauche", racine, 0.9)
+		SonController.jouer("Tue", racine)
 		if moi then
-			VisionController.troubler(0.6)
-			partir(place, vitesse, true, true)
+			VisionController.mourir(true)
 		end
 	end
 end
@@ -213,6 +192,11 @@ local function rafraichir()
 	local cible = victime()
 	proie.Enabled, proie.Adornee = cible ~= nil, cible
 	local grand, petit, part, couleur = annoncer()
+	local attente = select(3, SortieController.epave())
+	if attente > 0 then
+		petit = `Ta carcasse est prête dans {math.ceil(attente)}`
+		grand = grand or "Ta carcasse"
+	end
 	local montre = grand ~= nil and not PreferencesController.bloque()
 	panneau.Visible = montre
 	local tactile = PreferencesController.appareil() == "Tactile"
@@ -268,13 +252,8 @@ end
 
 function SortieController.demarrer()
 	interface()
-	-- Plus à pied : son corps se redresse, où qu'il en soit.
-	joueur:GetAttributeChangedSignal("APied"):Connect(function()
-		local _, h = racineDe(joueur)
-		if not SortieController.aPied() and h then
-			chute += 1
-			h.PlatformStand = false
-		end
+	joueur:GetAttributeChangedSignal("Mort"):Connect(function()
+		VisionController.mourir(joueur:GetAttribute("Mort") == true)
 	end)
 	task.spawn(function()
 		local evenement = ReplicatedStorage:WaitForChild("PiloteVu") :: RemoteEvent

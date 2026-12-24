@@ -7,7 +7,7 @@ return {
 		Armes = 88958732087194,
 		Decor = 108260305367066,
 		Forge = 117564479140153,
-		Modifs = 73389278940461,
+		Modifs = 91037288943226,
 		Telecommande = 105609435752099,
 	},
 	-- Galerie des viseurs (tools/viseurs.py).

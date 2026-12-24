@@ -3,10 +3,13 @@
 -- cache d'une touche, et au-dessus du panneau ce qu'on peut faire tout de suite. CombatController dit quoi montrer.
 
 local Players = game:GetService("Players")
+local EtatRobot = require(script.Parent.EtatRobot)
 local Habillage = require(script.Parent.Habillage)
 local PreferencesController = require(script.Parent.PreferencesController)
 
 local AideController = {}
+
+local ETAT = EtatRobot.Taille.Y -- hauteur du panneau de notre robot, sous la liste
 
 -- `Touche` : une action des paramètres, ou Bouger, Lancer. `Vif` : bat pour attirer l'œil.
 export type Conseil = { Touche: string, Texte: string, Vif: boolean? }
@@ -116,8 +119,8 @@ function AideController.montrer(piloter: boolean, textes: { [string]: string }, 
 	-- PC et manette : à droite, au-dessus de l'état de l'adversaire. Téléphone : au milieu, le temps de lire.
 	panneau.AnchorPoint = if tactile then Vector2.new(0.5, 0.5) else Vector2.new(1, 1)
 	local grand = Habillage.grand(ecran)
-	panneau.Position = if tactile then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 1, -22 - 268 * grand)
-	taille.Scale = math.clamp((ecran.Y - (if tactile then 60 else 82 + 268 * grand)) / haut, 0.55, grand)
+	panneau.Position = if tactile then UDim2.fromScale(0.5, 0.5) else UDim2.new(1, -12, 1, -22 - ETAT * grand)
+	taille.Scale = math.clamp((ecran.Y - (if tactile then 60 else 82 + ETAT * grand)) / haut, 0.55, grand)
 	-- La rangée tient au-dessus des jauges, entre les deux schémas du bas (entre les pouces, sur téléphone) : elle rétrécit s'il le faut.
 	local _, milieu, place = Habillage.doigt(ecran, PreferencesController.valeurs().BoutonsTactiles)
 	local large = rangee.AbsoluteSize.X / tailleRangee.Scale

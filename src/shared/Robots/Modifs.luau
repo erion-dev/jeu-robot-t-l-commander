@@ -89,20 +89,36 @@ Modifs.Emplacements = {
 Modifs.Pattes = { Droite = 1, Gauche = 2 } :: { [string]: number } -- les deux grandes pattes de devant
 
 -- Couleurs : la première de chaque zone est celle d'origine, sans teinte. Pas de blanc : il fait mal aux yeux.
-export type Teinte = { Cle: string, Nom: string, Couleur: Color3 }
+-- `Metal` : couleur métallisée, brillante, qui reflète ce qui l'entoure.
+export type Teinte = { Cle: string, Nom: string, Couleur: Color3, Metal: boolean? }
 local PEINTURES = {
+	{ Cle = "Noir", Nom = "Noir", Couleur = Color3.fromRGB(7, 7, 9) },
 	{ Cle = "Rouge", Nom = "Rouge", Couleur = Color3.fromRGB(205, 44, 36) },
+	{ Cle = "Bordeaux", Nom = "Bordeaux", Couleur = Color3.fromRGB(104, 16, 30) },
 	{ Cle = "Orange", Nom = "Orange", Couleur = Color3.fromRGB(232, 106, 26) },
 	{ Cle = "Jaune", Nom = "Jaune", Couleur = Color3.fromRGB(226, 170, 34) },
+	{ Cle = "Citron", Nom = "Citron vert", Couleur = Color3.fromRGB(160, 200, 36) },
 	{ Cle = "Vert", Nom = "Vert", Couleur = Color3.fromRGB(70, 140, 62) },
+	{ Cle = "Foret", Nom = "Vert forêt", Couleur = Color3.fromRGB(22, 66, 38) },
 	{ Cle = "Kaki", Nom = "Kaki", Couleur = Color3.fromRGB(112, 114, 72) },
 	{ Cle = "Turquoise", Nom = "Turquoise", Couleur = Color3.fromRGB(34, 152, 150) },
+	{ Cle = "Ciel", Nom = "Bleu ciel", Couleur = Color3.fromRGB(92, 164, 222) },
 	{ Cle = "Bleu", Nom = "Bleu", Couleur = Color3.fromRGB(40, 92, 196) },
 	{ Cle = "Nuit", Nom = "Bleu nuit", Couleur = Color3.fromRGB(38, 52, 96) },
 	{ Cle = "Violet", Nom = "Violet", Couleur = Color3.fromRGB(116, 62, 186) },
 	{ Cle = "Rose", Nom = "Rose", Couleur = Color3.fromRGB(222, 88, 150) },
+	{ Cle = "Marron", Nom = "Marron", Couleur = Color3.fromRGB(92, 58, 34) },
 	{ Cle = "Sable", Nom = "Sable", Couleur = Color3.fromRGB(180, 150, 104) },
 	{ Cle = "Cuivre", Nom = "Cuivre", Couleur = Color3.fromRGB(168, 92, 54) },
+	{ Cle = "Or", Nom = "Or", Couleur = Color3.fromRGB(255, 186, 58), Metal = true },
+	{ Cle = "OrRose", Nom = "Or rose", Couleur = Color3.fromRGB(236, 146, 124), Metal = true },
+	{ Cle = "Bronze", Nom = "Bronze", Couleur = Color3.fromRGB(186, 112, 52), Metal = true },
+	{ Cle = "Argent", Nom = "Argent", Couleur = Color3.fromRGB(186, 191, 200), Metal = true },
+	{ Cle = "NoirMetal", Nom = "Noir métallisé", Couleur = Color3.fromRGB(26, 27, 33), Metal = true },
+	{ Cle = "RougeMetal", Nom = "Rouge métallisé", Couleur = Color3.fromRGB(206, 20, 30), Metal = true },
+	{ Cle = "VertMetal", Nom = "Vert métallisé", Couleur = Color3.fromRGB(20, 158, 84), Metal = true },
+	{ Cle = "BleuMetal", Nom = "Bleu métallisé", Couleur = Color3.fromRGB(26, 88, 226), Metal = true },
+	{ Cle = "VioletMetal", Nom = "Violet métallisé", Couleur = Color3.fromRGB(128, 48, 214), Metal = true },
 } :: { Teinte }
 local function zone(premiere: Teinte, autres: { Teinte }): { Teinte }
 	local liste = { premiere }
@@ -138,6 +154,7 @@ Modifs.Zones = {
 -- Ordre du texte : ajouter seulement à la fin, les choix des joueurs sont gardés sous cette forme.
 local ORDRE = { "Droite", "Gauche", "Canon", "Turbos", "Blindage", "Coque", "Noyau", "Lumiere" }
 local permis: { [string]: { [string]: Color3 | boolean } } = {}
+local metaux: { [string]: boolean } = {}
 Modifs.Defaut = {} :: Equipement
 for _, e in Modifs.Emplacements do
 	permis[e.Cle] = {}
@@ -151,6 +168,7 @@ for _, z in Modifs.Zones do
 	Modifs.Defaut[z.Cle] = z.Teintes[1].Cle
 	for _, t in z.Teintes do
 		permis[z.Cle][t.Cle] = t.Couleur
+		metaux[t.Cle] = t.Metal
 	end
 end
 
@@ -200,9 +218,9 @@ function Modifs.blindage(e: Equipement): Blindage
 	return Modifs.Blindages[e.Blindage]
 end
 
--- Couleur d'une zone, et vrai si c'est celle d'origine.
-function Modifs.couleur(e: Equipement, zoneCle: string): (Color3, boolean)
-	return permis[zoneCle][e[zoneCle]] :: Color3, e[zoneCle] == Modifs.Defaut[zoneCle]
+-- Couleur d'une zone, vrai si c'est celle d'origine, et vrai si elle est métallisée.
+function Modifs.couleur(e: Equipement, zoneCle: string): (Color3, boolean, boolean)
+	return permis[zoneCle][e[zoneCle]] :: Color3, e[zoneCle] == Modifs.Defaut[zoneCle], metaux[e[zoneCle]] == true
 end
 
 -- Outils des huit pattes, une lettre par patte.

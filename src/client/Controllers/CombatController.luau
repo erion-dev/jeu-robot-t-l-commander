@@ -295,6 +295,9 @@ local function maintenir(nom: string, voulue: Model?, envoyee: Model?, ...: any)
 end
 
 local function garder(modele: Model?)
+	if modele and modele:GetAttribute("Carcasse") then
+		table.clear(gardes) -- une carcasse n'a pas de bouclier
+	end
 	gardeEnvoyee = maintenir("Bloquer", if next(gardes) then modele else nil, gardeEnvoyee)
 	local avant = tensionEnvoyee
 	local lacet: number?, site: number? = nil, nil
@@ -388,6 +391,7 @@ local function conseiller(modele: Model, x: Moment)
 	AideController.montrer(true, {
 		Laser = if mode == "Rafale" then "Laser : rafale" else "Laser : rayon continu",
 		Saisir = if x.Membre or x.Captif then "Lancer" else "Saisir, arracher, ramasser",
+		Bloquer = if modele:GetAttribute("Carcasse") then "Pas de bouclier" else "Bloquer",
 		Grenade = if grenades > 0 then `Lancer la grenade{if grenades > 1 then ` (x{grenades})` else ""}` else `Grenade (après {Combat.Grenade.Serie} destructions)`,
 	}, { Grenade = grenades > 0, Remettre = x.Remettre }, conseils)
 end
@@ -478,8 +482,10 @@ local function rafraichir(dt: number)
 	Habillage.dessiner(boutonMode.Icone :: ImageLabel, if mode == "Rafale" then "Rafale" else "Rayon")
 	local bouclier, casse = EtatRobot.bouclier(modele)
 	local sonne = modele:GetAttribute("Etourdi") == true
-	ViseeController.bouclier(bouclier, if casse then Color3.fromRGB(150, 156, 168) else EffetsController.couleurBouclier(bouclier), bouclier < 1 or next(gardes) ~= nil)
+	local carcasse = modele:GetAttribute("Carcasse") == true
+	ViseeController.bouclier(bouclier, if casse then Color3.fromRGB(150, 156, 168) else EffetsController.couleurBouclier(bouclier), not carcasse and (bouclier < 1 or next(gardes) ~= nil))
 	Habillage.allumer(boutonBloque, GARDE, not casse)
+	boutonBloque.Objet.Visible = tactile and not carcasse
 	if sonne and not etaitSonne then
 		VisionController.troubler(0.55)
 	end
@@ -655,12 +661,12 @@ local function etiquette(modele: Model)
 		local part, corps = EtatRobot.vies(modele)
 		local ecran, casse = EtatRobot.bouclier(modele)
 		EtatRobot.remplir(plein2, ecran, casse)
-		detail.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" else `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
+		detail.Text = if modele:GetAttribute("Etourdi") then "SONNÉ" elseif modele:GetAttribute("Vitre") == 0 then "PILOTE À DÉCOUVERT" else `Tête {math.ceil(part * 100)} % · Corps {math.ceil(corps * 100)} %`
 		Habillage.remplir(plein, part, EtatRobot.couleur(part))
 		panneauVie.Enabled = part > 0
 	end
 	vie()
-	for _, nom in { "Tete", "Corps", "Bouclier", "BouclierCasse", "Etourdi" } do
+	for _, nom in { "Tete", "Corps", "Bouclier", "BouclierCasse", "Etourdi", "Vitre" } do
 		modele:GetAttributeChangedSignal(nom):Connect(vie)
 	end
 	panneauVie.Parent = racine
@@ -694,6 +700,16 @@ local function ecouter()
 		end
 		if mien(cible) and info.Zone == "Tete" then
 			VisionController.troubler(if info.Bloque then force * 0.25 else force)
+		elseif mien(cible) and info.Zone == "Vitre" and not info.Bloque then
+			VisionController.secouer(force)
+		end
+	end
+	-- La vitre du pilote est touchée ici.
+	local function feler(auteur: Model?, cible: Model, position: Vector3, info: Touche)
+		local r, a = cible.PrimaryPart, if auteur then auteur.PrimaryPart else nil
+		if info.Zone == "Vitre" and not info.Bloque and r and a then
+			local vers = (a.Position - r.Position) * Vector3.new(1, 0, 1)
+			EffetsController.feler(position, if vers.Magnitude > 0.1 then vers.Unit else Vector3.yAxis)
 		end
 	end
 	-- Un laser atteint un robot : la carrosserie s'illumine, fond et recule.
@@ -723,6 +739,7 @@ local function ecouter()
 		local aMontrer = if modele then EffetsController.finir(`{modele.Name}/{n}`, position) else true
 		if cible then
 			bruler(modele, cible, position, info, 0.9)
+			feler(modele, cible, position, info)
 			touche(modele, cible, info, 0.35)
 		elseif aMontrer then
 			EffetsController.impactLaser(position, normale)
@@ -739,6 +756,9 @@ local function ecouter()
 		end
 		if cible and info then
 			bruler(modele, cible, point, info, 0.45)
+			if math.random() < 0.3 then
+				feler(modele, cible, point, info)
+			end
 			touche(modele, cible, info, 0.15)
 		end
 	end)
@@ -796,6 +816,7 @@ local function ecouter()
 			elseif info.Outil then
 				EffetsController.coupOutil(info.Outil, position, if poussee.Magnitude > 0.1 then poussee.Unit else Vector3.new(0, 1, 0), info.Lourd == true)
 			end
+			feler(modele, cible, position, info)
 		end
 		touche(modele, cible, info, if info.Lourd then 0.85 else 0.5)
 		if mien(cible) then
@@ -834,6 +855,7 @@ local function ecouter()
 			EffetsController.parade(position, -poussee)
 		else
 			EffetsController.impact(position, true)
+			feler(modele, cible, position, info)
 		end
 		touche(modele, cible, info, 0.85)
 		if cible:GetAttribute("Pilote") == joueur.UserId then

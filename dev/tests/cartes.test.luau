@@ -19,6 +19,7 @@ local Forge = load("src/shared/Cartes/ForgeFiche.luau")
 local Abysse = load("src/shared/Cartes/AbysseFiche.luau")
 local Cerveau = load("src/shared/Robots/Cerveau.luau")
 local Relief = load("src/shared/Cartes/Relief.luau")
+local Nage = load("src/shared/Cartes/Nage.luau")
 
 local connues, triangles = {}, {}
 for _, fiche in { Fiche, Forge, Abysse } do
@@ -72,6 +73,25 @@ for _, nom in Liste.Ordre do
 	for _, p in c.Pieces do
 		assert(connues[p.Nom], `{nom} : pièce inconnue {p.Nom}`)
 		total += triangles[p.Nom]
+	end
+	-- Ce qui nage avance le nez en avant (-Z), et sa queue reste derrière, à la même distance, même au bout d'une heure.
+	for i, p in c.Pieces do
+		local corps = if p.Anime == "Queue" then c.Pieces[i - 1] elseif p.Anime == "Ronde" then p else nil
+		if not corps then
+			continue
+		end
+		assert(corps.Anime == "Ronde", `{nom} : la pièce {i} est une queue sans corps`)
+		local nageur = { Cadre = corps.Cadre, Centre = CFrame.new(), Phase = i, Gros = true }
+		for _, t in { 0, 7.3, 61, 640, 3600 } do
+			local ici = Nage.place(nageur, t)
+			local vitesse = (Nage.place(nageur, t + 0.1).Position - ici.Position).Unit
+			assert(vitesse:Dot(ici.LookVector) > 0.9, `{nom} : la pièce {i} nage à reculons`)
+			if p ~= corps then
+				local queue = Nage.queue(nageur, p.Cadre, t).Position
+				local ecart = (p.Cadre.Position - corps.Cadre.Position).Magnitude
+				assert(math.abs((queue - ici.Position).Magnitude - ecart) < 0.1 and (queue - ici.Position).Unit:Dot(vitesse) < -0.95, `{nom} : la queue n'est plus derrière ({t} s)`)
+			end
+		end
 	end
 	for _, r in c.Robots do
 		total += if r.Genre == "Robot" then 40000 else 2600

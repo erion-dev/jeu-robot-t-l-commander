@@ -1335,6 +1335,45 @@ function EffetsController.briserEcran(cf: CFrame)
 	SonController.jouer("Brise", p)
 end
 
+-- La vitre du pilote. `n` éclats de verre partent de `position` vers `vers` et retombent.
+local function verre(position: Vector3, vers: Vector3, n: number, large: number, force: number)
+	for _ = 1, n do
+		local e = support(position + hasard:NextUnitVector() * large * hasard:NextNumber(0.3, 1), 1.8)
+		e.Shape = Enum.PartType.Wedge
+		e.Material = Enum.Material.SmoothPlastic
+		e.Color = Color3.fromRGB(196, 224, 238)
+		e.Reflectance = 0.25
+		e.Transparency = 0.35
+		local gros = hasard:NextNumber(0.4, 1)
+		e.Size = Vector3.new(0.05, gros * hasard:NextNumber(0.2, 0.7), gros * hasard:NextNumber(0.2, 0.7))
+		e.CFrame *= CFrame.Angles(hasard:NextNumber(0, 6), hasard:NextNumber(0, 6), 0)
+		e.CollisionGroup = "Debris"
+		e.CanCollide = true
+		e.Anchored = false
+		e.AssemblyLinearVelocity = (vers + hasard:NextUnitVector() * 0.8 + HAUT * 0.5) * hasard:NextNumber(0.5, 1) * force
+		e.AssemblyAngularVelocity = hasard:NextUnitVector() * 18
+		TweenService:Create(e, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 1.2), { Transparency = 1 }):Play()
+	end
+end
+
+-- Elle est touchée et se fend.
+function EffetsController.feler(position: Vector3, vers: Vector3)
+	verre(position, vers, if LEGER then 2 else 5, 0.4, 14)
+	SonController.jouer("Fele", support(position, 2))
+end
+
+-- Elle vole en éclats autour de lui. `corps` : le corps du robot.
+function EffetsController.briserVitre(corps: CFrame)
+	local centre = corps * Vector3.new(0, 8.4, 4)
+	local p = support(centre, 3)
+	eclair(p, 16, 0.12, COEUR)
+	eclat(p, 5, COEUR, 0.14)
+	etincelles(p, if LEGER then 8 else 16, Color3.fromRGB(190, 225, 245))
+	verre(centre, -corps.LookVector * 0.4, if LEGER then 14 else 34, 2.4, 20)
+	secousse(centre, 0.5)
+	SonController.jouer("Verre", p)
+end
+
 -- Robot sonné : de petits arcs courent sur sa carrosserie. À appeler plusieurs fois par seconde.
 function EffetsController.sonne(corps: CFrame)
 	local function bord(): Vector3

@@ -1,13 +1,14 @@
 --!strict
 -- Règles des modes de jeu, communes au serveur (PartieService, qui décide) et aux écrans (PartieController, MenuController).
--- Les places que les joueurs laissent vides sont prises par des robots IA. Calcul pur, testé hors de Roblox (partie.test).
+-- Les places que les joueurs laissent vides ne sont prises par des robots IA que si le vote l'a voulu (Shared/Vote). Calcul pur, testé hors de
+-- Roblox (partie.test).
 
 export type Mode = {
 	Cle: string,
 	Nom: string,
 	Resume: string, -- deux ou trois mots, sur son bouton
 	Texte: string, -- la règle, en une phrase
-	Robots: number, -- robots au départ, IA comprises
+	Robots: number, -- robots au départ, quand des IA prennent les places vides
 	Equipes: boolean, -- deux camps ; sinon chacun pour soi
 	Retour: boolean, -- détruit, on revient
 	But: number, -- pour gagner : manches, destructions, secondes ou vagues
@@ -17,13 +18,13 @@ export type Mode = {
 local Modes = {}
 
 Modes.Liste = {
-	{ Cle = "Libre", Nom = "Combat libre", Resume = "Sans règles, avec ou sans robot IA", Texte = "Entraîne-toi tranquillement : invoque un robot IA si tu veux, ou bats-toi contre ceux qui passent.", Robots = 0, Equipes = false, Retour = true, But = 0, Duree = nil },
+	{ Cle = "Libre", Nom = "Combat libre", Resume = "Sans vote ni règles", Texte = "Entraîne-toi, invoque un robot IA si tu veux, ou bats-toi contre ceux qui passent.", Robots = 0, Equipes = false, Retour = true, But = 0, Duree = nil },
 	{ Cle = "Duel", Nom = "Duel", Resume = "1 contre 1", Texte = "Un contre un. Le premier à 2 manches gagne.", Robots = 2, Equipes = true, Retour = false, But = 2, Duree = 120 },
-	{ Cle = "Equipes", Nom = "Équipes", Resume = "3 contre 3", Texte = "La première équipe à 10 destructions gagne. Impossible de blesser ses alliés.", Robots = 6, Equipes = true, Retour = true, But = 10, Duree = 360 },
-	{ Cle = "Royale", Nom = "Battle royale", Resume = "8 robots, 1 vie", Texte = "Une seule vie, et la zone se referme. Le dernier robot debout gagne.", Robots = 8, Equipes = false, Retour = false, But = 1, Duree = nil },
-	{ Cle = "Roi", Nom = "Roi de la zone", Resume = "3 contre 3", Texte = "Tenez le cercle du milieu sans adversaire dedans : 60 secondes pour gagner.", Robots = 6, Equipes = true, Retour = true, But = 60, Duree = 360 },
-	{ Cle = "Chacun", Nom = "Chacun pour soi", Resume = "6 robots", Texte = "Tous contre tous. Le premier à 6 destructions gagne.", Robots = 6, Equipes = false, Retour = true, But = 6, Duree = 360 },
-	{ Cle = "Survie", Nom = "Survie", Resume = "Ensemble, 10 vagues", Texte = "Tous les joueurs contre des vagues de robots de plus en plus forts. Tenez 10 vagues.", Robots = 0, Equipes = true, Retour = false, But = 10, Duree = nil },
+	{ Cle = "Equipes", Nom = "Équipes", Resume = "Bleus contre rouges", Texte = "La première équipe à 10 destructions gagne. Impossible de blesser ses alliés.", Robots = 6, Equipes = true, Retour = true, But = 10, Duree = 360 },
+	{ Cle = "Royale", Nom = "Battle royale", Resume = "Une seule vie", Texte = "Une seule vie, et la zone se referme. Le dernier robot debout gagne.", Robots = 8, Equipes = false, Retour = false, But = 1, Duree = nil },
+	{ Cle = "Roi", Nom = "Roi de la zone", Resume = "Tenir le cercle", Texte = "Tenez le cercle du milieu sans adversaire dedans : 60 secondes pour gagner.", Robots = 6, Equipes = true, Retour = true, But = 60, Duree = 360 },
+	{ Cle = "Chacun", Nom = "Chacun pour soi", Resume = "Tous contre tous", Texte = "Tous contre tous. Le premier à 6 destructions gagne.", Robots = 6, Equipes = false, Retour = true, But = 6, Duree = 360 },
+	{ Cle = "Survie", Nom = "Survie", Resume = "Contre les robots", Texte = "Tous les joueurs contre des vagues de robots de plus en plus forts. Tenez 10 vagues.", Robots = 0, Equipes = true, Retour = false, But = 10, Duree = nil },
 } :: { Mode }
 
 Modes.ParCle = {} :: { [string]: Mode }
@@ -34,7 +35,9 @@ end
 Modes.Compte = 3.5 -- secondes, robots immobiles, avant que ça commence
 Modes.Pause = 4 -- entre deux manches ou deux vagues
 Modes.Fin = 12 -- le résultat reste à l'écran
-Modes.Attente = 12 -- le temps que les autres joueurs du serveur arrivent ; seul, on n'attend pas
+Modes.Attente = 15 -- le temps que ceux qui veulent jouer arrivent ; tout le serveur est là, on n'attend pas
+Modes.Patience = 45 -- secondes de plus à attendre un adversaire, sans robots IA
+Modes.Desert = 12 -- plus d'adversaire en pleine partie : elle s'arrête après ce temps
 Modes.Maximum = 12 -- robots dans une partie
 Modes.Manches = 5 -- un duel ne dure jamais plus, même si personne ne touche personne
 
@@ -60,8 +63,30 @@ function Modes.joueurs(mode: Mode): number
 	return if mode.Cle == "Duel" then 2 elseif mode.Cle == "Survie" then 6 else Modes.Maximum
 end
 
+-- Y a-t-il quelqu'un contre qui jouer ? `niveau` : celui des robots IA, 0 sans. La survie en a toujours : ce sont ses vagues.
+function Modes.possible(mode: Mode, joueurs: number, niveau: number): boolean
+	return joueurs >= 1 and (niveau > 0 or mode.Cle == "Survie" or joueurs >= 2)
+end
+
+-- Reste-t-il des adversaires ? `camps` : celui de chaque robot de la partie.
+function Modes.opposes(mode: Mode, camps: { number }): boolean
+	if mode.Equipes then
+		return mode.Cle == "Survie" or (table.find(camps, 1) ~= nil and table.find(camps, 2) ~= nil)
+	end
+	return #camps >= 2
+end
+
+-- Arrivé pendant la partie, joue-t-on tout de suite ? `temps` : secondes de jeu. Sinon on regarde (un duel fait entrer à la manche suivante, la
+-- survie à la prochaine vague).
+function Modes.entre(mode: Mode, temps: number): boolean
+	return mode.Retour or (mode.Cle == "Royale" and temps < Modes.Etapes[1].Attente)
+end
+
 -- Robots de la partie pour ce nombre de joueurs, IA comprises (la survie a ses vagues en plus).
-function Modes.effectif(mode: Mode, joueurs: number): number
+function Modes.effectif(mode: Mode, joueurs: number, niveau: number): number
+	if niveau == 0 then
+		return joueurs
+	end
 	local n = math.max(mode.Robots, joueurs)
 	return if mode.Equipes and mode.Cle ~= "Survie" then n + n % 2 else n
 end
@@ -189,6 +214,7 @@ export type Bilan = {
 	Vivants: { boolean }, -- de chaque place
 	Camps: { number }, -- de chaque place
 	Vies: { number }, -- tête et corps qui restent à chaque place
+	Morts: { number }, -- rang de la destruction de chaque place : le plus grand a tenu le plus longtemps
 	Humains: { boolean },
 	Pietons: { boolean }, -- détruit, mais son pilote est à pied : il peut encore remonter dans une épave
 }
@@ -235,7 +261,9 @@ function Modes.juger(mode: Mode, x: Bilan): number?
 	elseif mode.Cle == "Royale" then
 		if pieton then
 			return nil
-		elseif restants <= 1 then
+		elseif restants == 0 then
+			return meilleur(x.Morts) -- le dernier est mort dans la zone, ou tous ensemble
+		elseif restants == 1 then
 			return dernier
 		end
 		-- Plus aucun joueur : inutile d'attendre que les robots en finissent.

@@ -48,10 +48,17 @@ for nom, e in CORPS do
 			local pied = corps:PointToObjectSpace(poses[if cote < 0 then "LeftFoot" else "RightFoot"].Position)
 			assert(pied.Y - 0.15 * e.Y > 4.83, `{nom} : pied à {pied.Y}`)
 			local genou = corps:PointToObjectSpace(poses[if cote < 0 then "LeftLowerLeg" else "RightLowerLeg"] * liens.LeftLowerLeg.Ici)
-			assert(genou.Y > 5.9 and genou.Z < 3.6, `{nom} : genou en {genou}`)
+			assert(genou.Y > 5.9 and genou.Z < 4.5, `{nom} : genou en {genou}`)
+		end
+		-- Un corps ordinaire tient sous la vitre (tools/modeles/modifs.py).
+		if nom ~= "Large" then
+			for piece, place in poses do
+				local p = corps:PointToObjectSpace(place.Position)
+				assert(math.abs(p.X) < 2.6 and p.Y < 10.6 and p.Z > 2.1 and p.Z < 5.6, `{nom} : {piece} traverse la vitre, en {p}`)
+			end
 		end
 		local bassin = corps:PointToObjectSpace(poses.LowerTorso.Position)
-		assert(math.abs(bassin.X) < 0.05 and bassin.Y > 6 and bassin.Z < 3.7, `{nom} : bassin en {bassin}`)
+		assert(math.abs(bassin.X) < 0.05 and bassin.Y > 6 and bassin.Z < 4.6, `{nom} : bassin en {bassin}`)
 	end
 	print(`{nom} : mains à {math.round(pire * 100) / 100} stud des manches au pire`)
 	assert(pire < 0.3, "les mains lâchent les manches")

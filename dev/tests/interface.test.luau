@@ -96,7 +96,7 @@ end })
 ecran.modules[C .. "AnimationController.luau"] = setmetatable({}, { __index = function()
 	return rien
 end })
-ecran.modules[C .. "PosteController.luau"] = { lancer = rien }
+ecran.modules[C .. "ChuteController.luau"] = { tomber = rien, arreter = rien }
 ecran.modules[C .. "VisionController.luau"] = ecran.modules[C .. "AnimationController.luau"]
 ecran.modules[C .. "MembreController.luau"] = setmetatable({ porte = function()
 	return tenu
@@ -126,7 +126,7 @@ end }, { __index = function()
 end })
 
 local envois: { any } = {}
-for _, nom in { "Invoquer", "Partie", "Emote", "Debattre", "PiloteVu", "Carcasse" } do
+for _, nom in { "Invoquer", "Partie", "Vote", "Emote", "Debattre", "PiloteVu", "Carcasse" } do
 	ecran.communs[nom] = ecran.creer("Folder", { Name = nom, FireServer = function(_, ...)
 		table.insert(envois, { nom, ... })
 	end, OnClientEvent = { Connect = rien } })

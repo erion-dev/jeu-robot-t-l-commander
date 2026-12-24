@@ -1,8 +1,9 @@
 """Peintures claires et sans couleur du robot et de ses modifications : le jeu les teinte avec la couleur choisie au garage
 (SurfaceAppearance.Color multiplie l'image, donc une peinture sombre ou orange donnerait une couleur sale).
 
-  python3 tools/modeles/peintures.py          écrit assets/textures/*_Nue_Couleur.png
-  python3 tools/envoyer_modele.py --nues      les envoie sur Roblox
+  python3 tools/modeles/peintures.py            écrit assets/textures/*_Nue_Couleur.png et les versions polies *_Chrome_*.png
+  python3 tools/envoyer_modele.py --nues        les envoie sur Roblox
+  python3 tools/envoyer_modele.py --chromes     celles des couleurs métallisées
 """
 import json, os, struct
 import numpy as np
@@ -66,9 +67,25 @@ def nue(nom, jeu, garde, clair, mecaniques):
     print(f"{nom}_{jeu} : coques {np.median(sortie[(part > 0.9) & (m < 0.5)]):.0f}", f"mécanique {np.median(sortie[m > 0.5]):.0f}" if mecaniques else "")
 
 
+def chrome(nom, jeu):
+    """Version polie, pour l'or et les autres couleurs métallisées : claire, tout en métal, lisse. Joints et rayures restent un peu."""
+    def lire(genre):
+        return np.asarray(Image.open(os.path.join(TEXTURES, f"{nom}_{jeu}_{genre}.png")).convert("L"), np.float32) / 255
+
+    def ecrire(genre, x):
+        Image.fromarray(np.stack([(x * 255).clip(0, 255).astype(np.uint8)] * 3, axis=2)).save(os.path.join(TEXTURES, f"{nom}_{jeu}_Chrome_{genre}.png"))
+    x = lire("Nue_Couleur") / .96
+    ecrire("Couleur", .97 * x ** .5)
+    ecrire("Metal", np.full_like(lire("Metal"), 1))
+    ecrire("Rugosite", .1 + .32 * lire("Rugosite"))
+    print(f"{nom}_{jeu} : version polie")
+
+
 if __name__ == "__main__":
     def patte(p):
         return p.startswith(("D_", "G_"))
     nue("Arachnide", "Tronc", lambda p: not patte(p), 1.45, True)
     nue("Arachnide", "Pattes", patte, 1.45, True)
     nue("Modifs", "Tout", lambda p: True, 1.6, False)
+    for nom, jeu in (("Arachnide", "Tronc"), ("Arachnide", "Pattes"), ("Modifs", "Tout")):
+        chrome(nom, jeu)

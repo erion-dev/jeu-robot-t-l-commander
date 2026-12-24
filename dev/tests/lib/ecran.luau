@@ -41,6 +41,9 @@ local function signal(): any
 	}
 end
 
+-- Lune ne connaît pas la physique : ces valeurs existent pour toutes les pièces.
+local VITESSES: { [string]: boolean } = { AssemblyLinearVelocity = true, AssemblyAngularVelocity = true }
+
 local infos: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 local objet: any = {}
 
@@ -141,6 +144,9 @@ function methodes.SetAttribute(o: any, nom: string, valeur: any)
 		ecran.tirer(o, "AttributeChanged", nom)
 	end
 end
+function methodes.Emit(o: any, _: number)
+	assert(infos[o].Vrai:IsA("ParticleEmitter"))
+end
 function methodes.IsFocused(o: any): boolean
 	return infos[o].Actif == true
 end
@@ -168,6 +174,8 @@ function objet.__index(o: any, cle: string): any
 	end)
 	if ok then
 		return valeur
+	elseif VITESSES[cle] and i.Vrai:IsA("BasePart") then
+		return roblox.Vector3.zero
 	elseif cle == "Position" and i.Vrai:IsA("BasePart") then
 		return o.CFrame.Position
 	end
@@ -185,6 +193,10 @@ function objet.__newindex(o: any, cle: string, valeur: any)
 		if valeur then
 			table.insert(infos[valeur].Enfants, o)
 		end
+		return
+	end
+	if i.Plus[cle] or VITESSES[cle] then
+		i.Valeurs[cle] = valeur
 		return
 	end
 	if valeur == nil then
@@ -205,7 +217,10 @@ end
 -- `plus` : ce que la vraie classe a et que Lune ne sait pas imiter (`{ UserId = 4 }`).
 function ecran.creer(classe: string, plus: any?): any
 	local o = setmetatable({}, objet)
-	infos[o] = { Vrai = roblox.Instance.new(classe :: any), Valeurs = plus or { Name = classe }, Enfants = {}, Signaux = {}, Attributs = {} }
+	infos[o] = { Vrai = roblox.Instance.new(classe :: any), Valeurs = plus or { Name = classe }, Enfants = {}, Signaux = {}, Attributs = {}, Plus = {} }
+	for cle in plus or {} do
+		infos[o].Plus[cle] = true
+	end
 	return o
 end
 
@@ -271,6 +286,19 @@ local env: { [string]: any } = {
 		end
 		return o
 	end },
+	Random = { new = function()
+		return {
+			NextNumber = function(_, a: number, b: number)
+				return a + math.random() * (b - a)
+			end,
+			NextUnitVector = function()
+				local y, t = math.random() * 2 - 1, math.random() * 2 * math.pi
+				local r = math.sqrt(1 - y * y)
+				return roblox.Vector3.new(r * math.cos(t), y, r * math.sin(t))
+			end,
+		}
+	end },
+	PhysicalProperties = roblox.PhysicalProperties,
 	Enum = roblox.Enum, Rect = roblox.Rect, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
 	UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange,
 	TweenInfo = { new = function() return {} end }, RaycastParams = { new = function() return {} end },

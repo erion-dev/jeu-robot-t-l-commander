@@ -238,11 +238,11 @@ function MembreController.patteAutour(moi: Vector3): boolean
 	return false
 end
 
--- L'épave au sol la plus proche de ce point, et sa distance.
-function MembreController.epave(moi: Vector3): (Instance?, number)
+-- L'épave au sol la plus proche de ce point, et sa distance. `sauf` : pas celle du robot de ce nom.
+function MembreController.epave(moi: Vector3, sauf: string?): (Instance?, number)
 	local choix: Instance?, record = nil, math.huge
 	for fiche, vue in vues do
-		if vue.Genre == "Epave" and vue.Place and fiche:GetAttribute("Etat") == "Sol" then
+		if vue.Genre == "Epave" and vue.Place and fiche:GetAttribute("Etat") == "Sol" and not (sauf and fiche:GetAttribute("Robot") == sauf) then
 			local loin = (vue.Place.Position - moi).Magnitude
 			if loin < record then
 				choix, record = fiche, loin

@@ -1,7 +1,8 @@
 --!strict
--- Menu des modes de jeu : choisir le mode, le niveau des robots IA et (dans le hangar) l'arène, puis lancer. Dans une arène, il sert aussi
--- à invoquer ou retirer un robot IA, à arrêter la partie, à rentrer au hangar et à ouvrir les paramètres. Le serveur décide (PartieService).
--- Il s'ouvre par le bouton du haut, par sa touche, ou en traversant le portail bleu au fond du hangar.
+-- Menu du prochain combat : voter pour le mode, l'arène et les robots IA (aucun si on n'en choisit pas), voir les votes des autres, puis
+-- rejoindre la partie. Le combat libre n'a pas besoin de vote : on entre dans l'arène, on y invoque ou retire un robot IA. Le menu sert aussi à
+-- arrêter une partie où l'on est seul, à rentrer au hangar et à ouvrir les paramètres. Le serveur décide (VoteService, PartieService).
+-- Il s'ouvre par le bouton du haut, par sa touche, en traversant le portail bleu au fond du hangar, et tout seul après une partie.
 -- Les boutons du haut de l'écran (jouer, paramètres, retour, aide) ont leur place dans `Habillage.Rangee`.
 
 local ContextActionService = game:GetService("ContextActionService")
@@ -13,6 +14,7 @@ local Difficultes = require(ReplicatedStorage.Shared.Robots.Difficultes)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
 local Modes = require(ReplicatedStorage.Shared.Modes)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
+local Vote = require(ReplicatedStorage.Shared.Vote)
 local DecorController = require(script.Parent.DecorController)
 local Habillage = require(script.Parent.Habillage)
 local PartieController = require(script.Parent.PartieController)
@@ -20,18 +22,20 @@ local PartieVue = require(script.Parent.PartieVue)
 local PreferencesController = require(script.Parent.PreferencesController)
 local ReglagesController = require(script.Parent.ReglagesController)
 local ViseeController = require(script.Parent.ViseeController)
+local VoteController = require(script.Parent.VoteController)
 
 local MenuController = {}
 
 local C, P = Habillage.Couleurs, Habillage.Polices
-local LARGE, HAUT = 700, 386
+local LARGE, HAUT = 700, 416
 local GAUCHE, COLONNE = 20, 318 -- la colonne des modes
 local DROITE, LARGEUR = 354, 326 -- celle des robots, des arènes et du gros bouton
 local PORTAIL = 0.1 -- secondes entre deux regards sur le portail des modes
 local APPROCHE = 34 -- studs : si près du portail d'une arène, on prépare déjà son décor
+local RESULTAT = 5 -- secondes pour lire le résultat d'une partie avant que le vote suivant s'affiche
 local ouvert = false
 local mode = Modes.ParCle.Duel
-local niveau = 2
+local niveau = 0 -- des robots IA ; 0 : sans
 local arenes: { string } = {}
 local arene = ""
 local souris = true -- état du curseur avant l'ouverture
@@ -40,11 +44,10 @@ local boutonMenu: Habillage.Bouton
 local boutonLancer: Habillage.Bouton
 local boutonRetirer: Habillage.Bouton
 local boutonRentrer: Habillage.Bouton
-local consigne: Frame -- dans une arène : la règle du mode, à la place des photos
-local regle: TextLabel
-local nomMode: TextLabel
-local iconeMode: ImageLabel
-local titreArene: TextLabel
+local regle: TextLabel -- du mode choisi
+local avis: TextLabel -- où en est le vote, ou la partie
+local propose = 0 -- quand le résultat d'une partie s'est affiché ; 0 : aucun, -1 : le vote suivant a déjà été montré
+local votes: { [string]: { Case: ImageLabel, Texte: TextLabel, Crans: Frame? } } = {} -- voix de chaque choix, au coin de son bouton
 local choixModes: { [string]: Habillage.Bouton } = {}
 local choixNiveaux: { [number]: Habillage.Bouton } = {}
 local choixArenes: { [string]: Habillage.Bouton } = {}
@@ -57,13 +60,11 @@ local function niveauActuel(): number
 	return if evenement then (evenement:GetAttribute(`Niveau_{DecorController.carte().Nom}`) or 0) :: number else 0
 end
 
--- Partie de l'arène choisie, ou de celle où l'on est : son mode, son état, et si on peut l'arrêter.
-local function partie(): (Modes.Mode?, string, boolean)
-	local ici = DecorController.arene()
-	local f = PartieController.fiche(if ici then nil else arene)
-	local cle = if f then f:GetAttribute("Mode") :: string? else nil
-	if not f or not cle then
-		return nil, "", false
+-- La partie d'ici : son état (nil : rien ne se joue), et ce qu'on peut y faire.
+local function partie(): (string?, boolean, boolean)
+	local f = if DecorController.arene() then PartieController.fiche() else nil
+	if not f or not f:GetAttribute("Mode") then
+		return nil, false, false
 	end
 	local presents = 0
 	for _, j in Players:GetPlayers() do
@@ -71,32 +72,56 @@ local function partie(): (Modes.Mode?, string, boolean)
 			presents += 1
 		end
 	end
-	return Modes.ParCle[cle], (f:GetAttribute("Etat") or "") :: string, ici and (f:GetAttribute("Meneur") == Players.LocalPlayer.UserId or presents <= 1)
+	local seul = presents <= 1
+	local pret = f:GetAttribute("Etat") == "Attente" and not f:GetAttribute("Manque")
+	return f:GetAttribute("Etat") :: string?, pret and (seul or f:GetAttribute("Meneur") == Players.LocalPlayer.UserId), seul
 end
 
-type Geste = "Lancer" | "Invoquer" | "Entrer" | "Commencer" | "Arreter" | "Attendre"
+type Geste = "Voter" | "Rejoindre" | "Invoquer" | "Entrer" | "Commencer" | "Arreter" | "Attendre"
 
 -- Ce que fait le gros bouton en ce moment.
 local function geste(): (Geste, string)
-	local joue, etat, maitre = partie()
-	local ici = DecorController.arene()
-	if joue and etat ~= "Fin" then
-		if not ici then
-			return "Entrer", `REJOINDRE : {PartieVue.majuscules(joue.Nom)}`
-		elseif maitre and etat == "Attente" then
+	local x = VoteController.lire()
+	local etat, commence, seul = partie()
+	if etat and etat ~= "Fin" then
+		if commence then
 			return "Commencer", "COMMENCER MAINTENANT"
-		elseif maitre then
+		elseif seul then
 			return "Arreter", "ARRÊTER LA PARTIE"
 		end
-		return "Attendre", `PARTIE EN COURS : {PartieVue.majuscules(joue.Nom)}`
+		return "Attendre", if etat == "Attente" then "ÇA VA COMMENCER" else "PARTIE EN COURS"
+	elseif x.Etat == "Partie" and x.Mode and (mode.Cle ~= "Libre" or (x.Carte == arene and not DecorController.arene())) then
+		return "Rejoindre", `REJOINDRE : {PartieVue.majuscules(x.Mode.Nom)}`
 	elseif mode.Cle ~= "Libre" then
-		return "Lancer", if joue == mode and ici then "REJOUER" else `LANCER : {PartieVue.majuscules(mode.Nom)}`
-	elseif not ici then
+		local mien = Players.LocalPlayer:GetAttribute("Vote")
+		if mien == Vote.ecrire({ Mode = mode.Cle, Carte = arene, Robots = niveau }) then
+			return "Attendre", "VOTE ENVOYÉ"
+		end
+		return "Voter", if mien then "CHANGER MON VOTE" else `VOTER : {PartieVue.majuscules(mode.Nom)}`
+	elseif not DecorController.arene() then
 		return "Entrer", "ENTRER"
-	elseif joue then
+	elseif etat then
 		return "Attendre", "PARTIE EN COURS"
+	elseif niveau == 0 then
+		return "Attendre", "CHOISIS UN ROBOT IA"
 	end
 	return "Invoquer", `{if niveauActuel() > 0 then "REMPLACER PAR" else "INVOQUER UN ROBOT"} : {PartieVue.majuscules(Difficultes[niveau].Nom)}`
+end
+
+-- La ligne au-dessus du gros bouton ; vrai : c'est un conseil, il se voit.
+local function expliquer(): (string, boolean)
+	local x = VoteController.lire()
+	if x.Etat == "Partie" and x.Mode and x.Carte then
+		local robots = if x.Mode.Cle == "Survie" then "" elseif x.Robots > 0 then ", avec robots IA" else ", sans robots IA"
+		return `{Liste.Cartes[x.Carte].Titre}{robots} · {VoteController.avancee(x.Carte)}`, false
+	elseif mode.Cle == "Libre" then
+		return "Pas de partie : chacun fait ce qu'il veut.", false
+	elseif niveau == 0 and not Modes.possible(mode, #Players:GetPlayers(), niveau) then
+		return "Tu es seul ici : choisis des robots IA pour te battre.", true
+	elseif not x.Reste then
+		return "Le premier vote lance le compte à rebours.", false
+	end
+	return `Fin du vote dans {math.ceil(x.Reste)} s · {x.Votants} vote{if x.Votants > 1 then "s" else ""}`, false
 end
 
 local function rafraichir()
@@ -115,18 +140,25 @@ local function rafraichir()
 	end
 	for i, b in choixNiveaux do
 		b.Choisi.Visible = i == niveau
-		b.Peindre(if i == niveau then Difficultes[i].Couleur else C.Sombre, if i == niveau then 0 else 0.25)
+		b.Peindre(if i ~= niveau then C.Sombre elseif i == 0 then C.Acier else Difficultes[i].Couleur, if i == niveau then 0 else 0.25)
 	end
 	for nom, b in choixArenes do
-		b.Objet.Visible = not ici
-		b.Choisi.Visible = nom == arene
-		b.Texte.TextColor3 = if nom == arene then C.Accent else C.Blanc
+		local oui = nom == arene and not (ici and mode.Cle == "Libre")
+		b.Choisi.Visible = oui
+		b.Texte.TextColor3 = if oui then C.Accent else C.Blanc
 	end
-	titreArene.Text = if ici then "RÈGLE DU JEU" else "ARÈNE"
-	consigne.Visible = ici
+	for cle, x in votes do
+		local n = VoteController.voix(cle:match("^%a+") :: string, cle:match("_(.+)$"))
+		x.Case.Visible = n > 0
+		x.Texte.Text = tostring(n)
+		if x.Crans then
+			x.Crans.Visible = n == 0
+		end
+	end
 	regle.Text = mode.Texte
-	nomMode.Text = PartieVue.majuscules(mode.Nom)
-	Habillage.dessiner(iconeMode, mode.Cle)
+	local dire, conseil = expliquer()
+	avis.Text = dire
+	avis.TextColor3 = if conseil then C.Accent else C.Pale
 	local quoi, texte = geste()
 	boutonLancer.Texte.Text = texte
 	boutonLancer.Peindre(if quoi == "Attendre" then C.Sombre elseif quoi == "Arreter" then C.Rouge else C.Accent)
@@ -141,6 +173,8 @@ function montrer(oui: boolean)
 	ouvert = oui
 	PreferencesController.bloquer("MenuRobot", oui)
 	cadre.Visible = oui
+	VoteController.cacher(oui)
+	PartieController.cacher(oui)
 	ViseeController.liberer(oui)
 	if oui then
 		ContextActionService:BindActionAtPriority("FermerMenuRobot", function(_, etat)
@@ -166,12 +200,14 @@ local function agir()
 	local quoi = geste()
 	if quoi == "Attendre" then
 		return
-	elseif quoi == "Lancer" then
+	elseif quoi == "Voter" then
 		DecorController.preparer(arene)
-		PartieController.demander("Lancer", mode.Cle, niveau, if DecorController.arene() then nil else arene)
+		VoteController.voter(mode.Cle, arene, niveau)
+		return -- on reste voir les votes, puis on rejoint d'ici
+	elseif quoi == "Rejoindre" then
+		VoteController.rejoindre()
 	elseif quoi == "Entrer" then
-		DecorController.preparer(arene)
-		PartieController.demander("Lancer", "Libre", niveau, arene)
+		VoteController.libre(arene)
 	elseif quoi == "Invoquer" then
 		if evenement then
 			evenement:FireServer(niveau)
@@ -200,22 +236,32 @@ local function choix(nom: string, texte: string, x: number, y: number, large: nu
 	return b
 end
 
+-- Le nombre de voix d'un choix, au coin de son bouton. `crans` : sur un petit bouton, il prend la place de ce dessin.
+local function compter(b: Habillage.Bouton, cle: string, crans: Frame?)
+	local case = Habillage.plaque(b.Objet, "Case", if crans then UDim2.new(0.5, -13, 0, 21) else UDim2.new(1, -17, 0, -5), UDim2.fromOffset(if crans then 26 else 24, if crans then 16 else 21), C.Accent)
+	case.Name = "Voix"
+	case.ZIndex = 4
+	case.Visible = false
+	local t = Habillage.centrer(Habillage.texte(case, "", 15, P.Titre, nil, nil, C.Noir))
+	votes[cle] = { Case = case, Texte = t, Crans = crans }
+end
+
 local function ecrire(parent: Instance, texte: string, corps: number, police: Font, x: number, y: number, large: number, haut: number, couleur: Color3?): TextLabel
 	return Habillage.texte(parent, texte, corps, police, UDim2.fromOffset(x, y), UDim2.fromOffset(large, haut), couleur)
 end
 
 local function remplir()
-	Habillage.entete(cadre, "MODES DE JEU", 236, function()
+	Habillage.entete(cadre, "PROCHAIN COMBAT", 300, function()
 		montrer(false)
 	end)
 
-	-- À gauche : les modes. Le combat libre prend toute la largeur.
+	-- À gauche : les modes, puis la règle de celui qu'on a choisi. Le combat libre, hors du vote, prend toute la largeur.
 	for i, m in Modes.Liste do
 		local n = i - 2
 		local moitie = (COLONNE - 8) / 2
 		local libre = m.Cle == "Libre"
-		local large, haut = if libre then COLONNE else moitie, if libre then 52 else 68
-		local b = choix(m.Cle, " ", if libre then GAUCHE else GAUCHE + n % 2 * (moitie + 8), if libre then 60 else 120 + n // 2 * 75, large, haut, m.Cle, function()
+		local large, haut = if libre then COLONNE else moitie, if libre then 52 else 64
+		local b = choix(m.Cle, " ", if libre then GAUCHE else GAUCHE + n % 2 * (moitie + 8), if libre then 60 else 119 + n // 2 * 69, large, haut, m.Cle, function()
 			mode = m
 		end)
 		local icone = b.Icone :: ImageLabel
@@ -226,37 +272,54 @@ local function remplir()
 		nom.TextXAlignment = Enum.TextXAlignment.Left
 		nom.Text = m.Nom
 		Habillage.ajuster(nom, 16)
-		nom.Position = UDim2.fromOffset(46, if libre then 6 else 13)
+		nom.Position = UDim2.fromOffset(46, if libre then 6 else 11)
 		nom.Size = UDim2.fromOffset(reste, 20)
-		Habillage.ajuster(ecrire(b.Objet, m.Resume, 16, P.Texte, 46, if libre then 25 else 33, reste, 18, C.Pale), 16)
+		Habillage.ajuster(ecrire(b.Objet, m.Resume, 16, P.Texte, 46, if libre then 25 else 31, reste, 18, C.Pale), 16)
 		choixModes[m.Cle] = b
+		if not libre then
+			compter(b, `Mode_{m.Cle}`)
+		end
 	end
+	regle = ecrire(cadre, "", 15, P.Texte, GAUCHE + 2, 325, COLONNE - 4, 43, C.Pale)
+	regle.TextWrapped = true
+	regle.TextTruncate = Enum.TextTruncate.None
+	regle.TextYAlignment = Enum.TextYAlignment.Top
+	regle.LineHeight = 0.85 -- deux lignes tiennent
 
-	-- À droite : la force des robots, puis l'arène (dans le hangar) ou la règle du mode (dans une arène).
+	-- À droite : des robots IA ou non, l'arène, où en est le vote, et le bouton qui fait tout.
 	ecrire(cadre, "ROBOTS IA", 16, P.Titre, DROITE, 57, LARGEUR, 18, C.Accent)
-	for i, d in Difficultes do
-		local large = (LARGEUR - 18) / 4
-		local b = choix(d.Nom, d.Nom, DROITE + (i - 1) * (large + 6), 78, large, 40, nil, function()
-			niveau = i
+	local x = DROITE
+	for i, large in { 52, 57, 65, 72, 64 } do
+		local force = i - 1
+		local nom = if force == 0 then "Sans" else Difficultes[force].Nom
+		local b = choix(nom, nom, x, 78, large, 40, nil, function()
+			niveau = force
 		end)
-		b.Texte.TextSize = 16
-		b.Texte.Position = UDim2.fromOffset(2, 4)
-		b.Texte.Size = UDim2.new(1, -4, 0, 18)
-		-- Un cran de plus par niveau.
+		x += large + 4
+		choixNiveaux[force] = b
+		Habillage.ajuster(b.Texte, 16)
+		b.Texte.Position, b.Texte.Size = UDim2.fromOffset(3, 2), UDim2.new(1, -6, 0, 18)
+		-- Un cran de plus par niveau, aucun sans robots.
+		local crans = Instance.new("Frame")
+		crans.Name = "Crans"
+		crans.BackgroundTransparency = 1
+		crans.Position, crans.Size = UDim2.new(0.5, -21, 0, 26), UDim2.fromOffset(42, 4)
+		crans.Parent = b.Objet
+		compter(b, `Robots_{force}`, crans)
 		for n = 1, 4 do
 			local cran = Instance.new("Frame")
 			cran.BorderSizePixel = 0
-			cran.BackgroundColor3 = if n <= i then C.Blanc else C.Noir
-			cran.BackgroundTransparency = if n <= i then 0.1 else 0.55
-			cran.Position = UDim2.new(0.5, (n - 3) * 13 + 1, 0, 26)
-			cran.Size = UDim2.fromOffset(11, 4)
-			cran.Parent = b.Objet
+			cran.BackgroundColor3 = if n <= force then C.Blanc else C.Noir
+			cran.BackgroundTransparency = if n <= force then 0.1 else 0.55
+			cran.Position = UDim2.fromOffset((n - 1) * 11, 0)
+			cran.Size = UDim2.fromOffset(9, 4)
+			cran.Parent = crans
 		end
 	end
-	titreArene = ecrire(cadre, "ARÈNE", 16, P.Titre, DROITE, 124, LARGEUR, 18, C.Accent)
+	ecrire(cadre, "ARÈNE", 16, P.Titre, DROITE, 124, LARGEUR, 18, C.Accent)
 	for i, nom in arenes do
 		local large = (LARGEUR - 16) / 3
-		local b = choix(nom, " ", DROITE + (i - 1) % 3 * (large + 8), 145 + (i - 1) // 3 * 67, large, 60, nil, function()
+		local b = choix(nom, " ", DROITE + (i - 1) % 3 * (large + 8), 145 + (i - 1) // 3 * 66, large, 60, nil, function()
 			arene = nom
 		end)
 		-- La photo remplit le bouton ; son nom est écrit sur le bas, déjà assombri.
@@ -272,31 +335,22 @@ local function remplir()
 		b.Choisi.ImageColor3 = C.Accent
 		b.Choisi.ZIndex = 3
 		choixArenes[nom] = b
+		compter(b, `Carte_{nom}`)
 	end
-	consigne = Instance.new("Frame")
-	consigne.Name = "Consigne"
-	consigne.BackgroundTransparency = 1
-	consigne.Position, consigne.Size = UDim2.fromOffset(DROITE, 145), UDim2.fromOffset(LARGEUR, 127)
-	consigne.Parent = cadre
-	Habillage.plaque(consigne, "Case", UDim2.new(), UDim2.fromScale(1, 1), C.Ligne)
-	iconeMode = Habillage.icone(consigne, "Duel", UDim2.fromOffset(48, 62), 60, C.Accent)
-	nomMode = ecrire(consigne, "", 21, P.Choc, 94, 14, LARGEUR - 106, 24)
-	regle = ecrire(consigne, "", 18, P.Texte, 94, 42, LARGEUR - 106, 78, C.Pale)
-	regle.TextWrapped = true
-	regle.TextYAlignment = Enum.TextYAlignment.Top
-	regle.TextTruncate = Enum.TextTruncate.None
-	boutonLancer = Habillage.bouton(cadre, "Lancer", " ", UDim2.fromOffset(DROITE, 281), UDim2.fromOffset(LARGEUR, 50), C.Accent)
+	avis = Habillage.centrer(ecrire(cadre, "", 16, P.Gras, DROITE, 279, LARGEUR, 20, C.Pale))
+	Habillage.ajuster(avis, 16)
+	boutonLancer = Habillage.bouton(cadre, "Lancer", " ", UDim2.fromOffset(DROITE, 304), UDim2.fromOffset(LARGEUR, 56), C.Accent)
 	boutonLancer.Texte.FontFace = P.Choc
 	boutonLancer.Texte.TextSize = 21
 	boutonLancer.Texte.Position, boutonLancer.Texte.Size = UDim2.fromOffset(26, 0), UDim2.new(1, -52, 1, -3)
-	for _, x in { 12, LARGEUR - 24 } do -- deux bandes de chantier : c'est le bouton qui démarre tout
-		local bande = Habillage.danger(boutonLancer.Objet, UDim2.fromOffset(x, 11), UDim2.fromOffset(12, 26), C.Noir, 12)
+	for _, cote in { 12, LARGEUR - 24 } do -- deux bandes de chantier : c'est le bouton qui démarre tout
+		local bande = Habillage.danger(boutonLancer.Objet, UDim2.fromOffset(cote, 14), UDim2.fromOffset(12, 26), C.Noir, 12)
 		bande.ImageTransparency = 0.45
 	end
 	boutonLancer.Objet.Activated:Connect(agir)
 
 	-- En bas : le reste.
-	local bas = 341
+	local bas = 372
 	local parametres = Habillage.bouton(cadre, "Parametres", "Paramètres", UDim2.fromOffset(GAUCHE, bas), UDim2.fromOffset(145, 30), C.Sombre, "Reglages")
 	parametres.Objet.Activated:Connect(function()
 		montrer(false)
@@ -372,6 +426,20 @@ local function guetter()
 	end
 end
 
+-- Une partie finit, le vote suivant est déjà lancé : on lit le résultat, puis le menu s'ouvre une fois. Le fermer suffit pour ne pas voter.
+local function enchainer()
+	if partie() ~= "Fin" then
+		propose = 0
+	elseif propose == 0 then
+		propose = os.clock()
+	elseif ouvert then
+		propose = -1
+	elseif propose > 0 and os.clock() - propose > RESULTAT and not PreferencesController.bloque() then
+		propose = -1
+		montrer(true)
+	end
+end
+
 function MenuController.demarrer()
 	for _, nom in Liste.Ordre do
 		if nom ~= Liste.Accueil then
@@ -388,11 +456,22 @@ function MenuController.demarrer()
 		rafraichir()
 	end)
 	PartieController.surChangement(function()
-		-- Le menu montre d'abord le mode qui se joue ici.
-		local joue = partie()
-		if joue and DecorController.arene() and not ouvert then
-			mode = joue
+		if ouvert and partie() == "Compte" then
+			montrer(false) -- ça commence
 		end
+		rafraichir()
+	end)
+	PartieController.surVoter(function()
+		montrer(true)
+	end)
+	VoteController.surOuvrir(function()
+		if mode.Cle == "Libre" then
+			mode = Modes.ParCle.Duel
+		end
+		montrer(true)
+	end)
+	VoteController.surChangement(function()
+		enchainer()
 		rafraichir()
 	end)
 	task.spawn(function()
@@ -404,8 +483,6 @@ function MenuController.demarrer()
 	PreferencesController.lier("Invoquer", function(etat)
 		if etat ~= Enum.UserInputState.Begin or PreferencesController.pris("MenuRobot") then
 			return nil
-		elseif PartieController.finie() and not ouvert then
-			PartieController.rejouer()
 		else
 			montrer(not ouvert)
 		end

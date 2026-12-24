@@ -13,14 +13,19 @@ local Combat = {
 	TeteExposee = 1.5,
 	-- Laser : il chauffe (lumière sur le canon), puis tire une salve, au choix du pilote.
 	Chauffe = 0.45,
-	Rafale = { Degats = { Tete = 6, Corps = 7, Patte = 7 }, Poussee = 2.6 }, -- `Poussee` : le robot touché recule à chaque tir
-	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2 }, Poussee = 0.8 }, -- 1,8 seconde
+	Rafale = { Degats = { Tete = 6, Corps = 7, Patte = 7, Vitre = 9 }, Poussee = 2.6 }, -- `Poussee` : le robot touché recule à chaque tir
+	Continu = { Coups = 18, Ecart = 0.1, Degats = { Tete = 1.7, Corps = 2, Patte = 2, Vitre = 2.4 }, Poussee = 0.8 }, -- 1,8 seconde
 	PorteeContinu = 140,
 	-- Écraser un robot en retombant : `Direct` dessus, `Onde` autour du point de chute.
 	ChuteMin = 7.5, -- hauteur minimum : un saut simple (5 studs) ne suffit pas, il faut voler
-	Direct = { Rayon = 5.5, Tete = 20, Corps = 16, Choc = 40 },
+	Direct = { Rayon = 5.5, Tete = 20, Corps = 16, Vitre = 24, Choc = 40 },
 	Onde = { Rayon = 11, Corps = 7, Patte = 12, Choc = 22, Poussee = 14 },
-	Coup = { Tete = 5, Corps = 11, Patte = 14 }, -- une série de trois sur la même patte l'arrache
+	Coup = { Tete = 5, Corps = 11, Patte = 14, Vitre = 15 }, -- une série de trois sur la même patte l'arrache
+	-- La vitre autour du pilote, à l'arrière (un robot IA n'en a pas). Brisée, le pilote est à découvert : un coup, un tir ou un choc de ce
+	-- côté le tue, et une pince l'attrape dans son siège. Le robot reste alors là, vide : une épave qui a toutes ses pattes.
+	-- `Charge` : percuté de ce côté ; `Prise`, `Large` : jusqu'où la pince l'attrape ; `Repit` : secondes où rien ne lui arrive, une fois la
+	-- vitre brisée : la même salve ne le tue jamais.
+	Vitre = { Vie = 50, Charge = 16, Prise = 12.5, Large = 4.4, Repit = 0.7 },
 	DegatsArrachee = 8, -- au corps, quand une patte part
 	-- Garde : les pinces levées devant, ou au-dessus en regardant vers le haut, arrêtent presque tout, sauf une prise.
 	SiteHaut = 0.4, -- regard (radians) à partir duquel la garde passe au-dessus
@@ -73,7 +78,7 @@ local Combat = {
 		Rayon = 26,
 		Reste = 0.3, -- part des dégâts au bord
 		Parade = 0.45, -- la garde n'en arrête que la moitié
-		Degats = { Tete = 105, Corps = 80, Patte = 45 },
+		Degats = { Tete = 105, Corps = 80, Patte = 45, Vitre = 60 },
 		Choc = 80,
 		Poussee = 22,
 	},
@@ -84,7 +89,8 @@ local Combat = {
 	Remise = { Vie = 30, Portee = 10, Pause = 0.45 }, -- `Pause` : secondes sans pouvoir frapper
 	-- Épave dans laquelle un pilote à pied remonte (à moins de `Portee`) : juste assez de vie pour rejouer un peu. Il lui faut `Pattes`
 	-- pattes et tenir debout : s'il en manque, elle reprend celles qui traînent autour. Détruite, elle explose pour de bon et ne rapporte rien.
-	Carcasse = { Tete = 45, Corps = 45, Patte = 24, Bouclier = 50, Pattes = 4, Portee = 9, Autour = 16, Protection = 3 },
+	-- Elle n'a pas de bouclier. La sienne n'est prête que `Sienne` secondes après en être sorti ; celle d'un autre, tout de suite.
+	Carcasse = { Tete = 45, Corps = 45, Patte = 24, Pattes = 4, Portee = 9, Autour = 16, Protection = 3, Sienne = 7 },
 	Retour = 5, -- secondes avant qu'un robot IA détruit soit remplacé
 	Protection = 3,
 	HauteurBouche = 4.4, -- au-dessus du centre de la racine
@@ -220,10 +226,14 @@ function Combat.explosion(distance: number): number
 	return 1 - (1 - g.Reste) * math.clamp((distance - g.Plein) / (g.Rayon - g.Plein), 0, 1)
 end
 
--- Partie visée par les pinces selon le regard (radians, vers le haut) et la distance de l'adversaire.
+-- Partie visée par les pinces selon le regard (radians, vers le haut) et la distance de l'adversaire. `dos` : d'où vient le coup s'il a un
+-- pilote sous sa vitre, de -1 (de face) à 1 (dans son dos) ; de face, la tête la cache presque.
 local OEIL = 7.4
-function Combat.zone(site: number, distance: number): "Tete" | "Corps" | "Patte"
+function Combat.zone(site: number, distance: number, dos: number?): "Tete" | "Corps" | "Patte" | "Vitre"
 	local hauteur = OEIL + math.tan(math.clamp(site, -1.4, 1.4)) * distance
+	if dos and hauteur > (if dos > 0.35 then 5.2 elseif dos > -0.35 then 8.2 else 9.4) then
+		return "Vitre"
+	end
 	return if hauteur > 6.5 then "Tete" elseif hauteur > 3.4 then "Corps" else "Patte"
 end
 
@@ -237,7 +247,7 @@ end
 
 -- Regard qui vise une partie (robot IA).
 function Combat.site(zone: string, distance: number): number
-	local hauteur = if zone == "Tete" then 7.6 elseif zone == "Corps" then 5 else 1.5
+	local hauteur = if zone == "Vitre" then 9.8 elseif zone == "Tete" then 7.6 elseif zone == "Corps" then 5 else 1.5
 	return math.atan2(hauteur - OEIL, math.max(distance, 1))
 end
 

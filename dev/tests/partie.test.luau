@@ -2,7 +2,7 @@
 	Modes de jeu : les règles d'abord, puis des parties entières sur un faux serveur (lib/serveur) avec les vrais services, un joueur qui
 	se bat vraiment et des robots IA. Chaque partie doit commencer, se jouer sans erreur, donner un gagnant, puis rendre l'arène libre.
 	  lune run dev/tests/partie.test.luau                     les règles, puis tous les modes sur l'arène
-	  lune run dev/tests/partie.test.luau Royale Abysses 2    un mode, une carte, deux joueurs ; Passages : arrivées, départs, demandes absurdes ;
+	  lune run dev/tests/partie.test.luau Royale Abysses 2    un mode, une carte, deux joueurs (puis, au choix : graine, niveau des robots IA, 0 sans) ; Passages : arrivées, départs, demandes absurdes ;
 	                                                       Elans : le dash d'un joueur, vu par le serveur ; Pilotes : éjectés, attrapés, lancés
 ]]
 
@@ -14,6 +14,7 @@ math.randomseed(tonumber(process.args[4] or "") or 3)
 
 local PLAT = Vector3.new(1, 0, 1)
 local choisi, nomCarte, combien = process.args[1], process.args[2] or "Arene", tonumber(process.args[3] or "") or 1
+local force = tonumber(process.args[5] or "") or 2 -- des robots IA ; 0 : sans
 
 serveur.garder(nomCarte)
 local Modes = serveur.charger("src/shared/Modes.luau")
@@ -26,7 +27,9 @@ do
 	for _, mode in Modes.Liste do
 		assert(#mode.Resume <= 40 and #mode.Texte <= 110, mode.Nom)
 		for joueurs = 1, 12 do
-			local n = Modes.effectif(mode, math.min(joueurs, Modes.joueurs(mode)))
+			assert(Modes.effectif(mode, joueurs, 0) == joueurs, "des robots IA que personne n'a demandés")
+			assert(Modes.possible(mode, joueurs, 0) == (joueurs > 1 or mode.Cle == "Survie") and Modes.possible(mode, joueurs, 1))
+			local n = Modes.effectif(mode, math.min(joueurs, Modes.joueurs(mode)), 2)
 			assert(n <= Modes.Maximum, `{mode.Nom} : {n} robots`)
 			local camps = { [0] = 0, 0, 0 }
 			for i = 1, n do
@@ -120,7 +123,7 @@ do
 		local n = #x.Vivants
 		return Modes.juger(Modes.ParCle[cle], {
 			Temps = x.Temps or 10, Scores = x.Scores or { 0, 0 }, Points = x.Points or table.create(n, 0), Vivants = x.Vivants, Camps = x.Camps or table.create(n, 0),
-			Vies = x.Vies or table.create(n, 200), Humains = x.Humains or table.create(n, true), Pietons = x.Pietons or {},
+			Vies = x.Vies or table.create(n, 200), Humains = x.Humains or table.create(n, true), Pietons = x.Pietons or {}, Morts = x.Morts or table.create(n, 0),
 		})
 	end
 	assert(juger("Duel", { Vivants = { true, true }, Camps = { 1, 2 } }) == nil)
@@ -131,6 +134,7 @@ do
 	assert(juger("Equipes", { Vivants = { true, true }, Camps = { 1, 2 }, Scores = { 3, 3 }, Temps = 1e3 }) == 0)
 	assert(juger("Royale", { Vivants = { true, true, false } }) == nil)
 	assert(juger("Royale", { Vivants = { false, true, false } }) == 2)
+	assert(juger("Royale", { Vivants = { false, false, false }, Morts = { 2, 3, 1 } }) == 2)
 	assert(juger("Royale", { Vivants = { false, true, true }, Humains = { true, false, false }, Vies = { 0, 50, 90 } }) == 3)
 	assert(juger("Chacun", { Vivants = { true, true }, Points = { 6, 2 } }) == 1)
 	assert(juger("Survie", { Vivants = { true, false }, Camps = { 1, 2 } }) == 1)
@@ -148,6 +152,7 @@ serveur.lancer()
 serveur.avancer(1)
 local Conduite = serveur.charger("src/shared/Robots/Conduite.luau")
 local CombatService = serveur.charger("src/server/Services/CombatService.luau")
+local PartieService = serveur.charger("src/server/Services/PartieService.luau")
 -- Chaque robot de joueur a des modifications tirées au hasard, comme au garage.
 local Modifs = serveur.charger("src/shared/Robots/Modifs.luau")
 serveur.charger("src/server/Services/PreferencesService.luau").robot = function()
@@ -312,14 +317,14 @@ for _, mode in Modes.Liste do
 	end
 	local depart = serveur.temps
 	solide = mode.Cle == "Survie"
-	serveur.envoyer(joueurs[1], "Partie", "Lancer", mode.Cle, 2)
+	assert(PartieService.lancer(mode.Cle, nomCarte, force))
 	serveur.avancer(0.2)
 	sain(mode.Nom)
 	assert(etat() == "Attente" and fiche:GetAttribute("Mode") == mode.Cle, `{mode.Nom} : {etat()}`)
 	serveur.avancer(3.4)
 	sain(mode.Nom)
 	assert(etat() == "Compte", `{mode.Nom} : pas de compte à rebours ({etat()})`)
-	local attendus = if mode.Cle == "Survie" then combien + #Modes.vague(1, 2, combien) else Modes.effectif(mode, math.min(combien, Modes.joueurs(mode)))
+	local attendus = if mode.Cle == "Survie" then combien + #Modes.vague(1, 2, combien) else Modes.effectif(mode, math.min(combien, Modes.joueurs(mode)), force)
 	assert(#serveur.robots() == attendus, `{mode.Nom} : {#serveur.robots()} robots au lieu de {attendus}`)
 	-- Immobiles et intouchables avant le départ.
 	local places = {}
@@ -735,21 +740,20 @@ if not choisi or choisi == "Tous" or choisi == "Passages" then
 		return serveur.monde:FindFirstChild("Robots"):FindFirstChild(`Robot_{j.UserId}`)
 	end
 	local un = joueurs[1]
-	-- Demandes absurdes : rien ne se lance, rien ne casse.
-	for _, x in { { "Rien" }, { 4 }, { {} }, { "Lancer", "Rien", 2 }, { "Lancer", {}, {}, {} }, { "Lancer", "Duel", 0 / 0, "Hangar" }, { "Rejouer" }, { "Commencer" }, { "Arreter" } } do
+	local function lancer(cle: string, niveau: number)
+		assert(PartieService.lancer(cle, nomCarte, niveau), `{cle} refusé`)
+	end
+	-- Demandes absurdes : rien ne se lance, rien ne casse. Seul le vote lance une partie.
+	for _, x in { { "Rien" }, { 4 }, { {} }, { "Lancer", "Duel", 2 }, { "Lancer", {}, {}, {} }, { "Rejouer" }, { "Commencer" }, { "Arreter" } } do
 		serveur.envoyer(un, "Partie", table.unpack(x))
 		serveur.avancer(0.7)
-		if etat() then
-			assert(x[2] == "Duel" and fiche:GetAttribute("Niveau") == 2, "une demande absurde lance une partie")
-			serveur.envoyer(un, "Partie", "Arreter")
-			serveur.avancer(0.7)
-		end
+		assert(etat() == nil, "une demande absurde lance une partie")
 	end
 	sain("demandes")
-	assert(etat() == nil)
+	assert(not PartieService.lancer("Libre", nomCarte, 2) and not PartieService.lancer("Duel", "Hangar", 2) and not PartieService.lancer("Rien", nomCarte, 2))
 
 	-- Équipes : quelqu'un arrive, il prend la place d'un robot IA et le camp opposé ; il repart, un robot IA revient.
-	serveur.envoyer(un, "Partie", "Lancer", "Equipes", 1)
+	lancer("Equipes", 1)
 	serveur.avancer(9)
 	assert(etat() == "Jeu", etat())
 	assert(#serveur.robots() <= 6 and mien(un))
@@ -761,38 +765,70 @@ if not choisi or choisi == "Tous" or choisi == "Passages" then
 	sain("arrivée en pleine partie")
 	assert(mien(deux) and (combien > 1 or mien(deux):GetAttribute("Equipe") == 3 - mien(un):GetAttribute("Equipe")), "il devait aller en face")
 	assert(fiche:GetAttribute("Total") == 6 and fiche:GetAttribute(`Camp_{deux.UserId}`) ~= nil)
-	-- Il ne peut pas arrêter la partie de l'autre ; le meneur, si.
+	-- Il ne peut pas arrêter la partie de l'autre ; celui qui est seul, si.
 	serveur.envoyer(deux, "Partie", "Arreter")
 	serveur.avancer(0.7)
 	assert(etat() == "Jeu", "n'importe qui arrête la partie")
 	Cartes.aller(deux, Liste.Accueil)
 	serveur.avancer(1)
 	assert(not mien(deux) and fiche:GetAttribute("Total") == 6 and fiche:GetAttribute(`Camp_{deux.UserId}`) == nil)
-	serveur.envoyer(un, "Partie", "Arreter")
-	serveur.avancer(1)
-	sain("arrêt")
-	assert(etat() == nil and #serveur.robots() == #joueurs - 1, `{#serveur.robots()} robots après l'arrêt`)
+	local function arreter(quand: string)
+		for _, j in joueurs do
+			if j ~= un and j:GetAttribute("Carte") == nomCarte then
+				Cartes.aller(j, Liste.Accueil)
+			end
+		end
+		serveur.avancer(0.7)
+		serveur.envoyer(un, "Partie", "Arreter")
+		serveur.avancer(1)
+		sain(quand)
+		assert(etat() == nil, `{quand} : {etat()}`)
+	end
+	for _, j in joueurs do
+		if j ~= un and j ~= deux then
+			Cartes.aller(j, Liste.Accueil)
+		end
+	end
+	arreter("arrêt")
+	assert(#serveur.robots() == 1, `{#serveur.robots()} robots après l'arrêt`)
 
-	-- Battle royale : arriver trop tard, c'est regarder.
-	serveur.envoyer(un, "Partie", "Lancer", "Royale", 1)
+	-- Battle royale : au début on prend une place ; après, on regarde. Qui a quitté la partie ne revient pas avec une autre vie.
+	lancer("Royale", 1)
 	serveur.avancer(0.7)
 	serveur.envoyer(un, "Partie", "Commencer")
 	serveur.avancer(5)
 	assert(etat() == "Jeu", etat())
 	Cartes.aller(deux, nomCarte)
 	serveur.avancer(1)
-	assert(not mien(deux), "il ne devait pas avoir de robot")
-	serveur.envoyer(un, "Partie", "Arreter")
+	sain("arrivée au début du battle royale")
+	assert(mien(deux) and fiche:GetAttribute(`Camp_{deux.UserId}`) == 0 and fiche:GetAttribute("Total") == 8, "il devait entrer dans la partie")
+	Cartes.aller(deux, Liste.Accueil)
+	serveur.avancer(1)
+	Cartes.aller(deux, nomCarte)
+	serveur.avancer(1)
+	assert(not mien(deux), "il revient avec une autre vie")
+	arreter("arrêt du battle royale")
+	lancer("Royale", 1)
+	serveur.avancer(0.7)
+	serveur.envoyer(un, "Partie", "Commencer")
+	serveur.avancer(4 + Modes.Etapes[1].Attente)
+	if etat() == "Jeu" then
+		Cartes.aller(deux, nomCarte)
+		serveur.avancer(1)
+		assert(not mien(deux), "il ne devait pas avoir de robot : la zone bouge déjà")
+	end
+	arreter("arrêt du battle royale en route")
+	Cartes.aller(deux, nomCarte)
 	serveur.avancer(1)
 	assert(mien(deux) and mien(un), "l'arène libre rend un robot à chacun")
 
-	-- Duel entre deux joueurs : l'un s'en va, l'autre gagne ; puis la revanche ; puis plus personne.
+	-- Duel entre deux joueurs : l'un s'en va, l'autre gagne ; puis la revanche.
 	for _, j in table.clone(joueurs) do
 		if j ~= un and j ~= deux then
 			serveur.sortir(table.remove(joueurs, table.find(joueurs, j)))
 		end
 	end
-	serveur.envoyer(un, "Partie", "Lancer", "Duel", 1)
+	lancer("Duel", 0)
 	serveur.avancer(4)
 	assert(#serveur.robots() == 2 and mien(un) and mien(deux), "duel entre joueurs")
 	serveur.avancer(5)
@@ -800,10 +836,70 @@ if not choisi or choisi == "Tous" or choisi == "Passages" then
 	Cartes.aller(deux, Liste.Accueil)
 	serveur.avancer(0.5)
 	assert(etat() == "Fin" and fiche:GetAttribute("Gagnant") == "1" and un:FindFirstChild("leaderstats"):FindFirstChild("Victoires").Value > 0, "abandon")
-	serveur.envoyer(un, "Partie", "Rejouer")
-	serveur.avancer(4)
-	sain("revanche")
-	assert(etat() == "Compte" and #serveur.robots() == 2, `revanche : {etat()}`)
+
+	-- Sans robots IA, seul : on attend quelqu'un, la partie part quand il arrive. S'il s'en va, elle s'arrête d'elle-même.
+	lancer("Chacun", 0)
+	serveur.avancer(Modes.Attente + 6)
+	assert(etat() == "Attente" and fiche:GetAttribute("Manque") and #serveur.robots() == 1, `seul : {etat()}`)
+	Cartes.aller(deux, nomCarte)
+	serveur.avancer(0.5)
+	assert(etat() == "Attente" and not fiche:GetAttribute("Manque"), "il ne manque plus personne")
+	serveur.avancer(8)
+	sain("partie sans robots")
+	assert(etat() == "Jeu" and #serveur.robots() == 2 and fiche:GetAttribute("Total") == 2, `{etat()}, {#serveur.robots()} robots`)
+	Cartes.aller(deux, Liste.Accueil)
+	serveur.avancer(1)
+	assert(etat() == "Jeu" and fiche:GetAttribute("Manque") and #serveur.robots() == 1, "un robot IA a pris sa place, ou la partie s'arrête sans attendre")
+	Cartes.aller(deux, nomCarte)
+	serveur.avancer(1)
+	assert(etat() == "Jeu" and not fiche:GetAttribute("Manque") and mien(deux), "il ne peut pas revenir")
+	Cartes.aller(deux, Liste.Accueil)
+	serveur.avancer(Modes.Desert + 1)
+	sain("plus d'adversaire")
+	assert(etat() == "Fin" and fiche:GetAttribute("Gagnant") == `Robot_{un.UserId}`, `{etat()} {fiche:GetAttribute("Gagnant")}`)
+	-- Personne ne vient jamais : la partie s'en va, l'arène se libère.
+	lancer("Equipes", 0)
+	serveur.avancer(Modes.Attente + Modes.Patience + 2)
+	assert(etat() == nil and mien(un), `toujours là : {etat()}`)
+
+	-- Seul en duel contre un robot IA : quelqu'un arrive, il prend sa place à la manche suivante.
+	lancer("Duel", 1)
+	serveur.avancer(Modes.Attente + 5)
+	assert(etat() == "Jeu" and #serveur.robots() == 2, etat())
+	Cartes.aller(deux, nomCarte)
+	serveur.avancer(1)
+	assert(not mien(deux), "il coupe la manche")
+	local devant = nil
+	for _, m in serveur.robots() do
+		devant = if m ~= mien(un) then m else devant
+	end
+	CombatService.user(devant, 1e4)
+	serveur.avancer(Modes.Pause + 1.5)
+	sain("relève")
+	assert(etat() == "Compte" and mien(deux) and #serveur.robots() == 2 and fiche:GetAttribute("Titre2") == "Tardif", `{etat()}, {fiche:GetAttribute("Titre2")}`)
+	Cartes.aller(deux, Liste.Accueil)
+	serveur.avancer(Modes.Fin + 2)
+
+	-- Personne dans l'arène : la partie attend un peu, puis ne reste pas pour rien.
+	Cartes.aller(un, Liste.Accueil)
+	serveur.avancer(1)
+	lancer("Survie", 0)
+	serveur.avancer(Modes.Attente + 5)
+	assert(etat() == "Attente", "elle n'attend personne")
+	Cartes.aller(un, nomCarte)
+	serveur.avancer(1)
+	assert(etat() == "Attente", "elle part avant qu'il soit installé")
+	serveur.avancer(8)
+	assert(etat() == "Jeu" and #serveur.robots() == 1 + #Modes.vague(1, 2, 1), `survie : {etat()}, {#serveur.robots()} robots`)
+	arreter("survie")
+	Cartes.aller(un, Liste.Accueil)
+	serveur.avancer(1)
+	lancer("Duel", 2)
+	serveur.avancer(60)
+	assert(etat() == nil, "une partie vide reste ouverte")
+	Cartes.aller(un, nomCarte)
+	serveur.avancer(1)
+
 	serveur.sortir(un)
 	table.remove(joueurs, table.find(joueurs, un))
 	serveur.avancer(3)

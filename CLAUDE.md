@@ -28,7 +28,7 @@
 - Animation calculée sur chaque écran (`Demarche`, `Cinematique` : purs) ; le serveur n'a que la `Racine`
   invisible. Réglages dans `Arachnide.luau`.
 - Tests (`lune run`) : `dev/tests/demarche.test.luau`, `assemblage.test.luau`, `combat.test.luau`, `gestes.test.luau`, `cartes.test.luau`,
-  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
+  `murs.test.luau`, `reglages.test.luau`, `viseur.test.luau`, `menu.test.luau`, `film.test.luau`, `cinematique.test.luau`, `entree.test.luau`, `arrivee.test.luau`, `partie.test.luau`, `modes.test.luau`, `interface.test.luau`, `pilote.test.luau`, `emotes.test.luau`, `garage.test.luau`, `voyage.test.luau`, `pieces.test.luau`, `carcasse.test.luau`, `vitre.test.luau`, `chute.test.luau`, `vote.test.luau` et `chasse.test.luau`. `dev/tests/lib/load` charge un module du jeu hors de Roblox ; `lib/faux` lui donne un faux monde (corps, physique, rayons).
   Aperçu animé sans Studio : voir l'en-tête de `tools/modeles/apercu.py`.
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
@@ -48,7 +48,7 @@
   cas rares ne sortent qu'une fois sur des milliers. Deux règles en viennent : un corps bien placé ne prend jamais une sortie plus lointaine que son pas (elle est de l'autre côté du mur), et un
   robot qui retombe entre deux murs trop proches reste posé dessus (`Conduite`).
 - `Eau` : carte sous l'eau (`Turbo.Eau` : sauts plus hauts et chutes plus lentes ; lumière, reflets et bulles par `DecorController.noyer`). Décor des abysses : `tools/modeles/abysse.py`, puis
-  `envoyer_modele.py Abysse`.
+  `envoyer_modele.py Abysse`. Ce qui nage (baleine, poissons) et leurs queues : `Cartes/Nage.luau` (pur). Dans `Plan`, une « Queue » se pose juste après son corps.
 - `Carte.Zone` : centre du cercle à tenir (mode Roi de la zone), libre sur 10 studs. Il faut au moins 12 places pour poser des robots (départs et largages). Vérifié par `partie.test`.
 - `Plafond` : carte fermée (les armes tombent de plus bas). Lampe `Tube`, `Clignote` : tube lumineux, en fin de vie ; `Bloc.Reflet` : flaque ; `Ambiance.Son` : bruit de fond (un nom de `Sons`).
 - Hauteurs (testées) : un robot passe par-dessus jusqu'à 2,6 studs (`Plan.Marche`) ; un abri fait 4,6 ou plus (`Plan.Couvert`) ; rien entre les deux.
@@ -81,13 +81,18 @@
 ## Pilote
 - Dans une arène, on est dans son robot (attribut `Poste` : siège et manches de `modifs.py`), et on ne le quitte que détruit. `PosteController` assoit le personnage de chaque joueur
   sur chaque écran (`Pilote.asseoir`, pur : mains sur les manches, quel que soit le corps) ; le serveur, lui, le garde ancré au bord. La télécommande ne sert plus qu'à la cinématique.
+- Vitre (`Combat.Vitre`, attribut `Vitre` du robot, pièces `Vitre_*` de `modifs.py`) : elle entoure le pilote et se vise comme une patte. Cassée, tout ce qui touche à cet endroit tue le
+  pilote dans son robot, et une pince vide l'en sort ; le robot reste là, vide. Une seule attaque ne casse pas la vitre et ne tue pas (`Repit`). `vitre.test`.
 - Robot détruit : le pilote en est éjecté et marche dans l'arène, sans courir ; son dash y revient toutes les 5 s seulement, sinon il serait irrattrapable (`PiloteService`, attributs en tête du
   fichier). N'importe quelle pince peut l'attraper, le balancer et le lancer sans le blesser ; il peut se débattre. `SortieController` : notre écran donne seulement sa vitesse à notre corps.
 - Choix de l'utilisateur : son robot neuf ne vient que quand le robot qui l'a fait sortir (attribut `Chasseur`, un nom qui survit à ses robots) l'a tué, d'un seul coup, de n'importe quelle
-  façon dont un robot blesse. Toute nouvelle attaque doit donc appeler `PiloteService.faucher` (dans `CombatService` : `ligne`, `souffler`). Si plus personne ne peut le tuer (chasseur détruit
+  façon dont un robot blesse : aussi piétiné par un robot qui marche (`Pilote.Pietine`), ou lancé trop fort contre quelque chose (`Pilote.Fracasse`). Toute nouvelle attaque doit donc appeler `PiloteService.faucher` (dans `CombatService` : `ligne`, `souffler`). Si plus personne ne peut le tuer (chasseur détruit
   ou parti, robot détruit tout seul), le robot neuf vient en 8 s. Modes à une vie : 30 s à pied au plus, puis il regarde. Un robot IA chasse sa victime, en courant même au niveau facile.
+- Chute et mort : `ChuteController` remplace le corps, sur chaque écran, par un double articulé (`Film/Poupee`, pur ; `Double`) que la physique fait tomber ; mort, il reste au sol. Le vrai
+  personnage est caché et le suit. `Sang` : gouttes, taches et flaque, dessinées et sans gore ; réglage « Sang quand un joueur est tué ». Roblox demande de déclarer le sang dans le questionnaire
+  de l'expérience (Maturity & Compliance) : à refaire si le sang change. `chute.test`.
 - Carcasse : à pied, près d'une épave, G (croix bas ; PILOTER au doigt) la remet en marche (`RobotService`, événement `Carcasse`) : mêmes pièces, mêmes couleurs, au moins 4 pattes (reprises
-  autour s'il en manque), peu de vie (`Combat.Carcasse`), attribut `Carcasse`, elle fume. Détruite, elle explose pour de bon et ne rapporte ni point ni série. C'est aussi la seule façon de
+  autour s'il en manque), peu de vie et pas de bouclier (`Combat.Carcasse`), la sienne seulement 7 s après en être sorti (`Sienne`), attribut `Carcasse`, elle fume. Détruite, elle explose pour de bon et ne rapporte ni point ni série. C'est aussi la seule façon de
   revenir dans un mode à une vie (`Pietons` dans `Modes.juger`). L'épave d'un pilote encore à pied ne disparaît pas toute seule. Les robots IA n'en prennent pas.
 - Tests : `pilote.test` (poses, mains, pince), `partie.test Pilotes <carte>` (éjections, prises, lancers et émotes par les vrais services), `carcasse.test` (qui tue, comment, quand
   vient le robot neuf, la carcasse), `chasse.test <carte>` (chaque niveau de robot IA rattrape un fuyard).
@@ -96,7 +101,8 @@
 - `Modifs` (pur) : ce qu'on monte (outil de chaque bras, canon, turbos, blindage), ce que ça change, et les couleurs (coque, mécanique, lumières). Chaque pièce a un plus et un moins ;
   tout est gratuit. Le choix est un texte (`ecrire`, `lire` : toujours valide) dans l'attribut `Equipement` du robot ; l'outil de chaque patte est dans `Outils`, car une patte arrachée
   garde le sien. Une patte reprise à un autre robot reste exactement la sienne : outil, blindage, couleurs (attribut `Patte<i>` : l'équipement d'où elle vient ; `pieces.test`). Un outil ne saisit rien : sans pince, on n'arrache pas. Nouvelle pièce : à la fin des listes, avec sa forme dans `modifs.py`, son icône et son texte.
-- Formes : `python3 tools/modeles/modifs.py` puis `envoyer_modele.py Modifs`. `RobotPieces` les monte. Les couleurs multiplient une peinture sans teinte (textures `_Nue`).
+- Formes : `python3 tools/modeles/modifs.py` puis `envoyer_modele.py Modifs`. `RobotPieces` les monte. Les couleurs multiplient une peinture sans teinte (textures `_Nue`) ;
+  les métallisées (`Teinte.Metal` : or, bronze...) une peinture polie (`_Chrome`, `peintures.py`, `envoyer_modele.py --chromes`). Le noir est un vrai noir (7, 7, 9).
 - Garage : dans le hangar, à gauche (`Carte.Garage` : plateau et plaque au sol). `GarageController` montre sur chaque écran le robot de son joueur (modèle local `RobotGarage`, attributs
   `Film` et `Socle`), l'ouvre quand on marche sur la plaque ou par le bouton du haut, et garde le choix dans la préférence `Robot`. Il sert au prochain robot. Les robots IA en tirent
   un au hasard. `garage.test` appuie sur tout.
@@ -139,14 +145,18 @@
 ## Modes de jeu
 - Règles pures dans `src/shared/Modes.luau` : combat libre, duel, équipes, battle royale, roi de la zone, chacun pour soi, survie. Nouveau mode : l'ajouter à `Modes.Liste`, à `Modes.juger`, et
   à `PartieVue` pour ce que dit l'écran ; le menu et les tests le prennent tout seuls.
-- `PartieService` (serveur) mène une partie par arène : attente, compte à rebours, jeu, pause, fin. Il choisit les camps, les places et le gagnant ; des robots IA prennent les places vides et
-  la rendent à un joueur qui arrive. Il écrit tout dans la fiche `ReplicatedStorage.Parties.<carte>` (attributs, liste en tête du fichier) ; les joueurs demandent par l'événement `Partie`.
+- Vote par cycle, un pour tout le serveur : `Vote` (pur : choix, dépouillement), `VoteService` (compte, lance la partie, fiche `ReplicatedStorage.Scrutin`), `VoteController` (annonce du haut).
+  Mode, arène et robots IA. Le premier vote lance 20 s ; le résultat d'une partie relance 25 s ; personne ne vote, on attend. Choix de l'utilisateur : jamais obligé de jouer (personne n'est
+  déplacé), on rejoint à tout moment, et aucun robot IA si le vote n'en veut pas (`Niveau` 0). Seule la survie a toujours ses vagues. `vote.test` joue un cycle entier.
+- `PartieService` (serveur) mène une partie par arène : attente, compte à rebours, jeu, pause, fin. Il choisit les camps, les places et le gagnant. Avec des robots IA, ils prennent les places
+  vides et la rendent à un joueur qui arrive ; sans eux, la partie attend un adversaire (attribut `Manque`), et s'arrête s'il n'y en a plus. Qui arrive joue tout de suite si `Modes.entre` le
+  permet, sinon à la manche ou à la vague suivante. Il écrit tout dans la fiche `ReplicatedStorage.Parties.<carte>` (attributs, liste en tête du fichier) ; les joueurs demandent par l'événement `Partie`.
   Il passe par `RobotService.arbitrer` (qui a droit à un robot, où, dans quel camp), `CombatService.surDestruction` et `IAService.guider` (où vont les robots IA).
 - Attributs d'un robot : `Equipe` (0 : seul contre tous ; pas de dégâts entre alliés, `CombatService.ennemis`), `Gele` (compte à rebours, ou scène d'entrée : ni marche, ni coup, ni tir).
 - Écran : `PartieVue` (pur) dit quoi montrer, `PartieController` l'affiche (scores, compte à rebours, résultat, caméra sur un autre robot quand on n'en a plus), `ZoneController` dessine le mur
-  du battle royale et le cercle à tenir, `MenuController` est le menu (B, croix gauche ; aussi dans le hangar). Bleu : avec nous ; rouge : contre nous (`PartieController.couleur`).
+  du battle royale et le cercle à tenir, `MenuController` est le menu du vote (B, croix gauche ; aussi dans le hangar ; il s'ouvre seul après un résultat). Bleu : avec nous ; rouge : contre nous (`PartieController.couleur`).
 - Tests : `partie.test` joue des parties entières avec les vrais services sur un faux serveur (`lib/serveur` : temps, robots, rayons), un joueur qui se bat et des robots IA ;
-  `lune run dev/tests/partie.test.luau <Mode> <Carte> <joueurs>`, à relancer dès qu'on touche au combat, à l'IA ou aux modes. `modes.test` appuie sur tout le menu et lit les scores.
+  `lune run dev/tests/partie.test.luau <Mode> <Carte> <joueurs> <graine> <niveau IA, 0 sans>`, à relancer dès qu'on touche au combat, à l'IA ou aux modes. `modes.test` appuie sur tout le menu et lit les scores.
 
 ## Combat
 - Règles pures et testées dans `src/shared/Robots/` : `Combat` (dégâts, cadence, tirs valides), `Equilibre` (appuis,

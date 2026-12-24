@@ -4,7 +4,8 @@ src/shared/Assets.luau. L'objet est privé (utilisable seulement par les jeux de
   python3 tools/envoyer_modele.py Arachnide              (forme et textures)
   python3 tools/envoyer_modele.py Arachnide --textures   (textures seules)
   python3 tools/envoyer_modele.py Arachnide --forme      (forme seule : dépliage inchangé)
-  python3 tools/envoyer_modele.py --nues                 (peintures claires de tools/modeles/peintures.py ; le reste vient du jeu d'origine)
+  python3 tools/envoyer_modele.py --nues [Nom]           (peintures claires : tools/modeles/peintures.py ; le reste vient du jeu d'origine)
+  python3 tools/envoyer_modele.py --chromes [Nom]        (peintures polies, pareil)
   python3 tools/envoyer_modele.py --effets               (textures de assets/effets, pareil)
   python3 tools/envoyer_modele.py --interface            (images de assets/interface, pareil)
   python3 tools/envoyer_modele.py --matieres             (matières de assets/matieres, pareil ; donne assets/variantes)
@@ -92,7 +93,7 @@ def textures(motif):
         arbre = json.load(f)
     connus = {c["Name"]: c["Properties"] for c in arbre["Children"]} | jeux
     for k in jeux:
-        jeux[k] = {**connus.get(k.removesuffix("_Nue"), {}), **jeux[k]}
+        jeux[k] = {**connus.get(re.sub("_(Nue|Chrome)$", "", k), {}), **jeux[k]}
     autres = [c for c in arbre["Children"] if c["Name"] not in jeux]
     arbre["Children"] = autres + [{"Name": k, "ClassName": "SurfaceAppearance", "Properties": v} for k, v in jeux.items()]
     with open(surfaces, "w", encoding="utf-8") as f:
@@ -126,11 +127,12 @@ def main():
         return lot("--interface", "interface", "Image", "image/png")
     if "--matieres" in sys.argv:
         return matieres(sys.argv[sys.argv.index("--matieres") + 1:])
-    if "--nues" in sys.argv:
-        return textures(r"\w+_Nue")
+    for option, sorte in (("--nues", "Nue"), ("--chromes", "Chrome")):
+        if option in sys.argv:
+            return textures(rf"{''.join(sys.argv[2:3])}\w+_{sorte}")
     nom = sys.argv[1]
     if "--forme" not in sys.argv:
-        textures(rf"{nom}_\w+(?<!_Nue)")
+        textures(rf"{nom}_\w+(?<!_Nue)(?<!_Chrome)")
     if "--textures" in sys.argv:
         return
     assets = os.path.join(ROOT, "src", "shared", "Assets.luau")

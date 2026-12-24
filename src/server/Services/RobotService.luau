@@ -142,6 +142,11 @@ function RobotService.fabriquer(nom: string, titre: string, pilote: number, depa
 
 	local bas = -Arachnide.Racine.Hauteur
 	zone(racine, "ZoneTete", Vector3.new(5.4, 4, 5.4), CFrame.new(0, 7.6 + bas, 0))
+	if pilote ~= 0 then
+		-- La vitre du pilote, derrière la tête ; brisée, seulement lui (CombatService dit laquelle des deux compte).
+		zone(racine, "ZoneVitre", Vector3.new(5.2, 5.2, 2.9), CFrame.new(0, 8.35 + bas, 4.15))
+		zone(racine, "ZonePilote", Vector3.new(2.4, 4.4, 1.9), CFrame.new(0, 8.1 + bas, 4.3))
+	end
 	for i, patte in Arachnide.Pattes do
 		local sens = CFrame.new(patte.Hanche.X, 0, patte.Hanche.Z) * CFrame.Angles(0, -patte.Azimut, 0)
 		zone(racine, `ZonePatte{i}`, Vector3.new(1.8, 4.6, 4.2), CFrame.new(0, bas + 2.4, 0) * sens * CFrame.new(0, 0, -2.3))
@@ -181,7 +186,7 @@ local function relever(modele: Model, epave: MembreService.Objet)
 		outils = Modifs.changer(outils, i, if o then o.Fiche:GetAttribute("Outil") :: string? else nil)
 		origines[i] = if o then o.Fiche:GetAttribute("Equipement") :: string else nil :: any
 	end
-	CombatService.carcasse(modele, pattes, outils, origines)
+	CombatService.carcasse(modele, pattes, outils, origines, f:GetAttribute("Vitre") :: number?)
 end
 
 -- `epave` : il prend celle-là, à sa place, au lieu d'un robot neuf.
@@ -351,10 +356,11 @@ function RobotService.surPieds(carte: Plan.Carte, place: CFrame): CFrame
 	return place + carte.Centre + Vector3.new(0, Arachnide.Racine.Hauteur, 0)
 end
 
--- Le pilote à pied remonte dans l'épave la plus proche.
+-- Le pilote à pied remonte dans l'épave la plus proche. La sienne attend un peu (Combat.Carcasse.Sienne).
 local function monter(joueur: Player)
 	local moi = PiloteService.debout(joueur)
-	local epave = if moi then MembreService.autour(moi, Combat.Carcasse.Portee, "Epave") else nil
+	local sauf = if PiloteService.sienne(joueur) then nil else `Robot_{joueur.UserId}`
+	local epave = if moi then MembreService.autour(moi, Combat.Carcasse.Portee, "Epave", sauf) else nil
 	if epave then
 		retirer(joueur) -- ce qui restait de son robot
 		creer(joueur, epave)
@@ -401,11 +407,11 @@ function RobotService.demarrer()
 	end)
 	Players.PlayerRemoving:Connect(retirer)
 	-- Robot détruit : son pilote en sort.
-	CombatService.surDestruction(function(modele, auteur)
+	CombatService.surDestruction(function(modele, auteur, fin)
 		local retour = revient
 		for joueur, suivi in suivis do
 			if suivi.Racine.Parent == modele then
-				if not PiloteService.sortir(joueur, suivi.Racine.CFrame, not retour or retour(joueur), auteur) then
+				if not PiloteService.sortir(joueur, suivi.Racine.CFrame, not retour or retour(joueur), auteur, fin) then
 					-- Pas de personnage en ce moment : le robot neuf vient tout seul.
 					task.delay(Pilote.Retour, function()
 						if suivis[joueur] == suivi then
