@@ -18,6 +18,7 @@ local Combat = {
 	PorteeContinu = 140,
 	-- Écraser un robot en retombant : `Direct` dessus, `Onde` autour du point de chute.
 	ChuteMin = 7.5, -- hauteur minimum : un saut simple (5 studs) ne suffit pas, il faut voler
+	ChuteLune = 0.34, -- pareil sur la Lune, où l'on monte encore plus haut
 	ChuteEau = 0.45, -- part de la hauteur qui compte sous l'eau : un seul saut n'y suffit pas non plus
 	Direct = { Rayon = 5.5, Tete = 20, Corps = 16, Vitre = 24, Choc = 40 },
 	Onde = { Rayon = 11, Corps = 7, Patte = 12, Choc = 22, Poussee = 14 },

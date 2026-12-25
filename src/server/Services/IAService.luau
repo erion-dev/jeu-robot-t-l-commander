@@ -440,7 +440,7 @@ local function penser(p: Pilote, dt: number)
 		if p.Conduite.Turbo.Air then
 			-- Il vole jusqu'au-dessus de sa cible, assez haut pour l'écraser, puis coupe les turbos.
 			local hauteur = moi.Y - Arachnide.Racine.Hauteur
-			vole = loin > 3 or (hauteur < Combat.ChuteMin + 1.5 and p.Conduite.Turbo.VY > 0)
+			vole = loin > 3 or (hauteur < Combat.ChuteMin / (if p.Carte.Eau then Combat.ChuteEau elseif p.Carte.Lune then Combat.ChuteLune else 1) + 1.5 and p.Conduite.Turbo.VY > 0)
 			voulu = if loin > 3 then ecart.Unit else Vector3.zero
 		elseif envoi then
 			-- Pressé : il s'élance vers là où on l'envoie, seulement s'il est loin.
@@ -462,8 +462,8 @@ local function penser(p: Pilote, dt: number)
 	if #p.Carte.Laves > 0 and not p.Conduite.Turbo.Air then
 		voulu = Pieges.bord(p.Carte, moi - centre - Vector3.new(0, Arachnide.Racine.Hauteur, 0), voulu) or voulu -- ça brûle : dehors
 	end
-	if p.Carte.Train and n.Allure >= 1 and not p.Conduite.Turbo.Air then
-		voulu = Pieges.ecart(p.Carte, moi - centre, voulu, workspace:GetServerTimeNow()) or voulu -- le train : pas le robot le plus facile
+	if (p.Carte.Train or #p.Carte.Presses + #p.Carte.Eclairs > 0) and n.Allure >= 1 and not p.Conduite.Turbo.Air then
+		voulu = Pieges.ecart(p.Carte, moi - centre, voulu, workspace:GetServerTimeNow()) or voulu -- train, presse, foudre : pas le robot le plus facile
 	end
 	-- Loin de là où il va, il court comme un joueur ; pas le plus facile. Une fois parti, il court jusqu'à être tout près.
 	local reste = if vers3 then ((vers3 - moi) * Vector3.new(1, 0, 1)).Magnitude else 0

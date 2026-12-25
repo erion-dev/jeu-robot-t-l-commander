@@ -1,7 +1,7 @@
 --!strict
 -- Ce que chaque carte a de particulier, sur cet écran (règles : Shared/Cartes/Pieges, dégâts : PiegeService) : robots qui brûlent dans la
--- lave, barils qui sautent, tremplins, passages, courant coupé et phares des robots, train qui passe. Le courant et le train suivent
--- l'heure du serveur : tous les écrans voient la même chose au même moment.
+-- lave, barils qui sautent, tremplins, passages, courant coupé et phares des robots, train qui passe, presses, foudre. Le courant, le
+-- train et les presses suivent l'heure du serveur : tous les écrans voient la même chose au même moment.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,6 +12,7 @@ local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Taille = require(ReplicatedStorage.Shared.Robots.Taille)
 local Appareil = require(script.Parent.Appareil)
+local CielCarte = require(script.Parent.CielCarte)
 local DecorController = require(script.Parent.DecorController)
 local EffetsCarte = require(script.Parent.EffetsCarte)
 local PilotageController = require(script.Parent.PilotageController)
@@ -37,6 +38,8 @@ local phares: { [Model]: BasePart } = {}
 local prochain = 0
 local noir = 0
 local dedans: string? = nil -- carte où l'on est
+local presses: { [number]: string } = {} -- ce que faisait chaque presse à la dernière image
+local ENTEND = 300 -- plus loin, on ne dessine pas le choc d'une presse
 
 local function robots(): { Model }
 	local dossier = workspace:FindFirstChild("Robots")
@@ -167,6 +170,27 @@ local function regarder(c: Plan.Carte)
 	end
 end
 
+-- Les presses : on entend chacune se verrouiller, puis tomber.
+local function presser(c: Plan.Carte, t: number)
+	local camera = workspace.CurrentCamera
+	for i, x in c.Presses do
+		local haut, attente = Pieges.presse(x, t)
+		local etat = if attente then "Arme" elseif haut == 0 then "Pose" else "Libre"
+		local avantCa = presses[i]
+		if etat ~= avantCa then
+			presses[i] = etat
+			local cadre = x.Cadre + c.Centre
+			if avantCa and camera and (cadre.Position - camera.CFrame.Position).Magnitude < ENTEND then
+				if etat == "Arme" then
+					EffetsCarte.armer(cadre)
+				elseif etat == "Pose" then
+					EffetsCarte.presse(cadre, Pieges.Presse.Large, Pieges.Presse.Long)
+				end
+			end
+		end
+	end
+end
+
 local function avancer()
 	local c = DecorController.carte()
 	if c.Nom ~= dedans then
@@ -177,6 +201,7 @@ local function avancer()
 			brulures[modele] = nil
 		end
 		table.clear(avant)
+		table.clear(presses)
 	end
 	local maintenant = os.clock()
 	if maintenant >= prochain then
@@ -206,6 +231,7 @@ local function avancer()
 		end
 	end
 	eclairer()
+	presser(c, t)
 	TrainController.avancer(c, t)
 end
 
@@ -235,7 +261,7 @@ function PiegesController.demarrer()
 		end
 	end
 	local evenement = ReplicatedStorage:WaitForChild("PiegeVu") :: RemoteEvent
-	evenement.OnClientEvent:Connect(function(genre: string, nom: string, x: any, touches: { any }?)
+	evenement.OnClientEvent:Connect(function(genre: string, nom: string, x: any, y: any)
 		local c = Liste.Cartes[nom]
 		if not c or DecorController.carte().Nom ~= nom then
 			return
@@ -243,7 +269,7 @@ function PiegesController.demarrer()
 			EffetsCarte.meche(c.Barils[x] + c.Centre)
 		elseif genre == "Baril" then
 			EffetsCarte.baril(c.Barils[x] + c.Centre, Pieges.Baril.Rayon)
-			pousser(touches or {})
+			pousser(y or {})
 		elseif genre == "Train" then
 			for _, t in x do
 				local racine = if t.Modele then (t.Modele :: Model).PrimaryPart else nil
@@ -252,6 +278,21 @@ function PiegesController.demarrer()
 				end
 			end
 			pousser(x)
+		elseif genre == "Presse" or genre == "Frappe" then
+			pousser(x)
+		elseif genre == "Foudre" then
+			local delai = math.max(y - workspace:GetServerTimeNow(), 0.05)
+			for _, place in x do
+				EffetsCarte.viser(place + c.Centre, Pieges.Foudre.Rayon, delai)
+			end
+			task.delay(delai, function()
+				if DecorController.carte().Nom == nom then
+					CielCarte.eclairer(0.8)
+					for _, place in x do
+						EffetsCarte.foudre(place + c.Centre, Pieges.Foudre.Rayon)
+					end
+				end
+			end)
 		end
 	end)
 	RunService.RenderStepped:Connect(avancer)

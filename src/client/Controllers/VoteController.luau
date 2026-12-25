@@ -275,9 +275,9 @@ local function disposer(x: Lecture)
 		if c.Photo then
 			-- La photo est coupée en haut et en bas pour remplir la carte sans se déformer.
 			local rang2 = c.Photo:GetAttribute("Haut") :: number
-			local haut = math.min(math.round(384 * (grille.Haut - 8) / (large - 6)), 216)
-			c.Photo.ImageRectSize = Vector2.new(384, haut)
-			c.Photo.ImageRectOffset = Vector2.new(c.Photo.ImageRectOffset.X, rang2 + (216 - haut) / 2)
+			local haut = math.min(math.round(Habillage.Photo.X * (grille.Haut - 8) / (large - 6)), Habillage.Photo.Y)
+			c.Photo.ImageRectSize = Vector2.new(Habillage.Photo.X, haut)
+			c.Photo.ImageRectOffset = Vector2.new(c.Photo.ImageRectOffset.X, rang2 + (Habillage.Photo.Y - haut) / 2)
 		elseif c.Resume then
 			local icone, nom = c.Bouton.Icone :: ImageLabel, c.Bouton.Texte
 			c.Resume.Visible = not petit

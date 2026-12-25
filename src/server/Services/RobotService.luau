@@ -41,7 +41,7 @@ local DUREE_DASH = 0.8 -- secondes : l'élan, puis le temps de freiner
 local ATTENTE_DASH = 0.6 -- le robot et l'annonce de son élan n'arrivent pas ensemble : secondes entre les deux, au plus
 local REPOS_DASH = -0.5 -- secondes, sur le repos de ses turbos : le réseau rapproche parfois deux élans
 local VOL_MAX = 3.7 -- secondes en l'air, en plus de ce que ses turbos poussent : au-delà, il triche
-local VOL_EAU = 5 -- de plus sous l'eau
+local VOL_EAU, VOL_LUNE = 5, 9 -- de plus sous l'eau, et sur la Lune
 local MARGE_MUR = 3 -- studs : le centre d'un robot ne s'approche jamais autant de l'enceinte
 local DANS_UN_MUR = { Rayon = 1.6, Bas = 4.4, Haut = 5.6, Bord = 0 } -- le cœur du robot : s'il touche, c'est qu'il est vraiment dans un mur
 local COEUR_GEANT = { Rayon = 1.6 * Taille.Boss, Bas = 4.4 * Taille.Boss, Haut = 5.6 * Taille.Boss, Bord = 0 }
@@ -316,6 +316,7 @@ local function verifier(joueur: Player, suivi: Suivi)
 		+ (if CombatService.pousse(modele) then MARGE_COUP else 0)
 		+ (if maintenant - suivi.Dash < DUREE_DASH then elan else 0)
 		+ (if CapaciteService.traine(modele) then MARGE_TRAINE else 0)
+		+ (if #suivi.Carte.Tapis > 0 then Pieges.Tapis.Vitesse * dt else 0)
 	local p = suivi.Racine.Position - suivi.Carte.Centre
 	local trajet = (suivi.Racine.Position - suivi.Bonne.Position) * Vector3.new(1, 0, 1)
 	-- « not (a <= b) » refuse aussi les positions NaN.
@@ -340,7 +341,7 @@ local function verifier(joueur: Player, suivi: Suivi)
 			suivi.Doute = nil
 			ramener(suivi, suivi.Bonne)
 		end
-	elseif maintenant - suivi.Sol > suivi.Turbos.Vol + VOL_MAX + (if suivi.Carte.Eau then VOL_EAU else 0) then
+	elseif maintenant - suivi.Sol > suivi.Turbos.Vol + VOL_MAX + (if suivi.Carte.Eau then VOL_EAU elseif suivi.Carte.Lune then VOL_LUNE else 0) then
 		suivi.Sol = maintenant
 		ramener(suivi, suivi.BonneSol)
 	else

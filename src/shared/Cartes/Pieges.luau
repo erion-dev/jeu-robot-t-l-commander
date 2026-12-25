@@ -1,5 +1,6 @@
 --!strict
--- La particularité de chaque carte : lave qui brûle, tremplins, barils qui explosent, pannes de courant, passages dans les murs, train.
+-- La particularité de chaque carte : lave qui brûle, tremplins, barils qui explosent, pannes de courant, passages dans les murs, train,
+-- tapis roulants, presses, foudre.
 -- Où et quand ça agit : le même calcul pour le serveur (PiegeService, qui décide des dégâts), pour ceux qui conduisent un robot (Conduite) et
 -- pour les écrans (PiegesController). Places vues du centre de la carte, au niveau des pieds. Calcul pur, testé hors de Roblox.
 
@@ -15,6 +16,15 @@ local Pieges = {
 	Passage = { Large = 5.6, Pres = 5.4, Sortie = 9 },
 	-- Le train : on l'entend `Alerte` secondes avant. Il ne freine pas.
 	Train = { Corps = 46, Tete = 16, Patte = 34, Vitre = 60, Choc = 100, Poussee = 46, Haut = 40, Repit = 1.2 },
+	-- Tapis roulant : il porte ce qui est posé dessus. À contresens, on avance encore, mais lentement.
+	Tapis = { Vitesse = 7 },
+	-- Presse : elle tremble `Alerte` secondes, tombe, reste posée, remonte. `Large` et `Long` : moitiés du bélier ; `Course` : sa montée.
+	Presse = {
+		Cycle = 7, Alerte = 1.2, Chute = 0.16, Pose = 0.5, Montee = 1.8, Large = 14, Long = 8.4, Haut = 26, Course = 19,
+		Corps = 46, Tete = 16, Patte = 32, Vitre = 60, Choc = 100, Poussee = 34, Repit = 1.2,
+	},
+	-- Foudre : un cercle au sol, puis elle tombe. Une partie vise les robots : qui reste sur place la prend.
+	Foudre = { Alerte = 1.7, Rayon = 12, Plein = 4, Coups = 3, Corps = 32, Tete = 10, Patte = 18, Vitre = 40, Choc = 90, Poussee = 26, Haut = 20 },
 }
 
 local PLAT = Vector3.new(1, 0, 1)
@@ -125,11 +135,94 @@ function Pieges.fauche(c: Plan.Carte, p: Vector3, t: number, large: number): boo
 	return math.abs(q.Z) < x.Large / 2 + large and q.Y < x.Haut and q.Y > -4 and devant > -large and devant < x.Long + large
 end
 
+-- Vitesse du tapis roulant sous ces pieds ; zéro ailleurs, ou en l'air.
+function Pieges.tapis(c: Plan.Carte, p: Vector3): Vector3
+	for _, l in c.Tapis do
+		local q = l.Cadre:PointToObjectSpace(p)
+		if math.abs(q.X) < l.Large / 2 and math.abs(q.Z) < l.Long / 2 and q.Y < 1 and q.Y > -2 then
+			return l.Cadre.LookVector * Pieges.Tapis.Vitesse
+		end
+	end
+	return Vector3.zero
+end
+
+-- Où en est cette presse : hauteur du bélier (0 posé, 1 en haut), et secondes avant qu'il touche le sol (nil : rien d'annoncé).
+function Pieges.presse(x: { Phase: number, Bloc: Plan.Bloc? }, t: number): (number, number?)
+	if x.Bloc and x.Bloc.Casse then
+		return 1, nil
+	end
+	local r = Pieges.Presse
+	local u = (t + x.Phase) % r.Cycle
+	if u < r.Alerte then
+		return 1, r.Alerte + r.Chute - u
+	end
+	u -= r.Alerte
+	if u < r.Chute then
+		return 1 - (u / r.Chute) ^ 2, r.Chute - u
+	end
+	u -= r.Chute
+	if u < r.Pose then
+		return 0, nil
+	end
+	u = math.min((u - r.Pose) / r.Montee, 1)
+	return u * u * (3 - 2 * u), nil
+end
+
+-- La presse posée sur quelqu'un d'à peu près cette largeur, à cet instant.
+function Pieges.ecrase(c: Plan.Carte, p: Vector3, t: number, large: number): number?
+	local r = Pieges.Presse
+	for i, x in c.Presses do
+		local q = x.Cadre:PointToObjectSpace(p)
+		if math.abs(q.X) < r.Large + large and math.abs(q.Z) < r.Long + large and q.Y < r.Haut and q.Y > -4 and Pieges.presse(x, t) == 0 then
+			return i
+		end
+	end
+	return nil
+end
+
+-- Part de la foudre que prend quelqu'un à cette distance (à plat) ; nil : elle le manque.
+function Pieges.foudroie(loin: number): number?
+	local x = Pieges.Foudre
+	return if loin < x.Rayon then math.clamp(1 - (loin - x.Plein) / (x.Rayon - x.Plein) * 0.6, 0.4, 1) else nil
+end
+
+-- Une presse va tomber, ou la foudre : par où s'écarter, ou comment ne pas y entrer.
+local function esquive(c: Plan.Carte, p: Vector3, voulu: Vector3, t: number): Vector3?
+	local r = Pieges.Presse
+	for _, x in c.Presses do
+		local q = x.Cadre:PointToObjectSpace(p)
+		if math.abs(q.X) < r.Large + 4 and math.abs(q.Z) < r.Long + 14 then
+			local haut, attente = Pieges.presse(x, t)
+			if attente or haut < 0.8 then
+				local dehors = -x.Cadre.LookVector * (if q.Z < 0 then -1 else 1)
+				if math.abs(q.Z) < r.Long + 4 or voulu:Dot(dehors) < 0 then
+					return dehors
+				end
+			end
+		end
+	end
+	for _, e in c.Eclairs do
+		local ecart = (p - e.Place) * PLAT
+		local loin = ecart.Magnitude
+		if e.Quand > t - 0.2 and loin < Pieges.Foudre.Rayon + 9 then
+			local n = if loin > 0.5 then ecart / loin elseif voulu.Magnitude > 0.1 then voulu.Unit else Vector3.new(1, 0, 0)
+			if loin < Pieges.Foudre.Rayon + 3 then
+				return n
+			elseif voulu:Dot(n) < 0 then
+				return voulu - n * voulu:Dot(n)
+			end
+		end
+	end
+	return nil
+end
+
 -- Le train est annoncé, ou arrive : par où quitter la voie, ou longer le quai pour qui allait y descendre. nil : rien à craindre.
 function Pieges.ecart(c: Plan.Carte, p: Vector3, voulu: Vector3, t: number): Vector3?
 	local x = c.Train
 	local nez, sens, attente = Pieges.train(c, t)
-	if not x or not (nez or attente) then
+	if not x then
+		return esquive(c, p, voulu, t)
+	elseif not (nez or attente) then
 		return nil
 	end
 	local q, bord = x.Cadre:PointToObjectSpace(p), x.Large / 2 + 5

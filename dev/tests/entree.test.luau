@@ -56,7 +56,7 @@ for _, nom in Liste.Ordre do
 		local point = Regard.point(place.Position, rotation.LookVector, Regard.Pres)
 		local recul = math.max(math.min(sonde(point, rotation.LookVector * -Regard.Pres), Regard.Pres), 5)
 		local fin = rotation + point - rotation.LookVector * recul
-		local s = Entree.preparer(depart, fin, recul, 70, c.Plafond, c.Eau, sonde)
+		local s = Entree.preparer(depart, fin, recul, 70, c.Plafond, c.Eau or c.Lune, sonde)
 		for _, x in s.Serre do
 			pire = math.min(pire, x)
 		end

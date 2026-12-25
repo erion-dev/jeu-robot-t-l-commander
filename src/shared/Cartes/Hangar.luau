@@ -31,23 +31,26 @@ end
 -- Angle et distance de chacun, vus du pied de la statue. Sans carte : les modes de jeu.
 type Portail = { Carte: string?, Angle: number, Loin: number, Taille: number }
 local PORTAILS: { Portail } = {
-	{ Carte = "Casse", Angle = 77, Loin = 102, Taille = 1 },
-	{ Carte = "Banquise", Angle = 58, Loin = 106, Taille = 1 },
-	{ Carte = "Abysses", Angle = 39, Loin = 108, Taille = 1 },
-	{ Carte = "Arene", Angle = 20, Loin = 110, Taille = 1 },
-	{ Carte = nil, Angle = 0, Loin = 110, Taille = 1.22 },
-	{ Carte = "Entrepot", Angle = -20, Loin = 110, Taille = 1 },
-	{ Carte = "Niveau0", Angle = -39, Loin = 108, Taille = 1 },
-	{ Carte = "Gare", Angle = -58, Loin = 106, Taille = 1 },
-	{ Carte = "Fonderie", Angle = -77, Loin = 102, Taille = 1 },
+	{ Carte = "Casse", Angle = 81, Loin = 107, Taille = 1 },
+	{ Carte = "Banquise", Angle = 65, Loin = 109, Taille = 1 },
+	{ Carte = "Lune", Angle = 49, Loin = 111, Taille = 1 },
+	{ Carte = "Abysses", Angle = 33, Loin = 113, Taille = 1 },
+	{ Carte = "Arene", Angle = 17, Loin = 115, Taille = 1 },
+	{ Carte = nil, Angle = 0, Loin = 116, Taille = 1.22 },
+	{ Carte = "Entrepot", Angle = -17, Loin = 115, Taille = 1 },
+	{ Carte = "Usine", Angle = -33, Loin = 113, Taille = 1 },
+	{ Carte = "Niveau0", Angle = -49, Loin = 111, Taille = 1 },
+	{ Carte = "Tempete", Angle = -65, Loin = 109, Taille = 1 },
+	{ Carte = "Gare", Angle = -81, Loin = 107, Taille = 1 },
+	{ Carte = "Fonderie", Angle = -97, Loin = 105, Taille = 1 }, -- en face, c'est le garage
 }
 for _, x in PORTAILS do
 	local axe = C(0, 0, -4) * A(0, rad(x.Angle), 0)
-	local long = x.Loin - 34
+	local long = x.Loin - 42
 	for _, cote in { -5.4 * x.Taille, 5.4 * x.Taille } do
-		Plan.bloc(c, V(0.45, 0.5, long - 2), axe * C(cote, -0.17, -30 - long / 2), "Neon", if x.Carte then ORANGE else Plan.Bleu, true)
+		Plan.bloc(c, V(0.45, 0.5, long - 2), axe * C(cote, -0.17, -38 - long / 2), "Neon", if x.Carte then ORANGE else Plan.Bleu, true)
 	end
-	Plan.bloc(c, V(10 * x.Taille, 0.5, long), axe * C(0, -0.13 - math.abs(x.Angle) * 1e-4, -30 - long / 2), "Pont", CLAIR, true)
+	Plan.bloc(c, V(10 * x.Taille, 0.5, long), axe * C(0, -0.13 - math.abs(x.Angle) * 1e-4, -38 - long / 2), "Pont", CLAIR, true)
 end
 
 -- Murs : un rang de blindage, puis de la tôle sombre jusqu'aux poutres, coupée de grandes fenêtres.

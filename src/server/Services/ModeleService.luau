@@ -17,6 +17,9 @@ local AbysseFiche = require(Shared.Cartes.AbysseFiche)
 local BanquiseFiche = require(Shared.Cartes.BanquiseFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local GareFiche = require(Shared.Cartes.GareFiche)
+local LuneFiche = require(Shared.Cartes.LuneFiche)
+local TempeteFiche = require(Shared.Cartes.TempeteFiche)
+local UsineFiche = require(Shared.Cartes.UsineFiche)
 local BossFiche = require(Shared.Robots.BossFiche)
 local ChassisFiche = require(Shared.Robots.ChassisFiche)
 local ModifsFiche = require(Shared.Robots.ModifsFiche)
@@ -28,10 +31,10 @@ local ESSAIS = 3 -- avant de dire aux écrans de faire sans
 local DOUTE = 20 -- secondes entre deux essais ensuite
 
 -- Dans l'ordre où l'on en a besoin : le hangar et les robots d'abord.
-local ORDRE = { "Arachnide", "Decor", "Chassis", "Modifs", "Telecommande", "Armes", "Forge", "Abysse", "Banquise", "Gare", "Boss" }
+local ORDRE = { "Arachnide", "Decor", "Chassis", "Modifs", "Telecommande", "Armes", "Forge", "Abysse", "Banquise", "Gare", "Usine", "Tempete", "Lune", "Boss" }
 local FICHES: { [string]: any } = {
 	Arachnide = ArachnideFiche, Armes = ArmesFiche, Decor = DecorFiche, Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche,
-	Gare = GareFiche, Telecommande = TelecommandeFiche, Modifs = ModifsFiche, Boss = BossFiche, Chassis = ChassisFiche,
+	Gare = GareFiche, Usine = UsineFiche, Tempete = TempeteFiche, Lune = LuneFiche, Telecommande = TelecommandeFiche, Modifs = ModifsFiche, Boss = BossFiche, Chassis = ChassisFiche,
 }
 
 local function telecharger(nom: string, id: number): Instance?
@@ -122,7 +125,7 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		if arme and piece.Material == Enum.Material.Neon then
 			piece.Color = arme.Couleur
 		end
-		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Banquise" or nom == "Gare" or nom == "Telecommande" or nom == "Modifs" or nom == "Boss" or nom == "Chassis" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Banquise" or nom == "Gare" or nom == "Usine" or nom == "Tempete" or nom == "Lune" or nom == "Telecommande" or nom == "Modifs" or nom == "Boss" or nom == "Chassis" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
 		local verre = fichePiece.Segment == "Vitre" and fichePiece.Nom ~= "Vitre_Corps" -- sans peinture : RobotPieces lui donne sa matière
 		if surface and piece.Material ~= Enum.Material.Neon and not verre then

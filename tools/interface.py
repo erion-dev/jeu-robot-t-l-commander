@@ -581,14 +581,14 @@ def schema(source):
 
 
 def photos(source):
-    """Les photos des arènes dans une seule image, deux par ligne : coins coupés comme les boutons, bas assombri pour le nom."""
-    l, h = 384, 216; noms = ("Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare"); o = Image.new("RGBA", (l * 2, h * 4)); c = 34
+    """Les photos des arènes dans une seule image (1024 points au plus), trois par ligne : coins coupés comme les boutons, bas assombri pour le nom."""
+    l, h = 340, 191; noms = ("Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare", "Usine", "Tempete", "Lune"); o = Image.new("RGBA", (l * 3, h * 4)); c = 30
     forme = Image.new("L", (l * G, h * G), 0); ImageDraw.Draw(forme).polygon([(x * G, y * G) for x, y in ((c, 0), (l, 0), (l, h - c), (l - c, h), (0, h), (0, c))], fill=255)
-    forme = forme.resize((l, h), Image.LANCZOS); ombre = Image.new("L", (l, h), 0); ImageDraw.Draw(ombre).rectangle((0, h - 72, l, h), fill=205)
+    forme = forme.resize((l, h), Image.LANCZOS); ombre = Image.new("L", (l, h), 0); ImageDraw.Draw(ombre).rectangle((0, h - 64, l, h), fill=205)
     for i, nom in enumerate(noms):
         im = Image.open(os.path.join(source, nom + ".png")).convert("RGB"); k = max(l / im.width, h / im.height)
         im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS); x, y = (im.width - l) // 2, (im.height - h) // 2
-        im = im.crop((x, y, x + l, y + h)); im.paste(NOIR, (0, 0, l, h), ombre); im.putalpha(forme); o.paste(im, (i % 2 * l, i // 2 * h))
+        im = im.crop((x, y, x + l, y + h)); im.paste(NOIR, (0, 0, l, h), ombre); im.putalpha(forme); o.paste(im, (i % 3 * l, i // 3 * h))
     o.save(os.path.join(DOSSIER, "Arenes.png"), optimize=True)
 
 

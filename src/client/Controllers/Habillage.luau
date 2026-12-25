@@ -65,7 +65,7 @@ local ICONES = {
 	"Filet", "Harpon", "Carapace", "Scorpion", "Crabe", "Balles", "Cartouche", "Precision", "Eclair",
 }
 local COLONNES = 9 -- icônes par ligne dans l'image (tools/interface.py)
-local ARENES = { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare" }
+local ARENES = { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare", "Usine", "Tempete", "Lune" }
 
 local function adresse(nom: string): string
 	return `rbxassetid://{(Images :: any)[nom]}`
@@ -163,7 +163,8 @@ function Habillage.icone(parent: Instance?, nom: string, place: UDim2, cote: num
 	return i
 end
 
--- Photo d'une arène, seize neuvièmes.
+-- Photo d'une arène, seize neuvièmes ; rangées trois par ligne (tools/interface.py --photos).
+Habillage.Photo = Vector2.new(340, 191)
 function Habillage.photo(parent: Instance?, carte: string): ImageLabel
 	local i = (table.find(ARENES, carte) or error(`pas de photo de {carte}`)) - 1
 	local p = Instance.new("ImageLabel")
@@ -171,8 +172,8 @@ function Habillage.photo(parent: Instance?, carte: string): ImageLabel
 	p.BackgroundTransparency = 1
 	p.Size = UDim2.fromScale(1, 1)
 	p.Image = adresse("Arenes")
-	p.ImageRectOffset = Vector2.new(i % 2 * 384, i // 2 * 216)
-	p.ImageRectSize = Vector2.new(384, 216)
+	p.ImageRectOffset = Vector2.new(i % 3 * Habillage.Photo.X, i // 3 * Habillage.Photo.Y)
+	p.ImageRectSize = Habillage.Photo
 	p.Parent = parent
 	return p
 end

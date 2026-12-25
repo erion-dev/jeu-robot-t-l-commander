@@ -102,7 +102,7 @@ local function filmer(modele: Model, racine: BasePart, ecran: Plateau.Ecran, apr
 	local _, cap = racine.CFrame:ToOrientation()
 	local depart = CFrame.fromOrientation(0, cap, 0) + racine.Position
 	local fin, point = ViseeController.vue(racine.Position - Vector3.new(0, Arachnide.Racine.Hauteur, 0), CFrame.fromOrientation(SITE, cap, 0), recul)
-	local s = Entree.preparer(depart, fin, (fin.Position - point).Magnitude, champ, carte.Plafond, carte.Eau, ViseeController.place)
+	local s = Entree.preparer(depart, fin, (fin.Position - point).Magnitude, champ, carte.Plafond, carte.Eau or carte.Lune, ViseeController.place)
 	local image = Entree.image(s, 0)
 
 	local dossier = Instance.new("Folder")

@@ -29,8 +29,10 @@ export type Bloc = {
 	Baril: number?, -- fait partie de ce baril : `Casse` dès qu'il a explosé
 	Reflet: number?, -- brillance, 0 à 1 (flaque)
 	Verre: number?, -- transparence, 0 à 1 (vitre, surface de l'eau)
+	Porte: Vector3?, -- tapis roulant : ce qui est posé dessus avance à cette vitesse
 }
-export type Piece = { Nom: string, Cadre: CFrame, Taille: Vector3, Teinte: Color3?, Lueur: Color3?, Anime: string? }
+-- `Tapis` et `Avance` : elle défile sur ce tapis, partie de là (studs). `Presse` : le bélier de cette presse.
+export type Piece = { Nom: string, Cadre: CFrame, Taille: Vector3, Teinte: Color3?, Lueur: Color3?, Anime: string?, Tapis: number?, Avance: number?, Presse: number? }
 export type Segments = { [string]: CFrame }
 -- Robot ou morceau de robot posé en décor. `Segments` : place de chaque segment, à l'échelle 1 ; « CuisseD », « CuisseG »... pour les pattes.
 export type Robot = { Cadre: CFrame, Echelle: number, Segments: { { Segment: string, Cadre: CFrame } }, Genre: string }
@@ -75,7 +77,7 @@ export type Carte = {
 	Largages: { Vector3 }, -- où tombent les armes
 	Zone: Vector3, -- milieu de la zone à tenir (mode Roi de la zone) : dégagé sur 14 studs autour
 	Ambiance: any,
-	Sol: string?, -- ce que les pas remuent : Neige, Terre, Eau ou Moquette ; nil : du dur
+	Sol: string?, -- ce que les pas remuent : Neige, Terre, Eau, Moquette, Flaque ou Poudre ; nil : du dur
 	Plafond: number?, -- hauteur du plafond en ce moment ; nil : à ciel ouvert
 	Toits: { Bas: number, Haut: number }?, -- ses deux hauteurs, s'il en a deux
 	Leve: boolean?, -- le plafond haut est là
@@ -90,6 +92,19 @@ export type Carte = {
 	Panne: { Toutes: number, Duree: number }?, -- le courant saute, toutes les tant de secondes
 	-- Un train traverse la carte le long de X de son cadre (au sol), un coup dans un sens, un coup dans l'autre. `Course` : du milieu au bout.
 	Train: { Cadre: CFrame, Course: number, Long: number, Large: number, Haut: number, Vitesse: number, Toutes: number, Alerte: number }?,
+	Lune: boolean?, -- presque sans pesanteur : on saute très haut, et les coups envoient loin (Turbo, Conduite)
+	-- Tapis roulants, le cadre à leur surface : ils portent vers l'avant (-Z) de leur cadre, à `Pieges.Tapis.Vitesse`.
+	Tapis: { { Cadre: CFrame, Large: number, Long: number } },
+	-- Presses qui s'abattent en cadence. Le cadre au sol, sous le bélier ; on y passe le long de Z. `Phase` : secondes d'avance.
+	Presses: { { Cadre: CFrame, Phase: number, Bloc: Bloc? } }, -- `Bloc` : un de ses pieds ; cassé, elle ne frappe plus
+	Foudre: { Toutes: number }?, -- la foudre tombe, toutes les tant de secondes
+	Eclairs: { { Place: Vector3, Quand: number } }, -- ceux qui vont tomber : écrit par le serveur
+	Ciel: string?, -- ciel à part : « Etoiles » (l'espace, et la Terre), « Orage » (nuages bas)
+	Mer: { Y: number, Cote: number }?, -- de l'eau tout autour, à cette hauteur
+	Flamme: { Place: Vector3, Taille: number }?, -- grande flamme au vent (torchère)
+	Terre: { Vers: Vector3, Taille: number }?, -- la Terre dans le ciel : direction, et largeur vue
+	-- Ce qui voyage sur les tapis : des pièces qui font ce tour (places à plat, dans l'ordre), l'une après l'autre.
+	Convoi: { Vector3 }?,
 }
 
 local Plan = {
@@ -183,6 +198,60 @@ local CONTOURS: { [string]: { { any } } } = {
 	Horloge = {},
 	Kiosque = { { "Cylindre", V(12, 11, 12), V(0, 5.5, 0) } },
 	Tableau = {},
+	-- Pièces de l'usine (tools/modeles/usine.py).
+	Presse = { { "Bloc", V(4.4, 16, 10), V(9.6, 8, 0) }, { "Bloc", V(4.4, 16, 10), V(-9.6, 8, 0) } },
+	Belier = {},
+	Soudeur = { { "Cylindre", V(6, 5, 6), V(0, 2.5, 0) }, { "Bloc", V(4, 10, 4.6), V(0, 8.6, 2.4) } },
+	Tambour = {},
+	Cuve = { { "Cylindre", V(11.6, 15, 11.6), V(0, 7.5, 0) } },
+	Etagere = { { "Bloc", V(14, 9, 4.2), V(0, 4.5, 0) } },
+	Armoire = { { "Bloc", V(9, 9, 3.4), V(0, 4.5, 0) } },
+	Poste = { { "Bloc", V(15, 10, 11), V(0, 5, 0) } },
+	Palette = { { "Bloc", V(9, 5.4, 9), V(0, 2.7, 0) } },
+	Ferme = {},
+	Berceau = {},
+	Ebauche = {},
+	Latte = {},
+	-- Pièces de la plateforme en mer (tools/modeles/tempete.py).
+	Derrick = {
+		{ "Bloc", V(4.4, 13, 4.4), V(11.6, 6.5, 11.6), math.pi / 4 },
+		{ "Bloc", V(4.4, 13, 4.4), V(-11.6, 6.5, 11.6), math.pi / 4 },
+		{ "Bloc", V(4.4, 13, 4.4), V(11.6, 6.5, -11.6), math.pi / 4 },
+		{ "Bloc", V(4.4, 13, 4.4), V(-11.6, 6.5, -11.6), math.pi / 4 },
+		{ "Cylindre", V(7.4, 7.6, 7.4), V(0, 3.8, 0) },
+	},
+	Grue = { { "Cylindre", V(6.8, 21, 6.8), V(0, 10.5, 0) } },
+	Fleche = {},
+	Torchere = { { "Bloc", V(9, 6, 7), V(0, 3, 0) } },
+	Quartier = { { "Bloc", V(31.6, 13, 12.4), V(0, 6.5, 0) }, { "Bloc", V(25, 19, 10.6), V(0, 9.5, 0.6) } },
+	Collecteur = { { "Bloc", V(15, 5.2, 5), V(0, 2.6, 0) } },
+	Puits = { { "Cylindre", V(5, 8.6, 5), V(0, 4.3, 0) } },
+	Canot = {},
+	Paratonnerre = { { "Cylindre", V(3, 24, 3), V(0, 12, 0) } },
+	Heliport = {
+		{ "Bloc", V(14.9, 2.4, 36), V(0, 1.2, 0), 0 },
+		{ "Bloc", V(14.9, 2.4, 36), V(0, 1.2, 0), math.pi / 4 },
+		{ "Bloc", V(14.9, 2.4, 36), V(0, 1.2, 0), math.pi / 2 },
+		{ "Bloc", V(14.9, 2.4, 36), V(0, 1.2, 0), -math.pi / 4 },
+	},
+	-- Pièces de la base lunaire (tools/modeles/lune.py).
+	Rempart = { { "Bloc", V(18, 13, 9), V(0, 6.5, 1) } },
+	Rocher = { { "Cylindre", V(8, 6.6, 8), V(0, 3.3, 0) }, { "Cylindre", V(4.4, 4.7, 4.4), V(4, 2.35, -2) } },
+	Cratere = {},
+	Dome = { { "Cylindre", V(25, 13, 25), V(0, 6.5, 0) }, { "Bloc", V(7.4, 6.6, 6), V(0, 3.3, -13.6) } },
+	Habitacle = { { "Bloc", V(8.8, 9.8, 23.6), V(0, 4.9, 0) } },
+	Alunisseur = {
+		{ "Bloc", V(3, 7, 7), V(0, 3.5, 9.4) },
+		{ "Bloc", V(3, 7, 7), V(0, 3.5, -9.4) },
+		{ "Bloc", V(7, 7, 3), V(9.4, 3.5, 0) },
+		{ "Bloc", V(7, 7, 3), V(-9.4, 3.5, 0) },
+		{ "Cylindre", V(13, 14, 13), V(0, 12.4, 0) },
+	},
+	Astromobile = { { "Bloc", V(9, 4.8, 13), V(0, 2.4, 0) }, { "Bloc", V(5, 6.9, 4.8), V(0, 3.45, -2.4) } },
+	Panneau = { { "Cylindre", V(3, 8, 3), V(0, 4, 0) } },
+	Antenne = { { "Cylindre", V(9.4, 9, 9.4), V(0, 4.5, 0) } },
+	Fusee = { { "Cylindre", V(17, 54, 17), V(0, 27, 0) } },
+	Fret = { { "Bloc", V(5.6, 5.8, 8.8), V(0, 2.9, 0) } },
 }
 
 -- D'où vient chaque contour, pour le refaire quand la carte grandit : une pièce et son rang dans CONTOURS, ou un robot et laquelle de ses
@@ -217,6 +286,9 @@ function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, 
 		Tremplins = {},
 		Barils = {},
 		Passages = {},
+		Tapis = {},
+		Presses = {},
+		Eclairs = {},
 		Zone = V(0, 0, 0),
 		Ambiance = {},
 	}
@@ -233,6 +305,31 @@ function Plan.traverse(porte: Porte, centre: Vector3, avant: Vector3?, ici: Vect
 		end
 	end
 	return false
+end
+
+-- Tapis roulant, posé au sol : il porte vers l'avant (-Z) de `cadre`. `rail` : des bords de chaque côté.
+local PAS_TAPIS = 7
+function Plan.tapis(c: Carte, cadre: CFrame, large: number, long: number, vitesse: number)
+	local b = Plan.bloc(c, V(large, 0.5, long), cadre * C(0, 0.25, 0), "Blindage", Color3.fromRGB(44, 46, 52))
+	b.Porte = cadre.LookVector * vitesse
+	for _, x in { -1, 1 } do
+		Plan.bloc(c, V(0.7, 0.62, long), cadre * C(x * (large / 2 - 0.1), 0.31, 0), "SmoothPlastic", Plan.Orange, true)
+	end
+	table.insert(c.Tapis, { Cadre = cadre * C(0, 0.5, 0), Large = large, Long = long })
+	local n = long // PAS_TAPIS
+	for i = 1, n do
+		local latte = Plan.piece(c, "Latte", cadre * C(0, 0.5, 0), V(large / 10, 1, 1), { Anime = "Tapis", Leger = true })
+		latte.Tapis, latte.Avance = #c.Tapis, (i - 1) / n
+	end
+end
+
+-- Presse à cheval sur un passage qui va le long de Z de `cadre`, et son bélier. `phase` : secondes d'avance sur les autres.
+function Plan.presse(c: Carte, cadre: CFrame, phase: number)
+	local avant = #c.Blocs
+	Plan.piece(c, "Presse", cadre, 1, { Lueur = Plan.Orange })
+	table.insert(c.Presses, { Cadre = cadre, Phase = phase, Bloc = c.Blocs[avant + 1] })
+	local belier = Plan.piece(c, "Belier", cadre, 1, { Lueur = Plan.Orange, Anime = "Presse", Leger = true })
+	belier.Presse = #c.Presses
 end
 
 -- Point le plus proche de `p` (vu du centre) qui reste à `marge` studs des murs ; `p` lui-même s'il y est déjà.
@@ -605,6 +702,21 @@ function Plan.agrandir(c: Carte, k: number, hautes: number?, seuil: number?): Ca
 	end
 	for _, p in c.Passages do
 		p.Cadre = cadrer(p.Cadre)
+	end
+	for _, l in c.Tapis do
+		l.Cadre, l.Large, l.Long = cadrer(l.Cadre), l.Large * k, l.Long * k
+	end
+	for _, p in c.Presses do
+		p.Cadre = cadrer(p.Cadre)
+	end
+	if c.Mer then
+		c.Mer.Y = monter(c.Mer.Y)
+	end
+	if c.Flamme then
+		c.Flamme.Place, c.Flamme.Taille = place(c.Flamme.Place), c.Flamme.Taille * k
+	end
+	for i, p in c.Convoi or {} do
+		(c.Convoi :: any)[i] = place(p)
 	end
 	local train = c.Train
 	if train then

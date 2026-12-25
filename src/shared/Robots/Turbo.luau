@@ -17,6 +17,7 @@ export type Etat = {
 	Repos: number, -- secondes avant le prochain élan
 	Vers: Vector3, -- sens de l'élan
 	Eau: boolean?, -- sous l'eau : il saute bien plus haut et retombe lentement
+	Lune: boolean?, -- presque sans pesanteur : encore plus haut
 }
 
 local Turbo = {
@@ -26,7 +27,16 @@ local Turbo = {
 	DureeDash = 0.28,
 	-- Part de chaque valeur sous l'eau : trois fois plus haut d'un seul saut, et il flotte en redescendant.
 	Eau = { Saut = 1.02, Pesanteur = 0.34, Chute = 0.4, Plafond = 1.5 },
+	-- Sur la Lune : quatre fois plus haut, et rien ne freine la chute.
+	Lune = { Saut = 1.04, Pesanteur = 0.26, Chute = 0.8, Plafond = 1.9 },
 }
+
+type Milieu = { Saut: number, Pesanteur: number, Chute: number, Plafond: number }
+local TERRE: Milieu = { Saut = 1, Pesanteur = 1, Chute = 1, Plafond = 1 }
+
+local function milieu(t: Etat): Milieu
+	return if t.Eau then Turbo.Eau elseif t.Lune then Turbo.Lune else TERRE
+end
 
 function Turbo.nouveau(reglage: Modifs.Turbos?): Etat
 	return { Reglage = reglage or Modifs.Turbos.Standard, Air = false, Double = false, VY = 0, Carburant = 1, Depuis = 0, Pousse = false, Coince = 0, Dash = 0, Repos = 0, Vers = Vector3.zero }
@@ -38,7 +48,7 @@ function Turbo.sauter(t: Etat): boolean
 		return false
 	end
 	t.Double = t.Air
-	t.Air, t.VY, t.Depuis, t.Coince = true, t.Reglage.Saut * (if t.Eau then Turbo.Eau.Saut else 1), 0, 0
+	t.Air, t.VY, t.Depuis, t.Coince = true, t.Reglage.Saut * milieu(t).Saut, 0, 0
 	return true
 end
 
@@ -78,14 +88,11 @@ function Turbo.avancer(t: Etat, dt: number, tenu: boolean, hauteur: number, libr
 	t.Pousse = tenu and t.Carburant > 0 and t.Depuis > 0.15 and t.VY <= t.Reglage.Montee + 1
 	if t.Pousse then
 		t.Carburant = math.max(0, t.Carburant - dt / t.Reglage.Vol)
-		local but = math.clamp((t.Reglage.Plafond * (if t.Eau then Turbo.Eau.Plafond else 1) - hauteur) * 3, -4, t.Reglage.Montee)
+		local but = math.clamp((t.Reglage.Plafond * milieu(t).Plafond - hauteur) * 3, -4, t.Reglage.Montee)
 		t.VY += (but - t.VY) * (1 - math.exp(-7 * dt))
 	else
-		local pesanteur, chute = Turbo.Pesanteur, Turbo.ChuteMax
-		if t.Eau then
-			pesanteur, chute = pesanteur * Turbo.Eau.Pesanteur, chute * Turbo.Eau.Chute
-		end
-		t.VY = math.max(t.VY - pesanteur * dt, -chute)
+		local m = milieu(t)
+		t.VY = math.max(t.VY - Turbo.Pesanteur * m.Pesanteur * dt, -Turbo.ChuteMax * m.Chute)
 	end
 	if t.VY > 0 and t.VY * dt > libre then
 		t.VY = math.max(libre, 0) -- la tête touche un plafond ou une passerelle

@@ -34,7 +34,7 @@ end
 local Assets = ecran.charger("src/shared/Assets.luau")
 local FICHES = {
 	Arachnide = "Robots/ArachnideFiche", Armes = "Robots/ArmesFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Chassis = "Robots/ChassisFiche", Telecommande = "Film/TelecommandeFiche",
-	Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche",
+	Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche", Usine = "Cartes/UsineFiche", Tempete = "Cartes/TempeteFiche", Lune = "Cartes/LuneFiche",
 }
 for nom, chemin in FICHES do
 	FICHES[nom] = ecran.charger(`src/shared/{chemin}.luau`)

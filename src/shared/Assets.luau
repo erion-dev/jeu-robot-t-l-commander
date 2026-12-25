@@ -11,6 +11,9 @@ return {
 		Boss = 110802323174002,
 		Chassis = 81107336774701,
 		Gare = 118770681410165,
+		Usine = 123556101444659,
+		Tempete = 76491180805942,
+		Lune = 116888775667308,
 		Modifs = 117737135052483,
 		Telecommande = 105609435752099,
 	},
@@ -40,7 +43,7 @@ return {
 		Jauge = 87900457260055,
 		Icones = 76308870861807,
 		Schema = 135801410900435,
-		Arenes = 118527940188969,
+		Arenes = 85378069099112,
 	},
 	Effets = {
 		Halo = 72677364374085,
@@ -67,5 +70,9 @@ return {
 		Coulee = 89181258421549,
 		Caustique = 71225736669707,
 		Bulle = 90261087287721,
+		Terre = 123728672540147, -- la Terre vue de la Lune
+		Etoiles1 = 74522375332982, -- le ciel noir
+		Etoiles2 = 101349041174911,
+		Etoiles3 = 104398615819192,
 	},
 }

@@ -72,6 +72,9 @@ local function construire(c: Plan.Carte, parent: Instance, barrieres: Instance)
 			p.MaterialVariant = b.Matiere
 		end
 		p.CanTouch = false
+		if b.Porte then
+			p.AssemblyLinearVelocity = b.Porte -- ce qui est posé sur un tapis roulant avance avec lui
+		end
 		CarteService.afficher(p, b, not b.Casse)
 		p.Reflectance = b.Reflet or 0
 		if b.Courant then

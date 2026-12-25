@@ -113,7 +113,7 @@ def matieres(choisies):
 
 # Les seules peintures en 2048 points : ce qu'on voit en grand ou de tout près. Le reste, et tous les reliefs, en 1024 : quatre fois moins
 # à télécharger avant de voir le jeu, sans différence à l'écran.
-GRANDES = re.compile(r"^(Arachnide_Pattes|Arachnide_Tronc|Decor_Tout|Forge_Tout|Abysse_Tout|Banquise_Tout|Gare_Tout)_Couleur\.png$")
+GRANDES = re.compile(r"^(Arachnide_Pattes|Arachnide_Tronc|Decor_Tout|Forge_Tout|Abysse_Tout|Banquise_Tout|Gare_Tout|Usine_Tout|Tempete_Tout|Lune_Tout)_Couleur\.png$")
 
 
 def alleger(dossier, motif):

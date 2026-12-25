@@ -1318,7 +1318,7 @@ local function retomber(r: Robot)
 	-- Hauteur du saut au-dessus du sol, la même règle sur un robot ou à côté ; il doit être en train de retomber.
 	-- Sous l'eau, on saute plus haut, mais on retombe doucement.
 	local carte = Liste.Cartes[r.Modele:GetAttribute("Carte") :: string]
-	local force = Combat.ecrasement((r.Sommet - (p.Y - h)) * (if carte and carte.Eau then Combat.ChuteEau else 1))
+	local force = Combat.ecrasement((r.Sommet - (p.Y - h)) * (if carte and carte.Eau then Combat.ChuteEau elseif carte and carte.Lune then Combat.ChuteLune else 1))
 	local pret = force and not r.Rebond and r.Sommet - p.Y > 2
 	local direct = false
 	if pret and k == 1 then

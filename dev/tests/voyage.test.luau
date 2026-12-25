@@ -57,7 +57,7 @@ modeles.Name = "ModelesRobots"
 local dossiers: { [string]: any } = {}
 for nom, chemin in {
 	Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Chassis = "Robots/ChassisFiche", Boss = "Robots/BossFiche", Armes = "Robots/ArmesFiche",
-	Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche",
+	Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche", Usine = "Cartes/UsineFiche", Tempete = "Cartes/TempeteFiche", Lune = "Cartes/LuneFiche",
 } do
 	local d = ecran.creer("Folder")
 	d.Name = nom
@@ -139,7 +139,7 @@ local ok, erreur = xpcall(function()
 	dossiers.Gare.Parent = modeles
 	task.wait(1)
 	assert(ouvert() and #Decor.dossier():GetChildren() > avant + 20 and Decor.dossier().Parent, "la gare arrivée en retard ne se montre pas")
-	for _, nom in { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare", "Hangar", "Arene" } do
+	for _, nom in { "Arene", "Casse", "Fonderie", "Entrepot", "Abysses", "Niveau0", "Banquise", "Gare", "Usine", "Tempete", "Lune", "Hangar", "Arene" } do
 		local c = Liste.Cartes[nom]
 		local pire = 0
 		for i, place in c.Pilotes do

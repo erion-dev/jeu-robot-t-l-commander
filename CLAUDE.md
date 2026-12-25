@@ -33,11 +33,12 @@
 - Types : `rojo sourcemap` puis `luau-lsp analyze` avec les définitions Roblox.
 
 ## Cartes
-- Un hangar (`Hangar`, où l'on arrive à pied) et huit arènes : `Arene`, `Casse`, `Fonderie`, `Entrepot` (sous-sol de béton sans fin, création originale), `Abysses` (base au fond de l'océan),
-  `Niveau0` (bureaux jaunes sans fin, création originale), `Banquise` (brise-glace pris dans la glace) et `Gare` (métro abandonné). Une carte = un module de `src/shared/Cartes/`
+- Un hangar (`Hangar`, où l'on arrive à pied) et onze arènes : `Arene`, `Casse`, `Fonderie`, `Entrepot` (sous-sol de béton sans fin, création originale), `Abysses` (base au fond de l'océan),
+  `Niveau0` (bureaux jaunes sans fin, création originale), `Banquise` (brise-glace pris dans la glace), `Gare` (métro abandonné),
+  `Usine` (on y fabrique les robots), `Tempete` (plateforme en mer, la nuit, sous l'orage) et `Lune` (base lunaire). Une carte = un module de `src/shared/Cartes/`
   écrit avec `Plan` (pur) : blocs, pièces du décor, robots géants, lampes, départs, places de pilotes, largages d'armes, ambiance. L'ajouter
   aussi dans `Liste` et, pour y aller, donner un portail au hangar.
-- Taille : arènes doublées deux fois à la demande de l'utilisateur, 135 000 à 175 000 studs² où marcher. Les éléments doivent grandir avec elles, sinon ils semblent trop petits.
+- Taille : arènes doublées deux fois à la demande de l'utilisateur, 135 000 studs² où marcher ou plus. Les éléments doivent grandir avec elles, sinon ils semblent trop petits.
 - Portails du hangar : `PORTAILS` dans `Hangar.luau`, en arc au fond. Celui du milieu, bleu et plus grand, n'a pas de `Vers` : le traverser ouvre le menu des modes (`MenuController.guetter`).
   `Plan.traverse` dit si l'on a passé un portail, pour le serveur comme pour l'écran.
 - `Carte.Enclos` : là où un robot peut être (cercle ou rectangle). `Plan.dedans` et `Plan.ramener` s'en servent partout : écran, `RobotService`, `CarteService`,
@@ -49,10 +50,14 @@
   robot qui retombe entre deux murs trop proches reste posé dessus (`Conduite`).
 - Particularités (demande de l'utilisateur : une par arène, dite dans le vote et à l'arrivée par `Texte`). Règles dans `Cartes/Pieges` (pur, le même calcul pour le serveur, la conduite et les écrans) :
   tremplins (Arene), barils qui explosent (Casse), lave qui brûle (Fonderie), panne de courant (Entrepot), eau (Abysses), passages d'un mur à l'autre (Niveau0), glace (Banquise, `Glisse`), métro
-  (Gare, `Train`). `PiegeService` décide des dégâts, `PiegesController`, `TrainController` et `EffetsCarte` montrent. Panne et train suivent l'heure du serveur. Les robots IA évitent la lave et la voie.
-  Nouvelle arène : lui en donner une, son portail (`PORTAILS`), sa photo (`Habillage.ARENES`, `tools/interface.py --photos`) et, si besoin, son lot de pièces (`banquise.py`, `gare.py`). `pieges.test`.
+  (Gare, `Train`), tapis qui emportent et presses qui écrasent (Usine, `Tapis`, `Presses`), foudre annoncée par un cercle au sol (Tempete, `Foudre`), presque pas de pesanteur (Lune, `Turbo.Lune`, `Combat.ChuteLune`). `PiegeService` décide des dégâts, `PiegesController`, `TrainController` et `EffetsCarte` montrent. Panne, train, tapis et presses suivent l'heure du serveur. Les robots IA évitent la lave, la voie,
+  les presses et les cercles de la foudre (`Pieges.ecart`). Un piège prévient toujours, et ne tue pas d'un coup un robot intact.
+  Nouvelle arène : lui en donner une, son portail (`PORTAILS`), sa photo (`Habillage.ARENES`, `tools/interface.py --photos`) et, si besoin, son lot de pièces (`usine.py`, `tempete.py`, `lune.py`). `pieges.test`.
+- `CielCarte` (client) : ce qu'il y a au-delà d'une carte. `Ciel` « Etoiles » (ciel noir, `Terre`) ou « Orage » (nuages bas, éclairs au loin, tonnerre), `Mer` (eau du terrain, dessinée sur cet écran seulement). Ailleurs, le ciel
+  ordinaire revient seul. Images : `tools/effets.py`.
+- Un muret invisible (`Plan.barriere`) ne compte pas pour `Relief` : une enceinte a aussi besoin d'un vrai bloc d'au moins 2 studs d'épais. Au plus 620 000 triangles par carte ; un robot géant du décor en vaut 40 000.
 - `Toits` : deux hauteurs de plafond (Entrepot, Niveau0). Choix de l'utilisateur : le haut plafond seulement en combat de boss, bas le reste du temps (`Plan.lever`, attribut `Leve`, `DecorController`).
-- `Sol` (Neige, Terre, Eau, Moquette) : couleur de la poussière et bruit des pas. `Ambiance.Echo` : écho du lieu (`SonController.ambiance`) ; `Ambiance.Rayons` : rayons du soleil.
+- `Sol` (Neige, Terre, Eau, Moquette, Flaque, Poudre) : couleur de la poussière et bruit des pas. `Ambiance.Echo` : écho du lieu (`SonController.ambiance`) ; `Ambiance.Rayons` : rayons du soleil.
 - `Eau` : carte sous l'eau (`Turbo.Eau` : sauts plus hauts et chutes plus lentes ; lumière, reflets et bulles par `DecorController.noyer`). Décor des abysses : `tools/modeles/abysse.py`, puis
   `envoyer_modele.py Abysse`. Ce qui nage (baleine, poissons) et leurs queues : `Cartes/Nage.luau` (pur). Dans `Plan`, une « Queue » se pose juste après son corps.
 - `Carte.Zone` : centre du cercle à tenir (mode Roi de la zone), libre sur 10 studs. Il faut au moins 12 places pour poser des robots (départs et largages). Vérifié par `partie.test`.
@@ -173,16 +178,18 @@
 ## Modes de jeu
 - Règles pures dans `src/shared/Modes.luau` : combat libre, duel, équipes, battle royale, roi de la zone, chacun pour soi, combat de boss, survie. Nouveau mode : l'ajouter à `Modes.Liste`, à `Modes.juger`, et
   à `PartieVue` pour ce que dit l'écran ; le menu et les tests le prennent tout seuls.
-- Vote par cycle, un pour tout le serveur : `Vote` (pur : choix, dépouillement), `VoteService` (compte, lance la partie, fiche `ReplicatedStorage.Scrutin`), `VoteController` (annonce du haut).
-  Mode, arène et robots IA. Le premier vote lance 20 s ; le résultat d'une partie relance 25 s ; personne ne vote, on attend. Choix de l'utilisateur : jamais obligé de jouer (personne n'est
-  déplacé), on rejoint à tout moment, et aucun robot IA si le vote n'en veut pas (`Niveau` 0). Seule la survie a toujours ses vagues. `vote.test` joue un cycle entier.
+- Vote par cycle, un pour tout le serveur : `Vote` (pur : choix, dépouillement), `VoteService` (compte, lance la partie, fiche `ReplicatedStorage.Scrutin`), `VoteController` (la barre du bas de l'écran).
+  Le mode, puis l'arène parmi six tirées d'un paquet (toutes passent avant qu'une revienne), puis la partie, et on recommence tout seul (`Vote.Duree`). Personne ne vote : le cycle repart sans rien lancer.
+  Demandes de l'utilisateur : la barre est en bas et se clique (chiffres au clavier aussi) ; jamais obligé de jouer (personne n'est déplacé) ; on rejoint d'un clic à tout moment, même sans avoir voté,
+  sauf si le mode ne s'y prête pas (`Modes.arrivee` : battle royale lancé, duel entre deux joueurs) ; aucun robot IA si le vote n'en veut pas (`Niveau` 0). Seule la survie a toujours ses vagues.
+  En combat, la barre se réduit à une pastille. `vote.test` joue des cycles entiers.
 - `PartieService` (serveur) mène une partie par arène : attente, compte à rebours, jeu, pause, fin. Il choisit les camps, les places et le gagnant. Avec des robots IA, ils prennent les places
   vides et la rendent à un joueur qui arrive ; sans eux, la partie attend un adversaire (attribut `Manque`), et s'arrête s'il n'y en a plus. Qui arrive joue tout de suite si `Modes.entre` le
   permet, sinon à la manche ou à la vague suivante. Il écrit tout dans la fiche `ReplicatedStorage.Parties.<carte>` (attributs, liste en tête du fichier) ; les joueurs demandent par l'événement `Partie`.
   Il passe par `RobotService.arbitrer` (qui a droit à un robot, où, dans quel camp), `CombatService.surDestruction` et `IAService.guider` (où vont les robots IA).
 - Attributs d'un robot : `Equipe` (0 : seul contre tous ; pas de dégâts entre alliés, `CombatService.ennemis`), `Gele` (compte à rebours, ou scène d'entrée : ni marche, ni coup, ni tir).
 - Écran : `PartieVue` (pur) dit quoi montrer, `PartieController` l'affiche (scores, compte à rebours, résultat, caméra sur un autre robot quand on n'en a plus), `ZoneController` dessine le mur
-  du battle royale et le cercle à tenir, `MenuController` est le menu du vote (B, croix gauche ; aussi dans le hangar ; il s'ouvre seul après un résultat). Bleu : avec nous ; rouge : contre nous (`PartieController.couleur`).
+  du battle royale et le cercle à tenir, `MenuController` est le menu du combat libre (arène et robot IA, sans attendre de partie). Bleu : avec nous ; rouge : contre nous (`PartieController.couleur`).
 - Tests : `partie.test` joue des parties entières avec les vrais services sur un faux serveur (`lib/serveur` : temps, robots, rayons), un joueur qui se bat et des robots IA ;
   `lune run dev/tests/partie.test.luau <Mode> <Carte> <joueurs> <graine> <niveau IA, 0 sans>`, à relancer dès qu'on touche au combat, à l'IA ou aux modes. `modes.test` appuie sur tout le menu et lit les scores.
 

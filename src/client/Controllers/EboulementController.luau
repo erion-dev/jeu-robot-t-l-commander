@@ -197,9 +197,11 @@ local function retirer(carte: Plan.Carte, i: number): Etat?
 		table.insert(etat.Pieces, { Part = p, Cadre = p.CFrame, Parent = p.Parent })
 	end
 	for _, p in reste or {} do
-		-- Une lampe s'éteint, le métal s'arrête de couler : tout de suite.
-		table.insert(etat.Pieces, { Part = p, Cadre = p.CFrame, Parent = p.Parent })
-		p.Parent = nil
+		-- Une lampe s'éteint, le métal s'arrête de couler : tout de suite. Tenue par deux éléments, le premier cassé s'en charge.
+		if p.Parent then
+			table.insert(etat.Pieces, { Part = p, Cadre = p.CFrame, Parent = p.Parent })
+			p.Parent = nil
+		end
 	end
 	return etat
 end

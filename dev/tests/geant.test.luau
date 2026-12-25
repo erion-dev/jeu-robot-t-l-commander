@@ -81,6 +81,7 @@ ecran.services.Debris = { AddItem = function(_, o, delai: number)
 	end)
 end }
 ecran.services.Lighting = ecran.creer("Folder")
+ecran.services.SoundService = ecran.creer("Folder")
 
 local Liste = ecran.charger("src/shared/Cartes/Liste.luau")
 local Demolition = ecran.charger("src/shared/Cartes/Demolition.luau")
@@ -136,7 +137,7 @@ dossiers.Parent, robots.Parent = monde, monde
 
 -- Les modèles, comme ModeleService les range.
 local modeles = ecran.creer("Folder", { Name = "ModelesRobots" })
-for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Chassis = "Robots/ChassisFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche" } do
+for nom, chemin in { Arachnide = "Robots/ArachnideFiche", Modifs = "Robots/ModifsFiche", Boss = "Robots/BossFiche", Chassis = "Robots/ChassisFiche", Decor = "Cartes/DecorFiche", Forge = "Cartes/ForgeFiche", Abysse = "Cartes/AbysseFiche", Banquise = "Cartes/BanquiseFiche", Gare = "Cartes/GareFiche", Usine = "Cartes/UsineFiche", Tempete = "Cartes/TempeteFiche", Lune = "Cartes/LuneFiche" } do
 	local dossier = ecran.creer("Folder", { Name = nom })
 	for _, x in ecran.charger(`src/shared/{chemin}.luau`).Pieces do
 		local p = ecran.creer("Part")

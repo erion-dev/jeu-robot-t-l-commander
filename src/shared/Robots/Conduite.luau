@@ -30,6 +30,7 @@ local ESPACE_ELAN = 7.5 -- pendant un élan : il vient percuter
 local DOS = { Haut = 3, Large = 4.8 } -- place où l'on se pose sur le dos d'un autre robot
 local ECARTE = 5 -- studs par seconde, au plus, pour s'écarter
 local VITE = 24 -- plus vite, il freine fort : fin d'élan, ou coup reçu
+local FREIN, FREIN_LUNE = 9, 4 -- à quel point : sur la Lune, un coup l'envoie deux fois plus loin
 local PLACE_ELAN = 2 -- studs libres qu'il faut pour s'élancer
 local BAISSE = 1.7 -- à terre, la racine descend d'autant
 local COINS =
@@ -227,7 +228,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	local vitesse = Reglages.Vitesse * (if c.Court then (if geant then geant.Course else Reglages.Course) elseif geant then geant.Vitesse else 1)
 
 	-- Où l'a mis la dernière image ? S'il est entré dans un mur, il en ressort avant qu'on le voie.
-	c.Turbo.Eau = lieu.Murs.Carte.Eau
+	c.Turbo.Eau, c.Turbo.Lune = lieu.Murs.Carte.Eau, lieu.Murs.Carte.Lune
 	local ici = pieds(c, r, lieu)
 	-- Une image figée pendant une chute l'a fait passer sous le sol : on cherche depuis sa dernière hauteur.
 	local bon = c.Bon
@@ -291,7 +292,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	if elan then
 		c.Vitesse = c.Turbo.Vers * Turbo.VitesseDash * (if geant then geant.Elan else 1)
 	elseif c.Vitesse.Magnitude > VITE then
-		c.Vitesse *= math.exp(-9 * dt)
+		c.Vitesse *= math.exp(-(if lieu.Murs.Carte.Lune then FREIN_LUNE else FREIN) * dt)
 	end
 	local traine = if c.Traine then tirer(c, r, dt) else nil
 	if traine then
@@ -310,9 +311,12 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	end
 
 	-- Jamais dans un mur, quelle que soit la vitesse ; son corps s'arrête tout de suite, sans attendre que le moteur freine.
-	local _, permise, gene = lieu.Murs:conduire(place, place, c.Vitesse, dt, corpsRobot)
+	-- Un tapis roulant l'emporte en plus, sans rien changer à sa marche. Un géant est trop lourd.
+	local porte = if montee or geant or modele:GetAttribute("Prise") then Vector3.zero else Pieges.tapis(lieu.Murs.Carte, place)
+	local _, permise, gene = lieu.Murs:conduire(place, place, c.Vitesse + porte, dt, corpsRobot)
 	if gene then
-		c.Vitesse = permise
+		-- Un mur arrête aussi ce que le tapis pousse contre lui.
+		c.Vitesse = if porte ~= Vector3.zero then permise - porte else permise
 		if traine and permise.Magnitude < 12 then
 			c.Traine = nil -- un mur l'arrête
 		end
@@ -322,7 +326,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 				c.Vitesse = c.Vitesse.Unit * Reglages.Vitesse
 			end
 		end
-		r.AssemblyLinearVelocity = c.Vitesse + Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
+		r.AssemblyLinearVelocity = c.Vitesse + porte + Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
 	end
 
 	-- Le robot marche tout de suite dans la bonne direction et se tourne en chemin.
@@ -343,7 +347,7 @@ function Conduite.avancer(c: Conduite, r: BasePart, voulu: Vector3, dt: number, 
 	elseif sol then
 		local hauteur = debout - (if chute or not etat.Debout then BAISSE * k else 0)
 		local suivre = math.clamp((sol + hauteur - r.Position.Y) * 10, -30, 14)
-		moteur.VectorVelocity = c.Vitesse + Vector3.new(0, suivre, 0)
+		moteur.VectorVelocity = c.Vitesse + porte + Vector3.new(0, suivre, 0)
 	end
 end
 

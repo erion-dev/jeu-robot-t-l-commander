@@ -82,7 +82,7 @@ decor = lire("Decor.glb", "src/shared/Cartes/DecorFiche.luau")
 forge = lire("Forge.glb", "src/shared/Cartes/ForgeFiche.luau"); decor |= forge
 abysse = lire("Abysse.glb", "src/shared/Cartes/AbysseFiche.luau"); decor |= abysse
 paquets = {n: "Forge_Tout" for n in forge} | {n: "Abysse_Tout" for n in abysse}
-for x in ("Banquise", "Gare"):
+for x in ("Banquise", "Gare", "Usine", "Tempete", "Lune"):
     lot = lire(f"{x}.glb", f"src/shared/Cartes/{x}Fiche.luau"); decor |= lot; paquets |= {n: f"{x}_Tout" for n in lot}
 robot = lire("Arachnide.glb", "src/shared/Robots/ArachnideFiche.luau")
 txt = open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read()
@@ -176,12 +176,29 @@ zen = (.16, .3, .62) if jour and haut > .6 else (.25, .24, .38) if jour else (.0
 rp.color_ramp.elements[1].color = (*zen, 1); rp.color_ramp.elements[1].position = .55
 lp = nt.nodes.new("ShaderNodeLightPath"); mx = nt.nodes.new("ShaderNodeMix"); mx.data_type = "RGBA"; nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
 mx.inputs[6].default_value = (*(x * 3.2 for x in deh), 1); nt.links.new(rp.outputs[0], mx.inputs[7]); nt.links.new(mx.outputs[2], bg.inputs[0])
+def affiche(m, nom, teinte=None):
+    """Image d'effet qui brille d'elle-même, transparente autour."""
+    n = m.node_tree; t = n.nodes.new("ShaderNodeTexImage"); t.image = image(os.path.join(ROOT, "assets", "effets", nom + ".png"), False); b = n.nodes["Principled BSDF"]
+    n.links.new(t.outputs[0], b.inputs["Emission Color"]); n.links.new(t.outputs[1], b.inputs["Alpha"]); b.inputs["Base Color"].default_value = (0, 0, 0, 1); b.inputs["Emission Strength"].default_value = 1.2
+if carte.get("Ciel") == "Etoiles":
+    t = nt.nodes.new("ShaderNodeTexImage"); t.image = image(os.path.join(ROOT, "assets", "effets", "Etoiles1.png"), False); t.projection = "BOX"
+    mp = nt.nodes.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (.5,) * 3; mp.inputs["Location"].default_value = (.5,) * 3; nt.links.new(tc.outputs["Generated"], mp.inputs[0]); nt.links.new(mp.outputs[0], t.inputs[0]); nt.links.new(t.outputs[0], mx.inputs[7])
+    v = Vector((carte["Terre"]["Vers"][0], -carte["Terre"]["Vers"][2], carte["Terre"]["Vers"][1])).normalized()
+    bpy.ops.mesh.primitive_plane_add(size=1800 * carte["Terre"]["Taille"], location=v * 1800, rotation=(-v).to_track_quat("Z", "Y").to_euler()); o = bpy.context.object
+    m = mat("terre", (0, 0, 0)); affiche(m, "Terre"); o.data.materials.append(m); o.visible_shadow = False
+if carte.get("Mer"):
+    bpy.ops.mesh.primitive_plane_add(size=carte["Mer"]["Cote"] * 2, location=(0, 0, carte["Mer"]["Y"])); o = bpy.context.object
+    m = mat("mer", (.004, .014, .024), .12); n = m.node_tree; co = n.nodes.new("ShaderNodeTexCoord"); no = n.nodes.new("ShaderNodeTexNoise"); no.inputs["Scale"].default_value = .05; no.inputs["Detail"].default_value = 6
+    bu = n.nodes.new("ShaderNodeBump"); bu.inputs["Distance"].default_value = 5; n.links.new(co.outputs["Object"], no.inputs[0]); n.links.new(no.outputs[0], bu.inputs["Height"]); n.links.new(bu.outputs[0], n.nodes["Principled BSDF"].inputs["Normal"]); o.data.materials.append(m)
+if carte.get("Flamme"):
+    f, t = carte["Flamme"]["Place"], carte["Flamme"]["Taille"]
+    bpy.ops.mesh.primitive_uv_sphere_add(location=(f[0], -f[2], f[1] + t * .8), scale=(t * .35, t * .35, t)); bpy.context.object.data.materials.append(neon((1, .45, .1), 5))
 
 s.render.engine = "CYCLES"; s.cycles.samples = a.qualite; s.cycles.use_denoising = True; s.cycles.max_bounces = 3; s.cycles.sample_clamp_indirect = 4
 s.render.threads_mode = "FIXED"; s.render.threads = 2
 s.render.resolution_x = a.res; s.render.resolution_y = a.res * 9 // 16
 s.view_settings.view_transform = "AgX"; s.view_settings.look = "AgX - Punchy"; s.view_settings.exposure = .35 + amb["Exposition"]
-cam = lien("cam", bpy.data.cameras.new("cam")); s.camera = cam; cam.data.angle = math.radians(a.angle) * 1.25; cam.data.clip_end = 2000
+cam = lien("cam", bpy.data.cameras.new("cam")); s.camera = cam; cam.data.angle = math.radians(a.angle) * 1.25; cam.data.clip_end = 6000
 de, vers = ([float(x) for x in q.split(",")] for q in (a.de, a.vers))
 cam.location = (de[0], -de[2], de[1]); cam.rotation_euler = (Vector((vers[0], -vers[2], vers[1])) - cam.location).to_track_quat("-Z", "Y").to_euler()
 if not a.film:

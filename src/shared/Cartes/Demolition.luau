@@ -13,6 +13,9 @@ local BanquiseFiche = require(script.Parent.BanquiseFiche)
 local DecorFiche = require(script.Parent.DecorFiche)
 local ForgeFiche = require(script.Parent.ForgeFiche)
 local GareFiche = require(script.Parent.GareFiche)
+local LuneFiche = require(script.Parent.LuneFiche)
+local TempeteFiche = require(script.Parent.TempeteFiche)
+local UsineFiche = require(script.Parent.UsineFiche)
 
 local V, C = Vector3.new, CFrame.new
 
@@ -48,7 +51,7 @@ local AUTOUR = 3 -- une lampe à cette distance d'un élément s'éteint avec lu
 
 -- Boîte qui entoure chaque pièce du décor, dans son repère.
 local BOITES: { [string]: { Centre: Vector3, Taille: Vector3 } } = {}
-for _, fiche in { DecorFiche, ForgeFiche, AbysseFiche, BanquiseFiche, GareFiche } :: { any } do
+for _, fiche in { DecorFiche, ForgeFiche, AbysseFiche, BanquiseFiche, GareFiche, UsineFiche, TempeteFiche, LuneFiche } :: { any } do
 	for _, p in fiche.Pieces do
 		local a, b = p.Centre - p.Taille / 2, p.Centre + p.Taille / 2
 		local avant = BOITES[p.Segment]
@@ -252,8 +255,8 @@ local function ranger(c: Plan.Carte): { Element }
 			continue
 		end
 		local vue = vueDe(p)
-		if p.Anime == "Train" or vue.Cadre.Position.Y + vue.Taille.Y / 2 <= SOL then
-			continue -- le train n'est pas du décor ; une congère, c'est du sol
+		if p.Anime == "Train" or p.Anime == "Tapis" or p.Anime == "Convoi" or vue.Cadre.Position.Y + vue.Taille.Y / 2 <= SOL then
+			continue -- le train et ce qui voyage sur un tapis ne sont pas du décor ; une congère, c'est du sol
 		end
 		if p.Anime and p.Anime ~= "Onde" then
 			table.insert(animees, p)

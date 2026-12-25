@@ -177,6 +177,12 @@ serveur.lancer()
 serveur.avancer(1)
 local Conduite = serveur.charger("src/shared/Robots/Conduite.luau")
 local CombatService = serveur.charger("src/server/Services/CombatService.luau")
+local fins: ((any) -> ())? = nil -- prévenue à chaque destruction : celui qui l'a eu, ou personne
+CombatService.surDestruction(function(_, auteur)
+	if fins then
+		fins(auteur)
+	end
+end)
 local PartieService = serveur.charger("src/server/Services/PartieService.luau")
 -- Chaque robot de joueur a des modifications tirées au hasard, comme au garage.
 local Modifs = serveur.charger("src/shared/Robots/Modifs.luau")
@@ -385,14 +391,18 @@ for _, mode in Modes.Liste do
 	local grands: { string } = {}
 	local casses = 0
 	local debout, brule = 0, 0 -- secondes de tous les robots, et celles passées dans la lave
-	local trains = 0 -- robots fauchés par le train
+	local touches: { [string]: number } = {} -- robots touchés par les pièges de la carte
+	local seuls, tues = 0, 0 -- détruits sans que personne y soit pour rien, et les autres
+	fins = function(auteur)
+		seuls, tues = seuls + (if auteur then 0 else 1), tues + (if auteur then 1 else 0)
+	end
 	local annoncer = serveur.annonce
-	serveur.annonce = function(nom, genre, ou, touches, ...)
-		if nom == "PiegeVu" and genre == "Train" and ou == nomCarte then
-			trains += #touches
+	serveur.annonce = function(nom, genre, ou, cibles, ...)
+		if nom == "PiegeVu" and ou == nomCarte and (genre == "Train" or genre == "Presse" or genre == "Frappe") then
+			touches[genre] = (touches[genre] or 0) + #cibles
 		end
 		if annoncer then
-			annoncer(nom, genre, ou, touches, ...)
+			annoncer(nom, genre, ou, cibles, ...)
 		end
 	end
 	local rage: number?, reste = nil, "" -- du géant : quand il enrage, ce qui lui reste
@@ -454,8 +464,12 @@ for _, mode in Modes.Liste do
 		print(`   dans la lave : {math.round(brule / debout * 1000) / 10} % du temps`)
 	end
 	if Liste.Cartes[nomCarte].Train then
-		print(`   le train : {trains} touchés, {math.round(duree / Liste.Cartes[nomCarte].Train.Toutes)} passages`)
+		print(`   le train : {touches.Train or 0} touchés, {math.round(duree / Liste.Cartes[nomCarte].Train.Toutes)} passages`)
 	end
+	if touches.Presse or touches.Frappe then
+		print(`   presses : {touches.Presse or 0} touchés, foudre : {touches.Frappe or 0} touchés`)
+	end
+	print(`   détruits : {tues} par un autre, {seuls} tout seuls`)
 	serveur.annonce = annoncer
 	print(`   à pied : {morts} fois tué, {montees} carcasses, {math.round(attente)} s au plus, {math.round(delaisse)} s avec un joueur pour chasseur`)
 	assert(attente < 60, `{mode.Nom} : {attente} s à pied`)

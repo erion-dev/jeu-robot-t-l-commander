@@ -215,10 +215,11 @@ for turbos, reglage in Modifs.Turbos do
 	assert(etat.Carburant > 0.99 and not etat.Air, "plein pas refait")
 	local avant = Vector3.new(0, 0, -1)
 	assert(Turbo.dash(etat, avant) and not Turbo.dash(etat, avant), "élan sans repos")
-	-- Sous l'eau : plus haut, plus lent, mais il redescend toujours bien avant que le serveur le croie tricheur.
-	do
+	-- Sous l'eau, et plus encore sur la Lune : plus haut, plus lent, mais il redescend toujours bien avant que le serveur le croie tricheur.
+	for _, x in { { "Eau", "sous l'eau", Combat.ChuteEau, 8, 70 }, { "Lune", "sur la Lune", Combat.ChuteLune, 12, 100 } } do -- RobotService : VOL_MAX + VOL_EAU, VOL_LUNE
+		local lieu, nomLieu, chute, plus, bout = x[1], x[2], x[3], x[4], x[5]
 		local p, h, haut, t = Turbo.nouveau(reglage), 0, 0, 0
-		p.Eau = true
+		p[lieu] = true
 		Turbo.sauter(p)
 		repeat
 			if p.VY < 2 and not p.Double then
@@ -228,11 +229,11 @@ for turbos, reglage in Modifs.Turbos do
 			h = math.max(0, h + (Turbo.avancer(p, 1 / 60, true, h, 100) or 0) / 60)
 			haut = math.max(haut, h)
 		until not p.Air
-		print(`sous l'eau : {math.round(haut * 10) / 10} studs de haut, {math.round(t * 10) / 10} s de vol`)
-		assert(haut > 2 * h3 and haut < 70 and t > reglage.Vol + 1 and t < reglage.Vol + 8, "vol sous l'eau") -- RobotService : VOL_MAX + VOL_EAU
-		local seul = (reglage.Saut * Turbo.Eau.Saut) ^ 2 / (2 * Turbo.Pesanteur * Turbo.Eau.Pesanteur)
-		assert(seul > 2.8 * h1, "un seul saut sous l'eau")
-		assert((reglage.Saut < 30) == (Combat.ecrasement(seul * Combat.ChuteEau) == nil), "un saut ordinaire n'écrase pas, même sous l'eau")
+		print(`{nomLieu} : {math.round(haut * 10) / 10} studs de haut, {math.round(t * 10) / 10} s de vol`)
+		assert(haut > 2 * h3 and haut < bout and t > reglage.Vol + 1 and t < reglage.Vol + plus, `vol {nomLieu}`)
+		local seul = (reglage.Saut * Turbo[lieu].Saut) ^ 2 / (2 * Turbo.Pesanteur * Turbo[lieu].Pesanteur)
+		assert(seul > 2.8 * h1, `un seul saut {nomLieu}`)
+		assert((reglage.Saut < 30) == (Combat.ecrasement(seul * chute) == nil), `un saut ordinaire n'écrase pas, même {nomLieu}`)
 	end
 	-- Un plafond juste au-dessus : il monte jusque-là, pas plus haut, et retombe.
 	do

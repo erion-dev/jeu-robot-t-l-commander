@@ -200,6 +200,36 @@
         "NormalMap": "rbxassetid://89992823888011",
         "RoughnessMap": "rbxassetid://127724984673616"
       }
+    },
+    {
+      "Name": "Usine_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://109389823627311",
+        "MetalnessMap": "rbxassetid://94553813209329",
+        "NormalMap": "rbxassetid://140574657780070",
+        "RoughnessMap": "rbxassetid://124882208358601"
+      }
+    },
+    {
+      "Name": "Tempete_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://100949683658708",
+        "MetalnessMap": "rbxassetid://98105516618172",
+        "NormalMap": "rbxassetid://100477067599420",
+        "RoughnessMap": "rbxassetid://80262364301364"
+      }
+    },
+    {
+      "Name": "Lune_Tout",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://130012751282677",
+        "MetalnessMap": "rbxassetid://137056813003460",
+        "NormalMap": "rbxassetid://107144766420541",
+        "RoughnessMap": "rbxassetid://111356932879182"
+      }
     }
   ]
 }

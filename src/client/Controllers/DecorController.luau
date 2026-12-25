@@ -16,13 +16,18 @@ local Demolition = require(Shared.Cartes.Demolition)
 local DecorFiche = require(Shared.Cartes.DecorFiche)
 local ForgeFiche = require(Shared.Cartes.ForgeFiche)
 local GareFiche = require(Shared.Cartes.GareFiche)
+local LuneFiche = require(Shared.Cartes.LuneFiche)
+local TempeteFiche = require(Shared.Cartes.TempeteFiche)
+local UsineFiche = require(Shared.Cartes.UsineFiche)
 local Liste = require(Shared.Cartes.Liste)
 local Modes = require(Shared.Modes)
 local Nage = require(Shared.Cartes.Nage)
+local Pieges = require(Shared.Cartes.Pieges)
 local Plan = require(Shared.Cartes.Plan)
 local Accent = require(Shared.Robots.Arachnide).Couleurs.Accent
 local Annonce = require(script.Parent.Annonce)
 local Appareil = require(script.Parent.Appareil)
+local CielCarte = require(script.Parent.CielCarte)
 local Habillage = require(script.Parent.Habillage)
 local Modeles = require(script.Parent.Modeles)
 local PartieVue = require(script.Parent.PartieVue)
@@ -45,10 +50,11 @@ local BLANC = Color3.new(1, 1, 1)
 local NOIR = Color3.fromRGB(12, 13, 16)
 local NUIT = Color3.fromRGB(10, 11, 14)
 
-type Anime = { Rang: number, Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Nageur: Nage.Nageur }
+type Anime = { Rang: number, Haut: number, Parts: { { Part: BasePart, Place: CFrame } }, Cadre: CFrame, Genre: string, Phase: number, Pose: boolean?, Nageur: Nage.Nageur, Piece: Plan.Piece }
 type Panneau = { Carte: string, Texte: TextLabel }
 type Tube = { Lumiere: Light, Force: number, Part: BasePart?, Couleur: Color3, Phase: number, Vu: number? }
 type Prete = {
+	Carte: Plan.Carte,
 	Dossier: Folder,
 	Tubes: { Tube },
 	Animes: { Anime },
@@ -59,7 +65,8 @@ type Prete = {
 	Rais: { { Rayon: Beam, Phase: number } }, -- lumière qui descend de la surface
 	Aurore: { { Rayon: Beam, Phase: number, Force: number } }, -- les voiles du ciel polaire
 	Voile: number, -- le dernier voile mis à jour
-	Air: BasePart?, -- poussière ou neige : elle suit la caméra, on n'en dessine que là où on regarde
+	Air: BasePart?, -- poussière, neige ou pluie : elle suit la caméra, on n'en dessine que là où on regarde
+	Gouttes: BasePart?, -- la pluie qui rebondit par terre
 	Coups: { { Place: Vector3, Jet: ParticleEmitter } }, -- étincelles des marteaux-pilons
 	Bruits: { SonController.Boucle }, -- fond de la carte, métal qui coule
 	-- Ce qui montre chaque chose de la carte, dans l'ordre de sa fiche ; les robots : leur numéro, puis celui du segment.
@@ -211,7 +218,7 @@ local function modelesDe(c: Plan.Carte): { string }
 		for _, p in c.Pieces do
 			voulus[p.Nom] = true
 		end
-		for nom, fiche in { Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche } :: { [string]: any } do
+		for nom, fiche in { Forge = ForgeFiche, Abysse = AbysseFiche, Banquise = BanquiseFiche, Gare = GareFiche, Usine = UsineFiche, Tempete = TempeteFiche, Lune = LuneFiche } :: { [string]: any } do
 			for _, x in fiche.Pieces do
 				if voulus[x.Segment] then
 					table.insert(liste, nom)
@@ -470,10 +477,65 @@ local function flotter(c: Plan.Carte, prete: Prete)
 		e.Color, e.LightEmission, e.LightInfluence = ColorSequence.new(Color3.fromRGB(232, 242, 255)), 0.4, 0.6
 		e.Size = NumberSequence.new(0.15, 0.2)
 	end
+	if genre == "Pluie" then
+		-- Des traits fins qui tombent en biais, et de petits ronds là où ils touchent le pont.
+		e.Texture = `rbxassetid://{Assets.Effets.Trait}`
+		e.Orientation = Enum.ParticleOrientation.VelocityParallel
+		e.Rate = if LEGER then 170 else 420
+		e.EmissionDirection = Enum.NormalId.Bottom
+		e.SpreadAngle = Vector2.new(3, 3)
+		e.Speed, e.Lifetime = NumberRange.new(92, 116), NumberRange.new(0.75, 0.9)
+		e.Acceleration, e.Drag = Vector3.new(26, 0, 9), 0
+		e.Color, e.LightEmission, e.LightInfluence = ColorSequence.new(Color3.fromRGB(188, 210, 236)), 0.35, 0.5
+		e.Size = NumberSequence.new(1.5)
+		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.62), NumberSequenceKeypoint.new(1, 0.7) })
+		local sol = forme(Vector3.new(90, 0.1, 90), CFrame.new(c.Centre), BLANC, Enum.Material.SmoothPlastic, dossier)
+		sol.Name = "Gouttes"
+		sol.Transparency = 1
+		local g = Instance.new("ParticleEmitter")
+		g.Texture = `rbxassetid://{Assets.Effets.Anneau}`
+		g.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+		g.EmissionDirection = Enum.NormalId.Top
+		g.SpreadAngle = Vector2.zero
+		g.Speed, g.Lifetime = NumberRange.new(0.02), NumberRange.new(0.28, 0.42)
+		g.Rate = if LEGER then 60 else 170
+		g.Color, g.LightEmission, g.LightInfluence = ColorSequence.new(Color3.fromRGB(190, 212, 236)), 0.3, 0.6
+		g.Size = NumberSequence.new(0.1, 0.9)
+		g.Transparency = NumberSequence.new(0.35, 1)
+		g.Parent = sol
+		prete.Gouttes = sol
+	end
 	e.Parent = p
 	if not braises then
 		prete.Air = p
 	end
+end
+
+-- La torchère : une grande flamme que le vent couche, et la lumière qu'elle jette sur le pont.
+local function bruler(c: Plan.Carte, prete: Prete)
+	local x = c.Flamme
+	if not x then
+		return
+	end
+	local p = forme(Vector3.new(x.Taille * 0.2, 0.2, x.Taille * 0.2), CFrame.new(c.Centre + x.Place), BLANC, Enum.Material.SmoothPlastic, prete.Dossier)
+	p.Name = "Flamme"
+	p.Transparency = 1
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = `rbxassetid://{Assets.Effets.Feu}`
+	e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+	e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+	e.EmissionDirection = Enum.NormalId.Top
+	e.SpreadAngle = Vector2.new(9, 9)
+	e.Speed, e.Lifetime = NumberRange.new(x.Taille * 1.1, x.Taille * 1.6), NumberRange.new(0.8, 1.2)
+	e.Acceleration = Vector3.new(x.Taille * 0.9, 0, x.Taille * 0.3)
+	e.Rotation, e.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-30, 30)
+	e.Color = ColorSequence.new(BLANC, Color3.fromRGB(255, 150, 70))
+	e.LightEmission, e.LightInfluence = 0.8, 0
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, x.Taille * 0.4), NumberSequenceKeypoint.new(0.4, x.Taille * 0.75), NumberSequenceKeypoint.new(1, x.Taille * 0.5) })
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(0.6, 0.2), NumberSequenceKeypoint.new(1, 1) })
+	e.Rate = if LEGER then 10 else 20
+	e.Parent = p
+	table.insert(prete.Bruits, SonController.boucle("Torchere", p))
 end
 
 -- Métal en fusion : une croûte sombre qui dérive sur le néon, des filets brillants sur ce qui tombe, et des étincelles.
@@ -625,7 +687,7 @@ end
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
-	local prete: Prete = { Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Aurore = {}, Voile = 0, Air = nil :: BasePart?, Coups = {}, Bruits = {}, Train = {}, Feux = {}, Casses = {}, Rangs = { Pieces = {}, Robots = {}, Lampes = {}, Coulees = {}, Gerbes = {} } }
+	local prete: Prete = { Carte = c, Dossier = dossier, Tubes = {}, Animes = {}, Ondes = {}, Panneaux = {}, Coulees = {}, Rais = {}, Aurore = {}, Voile = 0, Air = nil :: BasePart?, Gouttes = nil :: BasePart?, Coups = {}, Bruits = {}, Train = {}, Feux = {}, Casses = {}, Rangs = { Pieces = {}, Robots = {}, Lampes = {}, Coulees = {}, Gerbes = {} } }
 	local rangs = prete.Rangs
 	local faites = 0
 	local function souffler()
@@ -666,6 +728,7 @@ local function construire(c: Plan.Carte): Prete
 				Phase = i,
 				-- Une queue suit le corps posé juste avant elle.
 				Nageur = if p.Anime == "Queue" and #prete.Animes > 0 then prete.Animes[#prete.Animes].Nageur else { Cadre = cadre, Centre = CFrame.new(c.Centre), Phase = i, Gros = p.Nom == "Baleine" },
+				Piece = p,
 			} else nil
 			for _, piece in parNom[p.Nom] or {} do
 				local copie, ici = copier(piece, cadre, p.Taille, dossier)
@@ -727,6 +790,7 @@ local function construire(c: Plan.Carte): Prete
 	voiler(c, prete)
 	noyer(c, prete)
 	fondre(c, prete)
+	bruler(c, prete)
 	for _, porte in c.Portes do
 		ouvrir(porte, c.Centre, prete)
 	end
@@ -772,6 +836,7 @@ end
 -- Remet la lumière de la carte, changée par la cinématique.
 function DecorController.eclairer()
 	ciel(DecorController.carte().Ambiance)
+	CielCarte.mettre(DecorController.carte())
 end
 
 -- Les autres cartes sont loin, mais on les verrait au-dessus des murs.
@@ -892,7 +957,7 @@ end
 local function devancer()
 	local liste = { "Modifs", "Chassis", Modeles.Peintures, "Armes" }
 	if not LEGER then
-		for _, nom in { "Forge", "Abysse", "Banquise", "Gare", "Boss" } do
+		for _, nom in { "Forge", "Abysse", "Banquise", "Gare", "Usine", "Tempete", "Lune", "Boss" } do
 			table.insert(liste, nom)
 		end
 	end
@@ -921,6 +986,7 @@ local function voyager()
 	end
 	local attente = if premiere then ATTENTE.Debut else ATTENTE.Voyage
 	ciel(c.Ambiance)
+	CielCarte.mettre(c)
 	cacher(c.Nom)
 	if actuelle then
 		sonner(actuelle, false)
@@ -1008,6 +1074,59 @@ local function frapper(prete: Prete, place: Vector3)
 	end
 end
 
+-- Place d'une latte sur son tapis, ou d'un robot à moitié monté qui en fait le tour ; `u` : où il en est, de 0 à 1.
+local LARGE_COIN = 9 -- à cette distance d'un angle, il commence à tourner
+local function defiler(c: Plan.Carte, p: Plan.Piece, t: number): CFrame
+	local avance = p.Avance or 0
+	local bande = if p.Tapis then c.Tapis[p.Tapis] else nil
+	if bande then
+		local u = (avance + t * Pieges.Tapis.Vitesse / bande.Long) % 1
+		return (bande.Cadre + c.Centre) * CFrame.new(0, 0, (0.5 - u) * (bande.Long - 5))
+	end
+	local tour = c.Convoi or { Vector3.zero, Vector3.new(0, 0, 1) }
+	local total = 0
+	for i, a in tour do
+		total += (tour[i % #tour + 1] - a).Magnitude
+	end
+	local reste = (avance * total + t * Pieges.Tapis.Vitesse) % total
+	for i, a in tour do
+		local b = tour[i % #tour + 1]
+		local long = (b - a).Magnitude
+		if reste <= long then
+			local vers = (b - a).Unit
+			-- Il pivote en passant l'angle, la moitié avant, la moitié après.
+			local autre, part = vers, 0
+			if long - reste < LARGE_COIN then
+				local d = tour[(i + 1) % #tour + 1]
+				autre, part = (d - b).Unit, 0.5 * (1 - (long - reste) / LARGE_COIN)
+			elseif reste < LARGE_COIN then
+				local z = tour[(i - 2) % #tour + 1]
+				autre, part = (a - z).Unit, 0.5 * (1 - reste / LARGE_COIN)
+			end
+			return CFrame.lookAlong(c.Centre + a + vers * reste, vers:Lerp(autre, part))
+		end
+		reste -= long
+	end
+	return CFrame.new(c.Centre + tour[1])
+end
+
+-- Le bélier d'une presse : il tremble, ses feux passent au rouge, il tombe, il remonte.
+local ROUGE = Color3.fromRGB(255, 40, 24)
+local function presser(c: Plan.Carte, a: Anime, t: number): CFrame
+	local haut, attente = Pieges.presse(c.Presses[a.Piece.Presse or 1], t)
+	local arme = attente ~= nil
+	if arme ~= a.Pose then
+		a.Pose = arme
+		for _, x in a.Parts do
+			if x.Part.Material == Enum.Material.Neon then
+				x.Part.Color = if arme then ROUGE else a.Piece.Lueur or Accent
+			end
+		end
+	end
+	local tremble = if arme and haut == 1 then math.sin(t * 70) * 0.14 else 0
+	return CFrame.new(tremble, haut * Pieges.Presse.Course + 1, tremble * 0.6)
+end
+
 -- Hélices, engrenages, marteaux-pilons, bras qui se balancent, métal qui coule, ondes des portails.
 local function animer()
 	local prete = actuelle
@@ -1015,6 +1134,7 @@ local function animer()
 		return
 	end
 	local t = os.clock()
+	local serveur = workspace:GetServerTimeNow() -- ce qui fait mal, et ce qui le porte : pareil sur tous les écrans
 	image += 1
 	local camera = workspace.CurrentCamera
 	local vue = if camera then camera.CFrame else CFrame.identity
@@ -1039,7 +1159,17 @@ local function animer()
 			end
 			continue
 		end
-		if a.Genre == "Tourne" then
+		if a.Genre == "Tapis" or a.Genre == "Convoi" then
+			local cadre = defiler(prete.Carte, a.Piece, serveur)
+			for _, x in a.Parts do
+				table.insert(parts, x.Part)
+				table.insert(places, cadre * x.Place)
+			end
+			continue
+		end
+		if a.Genre == "Presse" then
+			tour = presser(prete.Carte, a, serveur)
+		elseif a.Genre == "Tourne" then
 			tour = CFrame.Angles(0, 0, t * 1.6 + a.Phase)
 		elseif a.Genre == "Radar" then
 			tour = CFrame.Angles(0, t * 0.7, 0)
@@ -1117,7 +1247,11 @@ local function animer()
 	end
 	if prete.Air and camera then
 		local devant = vue.Position + vue.LookVector * Vector3.new(1, 0, 1) * (PRES * 0.3)
-		prete.Air.CFrame = CFrame.new(devant + Vector3.new(0, if DecorController.carte().Ambiance.Poussiere == "Neige" then 26 else 6, 0))
+		local genre = prete.Carte.Ambiance.Poussiere
+		prete.Air.CFrame = CFrame.new(devant + Vector3.new(0, if genre == "Neige" then 26 elseif genre == "Pluie" then 44 else 6, 0))
+		if prete.Gouttes then
+			prete.Gouttes.CFrame = CFrame.new(devant.X, prete.Carte.Centre.Y + 0.1, devant.Z)
+		end
 	end
 	for _, onde in prete.Ondes do
 		local haut = (t * 0.28 + onde.Phase) % 1
@@ -1142,6 +1276,7 @@ function DecorController.demarrer()
 		voyager()
 	end)
 	RunService.RenderStepped:Connect(animer)
+	CielCarte.demarrer()
 	-- Le plafond monte pour un combat de boss.
 	task.spawn(function()
 		local arene = workspace:WaitForChild("Arene")

@@ -79,6 +79,8 @@ local Sons: { [string]: Son } = {
 	SolTerre = { Loin = 110, Voix = 4, Couches = { { Ids = { 9114087378, 9114087322, 9118598240, 9118598722 }, Force = 0.32, Haut = { 0.95, 1.1 }, Fin = 0.5 } } }, -- choc sourd dans la terre, gravillons
 	SolEau = { Loin = 110, Voix = 4, Couches = { { Ids = { 9120348019, 9120348234, 9120348027, 9120348024 }, Force = 0.4, Haut = { 0.85, 1.05 }, Fin = 0.6 } } }, -- mouvement sous l'eau, bulles
 	SolMoquette = { Loin = 90, Voix = 4, Couches = { { Ids = { 9113819689 }, Force = 0.4, Haut = { 0.8, 1 }, Fin = 0.35 } } }, -- coup étouffé dans du tissu
+	SolFlaque = { Loin = 110, Voix = 4, Couches = { { Ids = { 9117942473, 9117940443, 9117941991, 9117941569, 9117940312 }, Force = 0.26, Haut = { 0.95, 1.15 }, Fin = 0.6 } } }, -- grosse flaque écrasée
+	SolPoudre = { Loin = 90, Voix = 4, Couches = { { Ids = { 9113819689 }, Force = 0.4, Haut = { 0.6, 0.75 }, Fin = 0.4 } } }, -- coup étouffé : pas d'air, tout vient de la carlingue
 	PasGeant = { -- le géant du combat de boss pose une patte
 		Loin = 320,
 		Voix = 3,
@@ -426,6 +428,27 @@ local Sons: { [string]: Son } = {
 			{ Ids = { 9113058016, 9113058196, 9113057914 }, Force = 0.3, Retard = 0.25 }, -- piston qui relâche son air
 		},
 	},
+	Presse = { -- une presse de l'usine s'abat
+		Loin = 260,
+		Voix = 3,
+		Couches = {
+			{ Ids = { 9116888694, 9116635188 }, Force = 0.75, Haut = { 0.72, 0.84 }, Fin = 1.6 }, -- grand choc d'acier
+			{ Ids = { 9126009589, 9126009541 }, Force = 0.4 }, -- caisson de basse
+			{ Ids = { 9113058016, 9113058196, 9113057914 }, Force = 0.3, Retard = 0.3 }, -- piston qui relâche son air
+		},
+	},
+	PresseArme = { Loin = 150, Voix = 3, Couches = { { Ids = { 9119623101, 9119623155, 9119622704 }, Force = 0.42, Haut = { 0.8, 0.9 }, Fin = 1.2 } } }, -- piston à vapeur : elle va tomber
+	Foudre = { -- la foudre tombe tout près
+		Loin = 620,
+		Voix = 4,
+		Couches = {
+			{ Ids = { 9116282646, 9116282647 }, Force = 0.9, Haut = { 0.95, 1.08 }, Fin = 3.5 }, -- claquement sec, tout près
+			{ Ids = { 9116279561, 9116275998 }, Force = 0.5, Haut = { 0.95, 1.1 }, Fin = 1.2 }, -- décharge électrique
+			{ Ids = { 9126009589, 9126009582 }, Force = 0.5 }, -- caisson de basse
+		},
+	},
+	Tonnerre = { Voix = 2, Couches = { { Ids = { 9120018411, 9120018695 }, Force = 0.4, Haut = { 0.9, 1.05 }, Fin = 9 } } }, -- tonnerre au loin
+	Torchere = { Boucle = true, Loin = 170, Couches = { { Ids = { 9119413402 }, Force = 0.4 } } }, -- grande flamme au vent
 	Coulee = { Boucle = true, Loin = 95, Couches = { { Ids = { 9112823552 }, Force = 0.5 } } }, -- lave qui gronde
 	FondHangar = { Boucle = true, Couches = { { Ids = { 9112797280 }, Force = 0.3 } } }, -- hall industriel, mécanique lente
 	FondArene = { Boucle = true, Couches = { { Ids = { 9114057104 }, Force = 0.22 } } }, -- vent léger
@@ -434,6 +457,9 @@ local Sons: { [string]: Son } = {
 	FondAbysses = { Boucle = true, Couches = { { Ids = { 9112889917 }, Force = 0.4 }, { Ids = { 9112795583 }, Force = 0.16 } } }, -- sous l'eau : bulles graves, métal qui résonne ; grondement sourd
 	FondBanquise = { Boucle = true, Couches = { { Ids = { 9118747853 }, Force = 0.42 }, { Ids = { 9112796414 }, Force = 0.1 } } }, -- vent polaire ; glace qui craque
 	FondGare = { Boucle = true, Couches = { { Ids = { 9112775175 }, Force = 0.4 } } }, -- grande conduite vide : souffle, grondements lointains
+	FondUsine = { Boucle = true, Couches = { { Ids = { 9112890492 }, Force = 0.34 }, { Ids = { 9112891002 }, Force = 0.12 } } }, -- centre de tri, tapis roulants ; machine au rythme régulier
+	FondTempete = { Boucle = true, Couches = { { Ids = { 9112855479 }, Force = 0.34 }, { Ids = { 9126201576 }, Force = 0.26 }, { Ids = { 9114057128 }, Force = 0.16 } } }, -- pluie ; vagues ; vent
+	FondLune = { Boucle = true, Couches = { { Ids = { 9119409849 }, Force = 0.22 }, { Ids = { 9112795571 }, Force = 0.14 } } }, -- souffle de l'espace ; grondement sourd dans la carlingue
 	FondNiveau0 = { Boucle = true, Couches = { { Ids = { 9112823813 }, Force = 0.34 }, { Ids = { 9125446564 }, Force = 0.14 } } }, -- néons qui bourdonnent ; air conditionné
 	FondEntrepot = { Boucle = true, Couches = { { Ids = { 9112823813 }, Force = 0.16 }, { Ids = { 9112795463 }, Force = 0.3 } } }, -- tube qui bourdonne ; grondement sourd
 

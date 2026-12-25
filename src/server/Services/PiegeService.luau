@@ -1,13 +1,15 @@
 --!strict
 -- La particularité de chaque carte, côté serveur (les règles sont dans Shared/Cartes/Pieges) : la lave brûle, les barils explosent, le train
--- écrase. Tremplins, passages, eau et glace sont dans la conduite du robot (Conduite).
+-- et les presses écrasent, la foudre tombe. Tremplins, passages, tapis, eau, glace et faible pesanteur sont dans la conduite (Conduite).
 -- Les écrans lisent : l'attribut `Brule` d'un robot dans la lave, `Barils` de workspace.Arene.<carte> (un chiffre par baril, 0 : explosé), et
--- l'événement `PiegeVu` : ("Meche", carte, baril) ; ("Baril", carte, baril, touchés) ; ("Train", carte, touchés). Un touché : { Modele, Poussee, Haut },
+-- l'événement `PiegeVu` : ("Meche", carte, baril) ; ("Baril", carte, baril, touchés) ; ("Train", carte, touchés) ; ("Presse", carte, touchés) ;
+-- ("Foudre", carte, places, heure où elle tombe) ; ("Frappe", carte, touchés). Un touché : { Modele, Poussee, Haut },
 -- et l'écran d'un joueur applique lui-même sa poussée.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arachnide = require(ReplicatedStorage.Shared.Robots.Arachnide)
 local Liste = require(ReplicatedStorage.Shared.Cartes.Liste)
+local Murs = require(ReplicatedStorage.Shared.Cartes.Murs)
 local Pieges = require(ReplicatedStorage.Shared.Cartes.Pieges)
 local Plan = require(ReplicatedStorage.Shared.Cartes.Plan)
 local CarteService = require(script.Parent.CarteService)
@@ -24,7 +26,9 @@ type Baril = { Debout: boolean, Meche: number?, Par: Model?, Retour: number }
 type Touche = { Modele: Model, Poussee: Vector3, Haut: number }
 local barils: { [string]: { Baril } } = {}
 local brules: { [Model]: number } = {} -- dernière brûlure
-local fauches: { [Model]: number } = {} -- dernier choc du train
+local fauches: { [Model]: number } = {} -- dernier choc du train, ou d'une presse
+local tours: { [string]: number } = {} -- dernière volée de foudre de chaque carte
+local murs: { [string]: Murs.Murs } = {} -- pour savoir sur quoi la foudre tombe
 local evenement: RemoteEvent
 
 local function pieds(c: Plan.Carte, x: any): Vector3
@@ -169,11 +173,106 @@ local function rouler(c: Plan.Carte, robots: { any })
 	end
 end
 
+-- Les presses : elles ont touché le sol, avec quelqu'un dessous.
+local function presser(c: Plan.Carte, robots: { any })
+	local x, maintenant = Pieges.Presse, os.clock()
+	local t = workspace:GetServerTimeNow()
+	local touches: { Touche } = {}
+	for _, r in robots do
+		local p = pieds(c, r)
+		local i = if maintenant - (fauches[r.Modele] or 0) > x.Repit then Pieges.ecrase(c, p, t, if r.Taille > 1 then 2 * r.Taille else 1.5) else nil
+		if i then
+			fauches[r.Modele] = maintenant
+			if CombatService.subir(r.Modele, { Corps = x.Corps, Tete = x.Tete, Patte = x.Patte, Pattes = 3, Vitre = x.Vitre, Choc = x.Choc }) then
+				-- Recraché du côté le plus proche.
+				local cadre = c.Presses[i].Cadre
+				local poussee = -cadre.LookVector * (if cadre:PointToObjectSpace(p).Z < 0 then -x.Poussee else x.Poussee)
+				if r.Taille == 1 then
+					CombatService.bousculer(r.Modele, poussee)
+				else
+					poussee = Vector3.zero
+				end
+				table.insert(touches, { Modele = r.Modele, Poussee = poussee, Haut = 0 })
+			end
+		end
+	end
+	PiloteService.peril(c.Nom, function(ici)
+		return Pieges.ecrase(c, ici - c.Centre - HAUT * 3, t, 0) ~= nil
+	end, Vector3.zero)
+	if #touches > 0 then
+		evenement:FireAllClients("Presse", c.Nom, touches)
+	end
+end
+
+-- Où va tomber la prochaine volée : sur des robots, là où ils sont maintenant, et au hasard.
+local function viser(c: Plan.Carte, robots: { any }): { Vector3 }
+	local places: { Vector3 } = {}
+	local restants = table.clone(robots)
+	for _ = 1, math.min(#robots, math.max(1, #robots // 4)) do
+		local r = table.remove(restants, math.random(#restants)) :: any
+		local p = pieds(c, r)
+		table.insert(places, Vector3.new(p.X + math.random(-4, 4), if r.Hauteur < 1 then p.Y else 0, p.Z + math.random(-4, 4)))
+	end
+	for _ = 1, Pieges.Foudre.Coups do
+		local a, loin = math.random() * 2 * math.pi, math.sqrt(math.random()) * c.Bord
+		local p = Plan.ramener(c, Vector3.new(math.cos(a) * loin, 0, math.sin(a) * loin), 8)
+		table.insert(places, p)
+	end
+	for i, p in places do
+		places[i] = Vector3.new(p.X, murs[c.Nom]:sol(p.X, p.Z, if i <= #robots and p.Y > 0 then p.Y + 2 else 60) or p.Y, p.Z)
+	end
+	return places
+end
+
+local function foudroyer(c: Plan.Carte, robots: { any })
+	local x, reglage = Pieges.Foudre, c.Foudre :: { Toutes: number }
+	local t = workspace:GetServerTimeNow()
+	local tour = t // reglage.Toutes
+	if tours[c.Nom] ~= tour then
+		local premiere = tours[c.Nom] == nil
+		tours[c.Nom] = tour
+		if not premiere and #robots > 0 then
+			local quand, places = t + x.Alerte, viser(c, robots)
+			for _, place in places do
+				table.insert(c.Eclairs, { Place = place, Quand = quand })
+			end
+			evenement:FireAllClients("Foudre", c.Nom, places, quand)
+		end
+	end
+	for i = #c.Eclairs, 1, -1 do
+		local e = c.Eclairs[i]
+		if t < e.Quand then
+			continue
+		end
+		table.remove(c.Eclairs, i)
+		local touches: { Touche } = {}
+		for _, r in robots do
+			local ecart = pieds(c, r) - e.Place
+			local part = Pieges.foudroie(math.max((ecart * PLAT).Magnitude - 3 * (r.Taille - 1), 0))
+			if part and ecart.Y > -6 and CombatService.subir(r.Modele, { Corps = x.Corps * part, Tete = x.Tete * part, Patte = x.Patte * part, Pattes = 2, Vitre = x.Vitre * part, Choc = x.Choc * part }) and r.Taille == 1 then
+				local plat = ecart * PLAT
+				local poussee = (if plat.Magnitude > 0.5 then plat.Unit else Vector3.zero) * x.Poussee * part
+				table.insert(touches, { Modele = r.Modele, Poussee = poussee, Haut = x.Haut * part })
+				CombatService.bousculer(r.Modele, poussee, x.Haut * part)
+			end
+		end
+		PiloteService.peril(c.Nom, function(ici)
+			return ((ici - c.Centre - e.Place) * PLAT).Magnitude < x.Rayon * 0.6
+		end, HAUT * 44)
+		if #touches > 0 then
+			evenement:FireAllClients("Frappe", c.Nom, touches)
+		end
+	end
+end
+
 function PiegeService.demarrer()
 	evenement = Instance.new("RemoteEvent")
 	evenement.Name = "PiegeVu"
 	evenement.Parent = ReplicatedStorage
 	for nom, c in Liste.Cartes do
+		if c.Foudre then
+			murs[nom] = Murs.nouveau(c)
+		end
 		barils[nom] = {}
 		for i in c.Barils do
 			barils[nom][i] = { Debout = true, Retour = 0 }
@@ -195,7 +294,7 @@ function PiegeService.demarrer()
 		while true do
 			task.wait(PAS)
 			for nom, c in Liste.Cartes do
-				if #c.Laves + #c.Barils == 0 and not c.Train then
+				if #c.Laves + #c.Barils + #c.Presses == 0 and not (c.Train or c.Foudre) then
 					continue
 				end
 				local robots = CombatService.presents(nom)
@@ -210,6 +309,12 @@ function PiegeService.demarrer()
 				end
 				if c.Train then
 					rouler(c, robots)
+				end
+				if #c.Presses > 0 then
+					presser(c, robots)
+				end
+				if c.Foudre then
+					foudroyer(c, robots)
 				end
 			end
 			for modele in brules do

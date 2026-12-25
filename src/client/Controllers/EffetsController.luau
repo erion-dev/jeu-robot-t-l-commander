@@ -491,9 +491,10 @@ end
 -- Poussière d'un pied qui se pose, de la couleur du sol de la carte ; dans la neige, elle gicle plus haut.
 local SOLS: { [string]: Color3 } = {
 	Neige = Color3.fromRGB(226, 236, 248), Terre = Color3.fromRGB(176, 146, 112), Eau = Color3.fromRGB(150, 164, 150), Moquette = Color3.fromRGB(186, 170, 112),
+	Flaque = Color3.fromRGB(176, 192, 208), Poudre = Color3.fromRGB(168, 168, 174),
 }
 function EffetsController.poussiere(parent: Instance, taille: number, sol: string?): ParticleEmitter
-	if sol == "Neige" and not LEGER then
+	if (sol == "Neige" or sol == "Poudre") and not LEGER then
 		taille *= 1.35
 	end
 	return emetteur(parent, { Texture = "Volute", Couleur = SOLS[sol or ""] or Color3.fromRGB(150, 152, 158), Taille = { 0.15 * taille, 0.8 * taille }, Transparence = { 0.6, 1 }, Vie = { 0.25 * taille, 0.4 * taille }, Vitesse = { taille, 2 * taille }, Angle = 60, Lumiere = 0, Tourne = 30 })
@@ -2153,6 +2154,7 @@ EffetsController.Outils = {
 	volutes = volutes,
 	anneau = anneau,
 	cratere = cratere,
+	brulure = brulure,
 }
 
 -- `moi` : notre robot ; un tir ennemi qui le frôle s'entend passer.

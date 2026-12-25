@@ -273,3 +273,60 @@ for k in range(5):
 ecrire("Caustique", np.clip(np.abs(1.17 - (c / 5) ** 1.4) ** 8, 0, 1))
 x, y, r, a = grille(128)
 ecrire("Bulle", pas(.94, .88, r) * (.04 + .75 * np.exp(-((.88 - r).clip(0) / .09) ** 2) * (.55 + .45 * (-x - y) / np.maximum(r, .1) / 1.42)) + np.exp(-(np.hypot(x + .36, y + .38) / .13) ** 2))
+
+# ---- Le ciel de la Lune : trois images d'étoiles (le fond du ciel), et la Terre, éclairée de côté.
+for k in range(3):
+    n = 1024
+    rng = np.random.default_rng(60 + k)
+    ciel = np.zeros((n, n, 3)) + np.array([.008, .009, .016])
+    gy, gx = np.mgrid[-7:8, -7:8]
+    for i in range(1500):
+        cx, cy = rng.integers(8, n - 8, 2)
+        eclat = .16 + .84 * rng.random() ** 7
+        rayon = .55 + 1.25 * eclat ** 2
+        froid = rng.random()
+        teinte = np.array([.72 + .28 * (1 - froid), .82 + .1 * froid, .78 + .22 * froid]) * eclat
+        ciel[cy - 7:cy + 8, cx - 7:cx + 8] += np.exp(-(gx ** 2 + gy ** 2) / rayon ** 2)[..., None] * teinte
+    ecrire(f"Etoiles{k + 1}", np.ones((n, n)), ciel)
+
+n = 1024
+x, y, r, a = grille(n)
+R = .86
+z = np.sqrt(np.clip(1 - (r / R) ** 2, 0, 1))
+px, py, pz = x / R, -y / R, z
+c, s = np.cos(-.41), np.sin(-.41) # l'axe des pôles penche
+qx, qy = px * c - py * s, px * s + py * c
+
+
+def fbm(u, v, w, graine, base, n_oct=7, chute=.55):
+    """Bruit sur la sphère : des ondes de toutes les directions, de plus en plus fines."""
+    h = np.random.default_rng(graine)
+    t = np.zeros_like(u)
+    for o in range(n_oct):
+        for _ in range(9):
+            d = h.normal(size=3)
+            d *= base * 1.9 ** o * (.7 + .6 * h.random()) / np.linalg.norm(d)
+            t += chute ** o * np.sin(d[0] * u + d[1] * v + d[2] * w + h.random() * 6.283)
+    return t / 4
+
+
+tord = fbm(qx, qy, pz, 5, 2.2, 3)
+terres = fbm(qx + .22 * tord, qy, pz + .2 * tord, 13, 2.3) + .42
+cote = pas(.02, .1, terres)
+glace = pas(.90, .95, np.abs(qy) + .03 * tord + .02 * terres) * .8
+sec = pas(-.2, .7, fbm(qx, qy, pz, 31, 3.2) + .9 - np.abs(np.abs(qy) - .38) * 5)
+mer = np.array([.02, .085, .22]) + np.array([.02, .10, .14]) * pas(-.35, .05, terres)[..., None]
+sol = (np.array([.09, .17, .07]) * (1 - sec[..., None]) + np.array([.42, .32, .18]) * sec[..., None]) * (.8 + .5 * np.clip(terres, 0, 1)[..., None])
+rvb = mer * (1 - cote[..., None]) + sol * cote[..., None]
+rvb = rvb * (1 - glace[..., None]) + np.array([.86, .9, .95]) * glace[..., None]
+bandes = fbm(qx + .5 * tord, qy * 2.3 + .35 * tord, pz + .4 * tord, 47, 3.1, 7, .62)
+nuages = pas(.05, 1.25, bandes + .2 * np.cos(qy * 9)) * .85
+rvb = rvb * (1 - nuages[..., None] * .92) + .93 * nuages[..., None] * .92
+soleil = np.array([-.62, .42, .66])
+jour = pas(-.14, .42, px * soleil[0] + py * soleil[1] + pz * soleil[2])
+rvb = rvb * (.015 + .92 * jour[..., None])
+bord = (1 - z) ** 3
+rvb += np.array([.25, .55, 1]) * (bord * (.1 + jour) * .75)[..., None]
+dehors = np.exp(-((r - R).clip(0) / .028)) * pas(1, .93, r) * pas(-.35, .6, px * soleil[0] + py * soleil[1] + .25)
+disque = pas(R + .0025, R - .0025, r)
+ecrire("Terre", np.maximum(disque, dehors * .55), rvb * disque[..., None] + np.array([.36, .64, 1]) * (1 - disque[..., None]))

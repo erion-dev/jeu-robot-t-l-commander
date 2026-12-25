@@ -1,5 +1,5 @@
 --[[
-	Particularités des cartes : lave qui brûle, barils qui explosent, tremplins, passages, courant coupé, eau, train. Vrai serveur
+	Particularités des cartes : lave qui brûle, barils qui explosent, tremplins, passages, courant coupé, eau, train, tapis, presses, foudre. Vrai serveur
 	(lib/serveur) pour les dégâts ; le reste est calculé (Shared/Cartes/Pieges).
 	  lune run dev/tests/pieges.test.luau
 ]]
@@ -48,7 +48,7 @@ for nom, c in Cartes do
 	if #c.Departs == 0 then
 		continue
 	end
-	assert(c.Eau or c.Glisse or c.Panne or c.Train or #c.Laves + #c.Tremplins + #c.Barils + #c.Passages > 0, `{nom} : rien de particulier`)
+	assert(c.Eau or c.Glisse or c.Panne or c.Train or c.Lune or c.Foudre or #c.Laves + #c.Tremplins + #c.Barils + #c.Passages + #c.Tapis > 0, `{nom} : rien de particulier`)
 	local murs = Murs.nouveau(c)
 	for _, liste in { c.Tremplins, c.Largages } do
 		for _, p in liste do
@@ -58,6 +58,7 @@ for nom, c in Cartes do
 	end
 	for _, d in c.Departs do
 		assert(not Pieges.lave(c, d.Position) and not Pieges.tremplin(c, d.Position), `{nom} : on arrive sur un piège`)
+		assert(Pieges.tapis(c, d.Position) == Vector3.zero, `{nom} : on arrive sur un tapis`)
 		assert(not c.Train or math.abs(c.Train.Cadre:PointToObjectSpace(d.Position).Z) > c.Train.Large + 4, `{nom} : on arrive sur la voie`)
 	end
 	for i, p in c.Passages do
@@ -243,6 +244,137 @@ for nom, c in Cartes do
 	end
 	assert(#vus > 0 and vus[1][1] == "Train" and vie(m, "Corps") < 70 and vie(cote, "Corps") == 100, `{nom} : le train ne touche pas comme il faut`)
 	print(`{nom} : train toutes les {x.Toutes} s, {math.round(passe * 5) / 10} s de passage, corps à {vie(m, "Corps")} %`)
+end
+
+-- ---- Tapis : il porte vers l'avant, même celui qui ne marche pas ; à contresens on avance quand même ; les quatre font le tour.
+do
+	local c = Cartes.Usine
+	local V = Pieges.Tapis.Vitesse
+	assert(#c.Tapis == 4 and #c.Presses == 6)
+	for i, bande in c.Tapis do
+		-- Au bout de l'un commence le suivant.
+		local bout = (bande.Cadre * CFrame.new(0, 0, -bande.Long / 2 - 2)).Position
+		assert(Pieges.tapis(c, bout):Dot(c.Tapis[i % 4 + 1].Cadre.LookVector) > V - 0.01, `le tapis {i} ne mène nulle part`)
+		local sorti = false
+		for t = -bande.Long / 2 + 1, bande.Long / 2 - 1, 2 do
+			sorti = sorti or Pieges.tapis(c, (bande.Cadre * CFrame.new(0, 0, t)).Position).Magnitude < V - 0.01
+		end
+		assert(not sorti, `le tapis {i} s'arrête en route`)
+	end
+	local bande = c.Tapis[1]
+	local place = (bande.Cadre * CFrame.new(0, 0, 8)).Position
+	local rayon = { FilterType = "Include", FilterDescendantsInstances = { serveur.monde:FindFirstChild("Arene") } }
+	local lieu = { Murs = Murs.nouveau(c), Rayon = rayon }
+	local function vitesse(marche: any, ou: any): any
+		local m = robot(c, ou)
+		local conduite = Conduite.nouvelle(m.PrimaryPart)
+		for _ = 1, 20 do
+			Conduite.avancer(conduite, m.PrimaryPart, marche, 1 / 30, lieu)
+		end
+		local v = m.PrimaryPart:FindFirstChild("Moteur").VectorVelocity
+		m:Destroy()
+		return v * Vector3.new(1, 0, 1)
+	end
+	local avant = bande.Cadre.LookVector
+	local rien, contre, dehors = vitesse(Vector3.zero, place):Dot(avant), vitesse(-avant, place):Dot(avant), vitesse(Vector3.zero, Vector3.new(0, 0, 0)).Magnitude
+	print(`tapis : {math.round(rien * 10) / 10} studs/s sans bouger, {math.round(contre * 10) / 10} à contresens`)
+	assert(math.abs(rien - V) < 0.5 and contre < -3 and dehors < 0.5, "tapis")
+end
+
+-- ---- Presse : elle prévient, écrase ce qui est dessous et le recrache ; jamais celui qui est à côté. Un robot IA n'y reste pas.
+do
+	local c = Cartes.Usine
+	local r = Pieges.Presse
+	local x = c.Presses[1]
+	local libre = 0
+	for t = 0, r.Cycle * 6, 0.05 do
+		libre += if Pieges.presse(x, t) > 0.8 and not select(2, Pieges.presse(x, t)) then 0.05 else 0
+	end
+	assert(libre / 6 > 2.5, "on n'a pas le temps de passer sous une presse")
+	-- Jamais deux à la fois.
+	for t = 0, r.Cycle, 0.02 do
+		local posees = 0
+		for _, p in c.Presses do
+			posees += if Pieges.presse(p, t) == 0 then 1 else 0
+		end
+		assert(posees <= 1, "deux presses en même temps")
+	end
+	local place = x.Cadre.Position + Vector3.new(0, 1, 0)
+	local alerte = (r.Cycle - x.Phase) % r.Cycle + 0.3
+	local dehors = Pieges.ecart(c, place + x.Cadre.LookVector * 2, -x.Cadre.LookVector, alerte)
+	assert(dehors and dehors:Dot(x.Cadre.LookVector) > 0.9, "un robot IA reste sous la presse")
+	assert(not Pieges.ecart(c, place, x.Cadre.LookVector, alerte + r.Alerte + r.Chute + r.Pose + r.Montee), "il a peur pour rien")
+	table.clear(vus)
+	local m, cote = robot(c, place), robot(c, place + x.Cadre.LookVector * (r.Long + 6))
+	serveur.avancer(Combat.Protection + 0.4)
+	for _ = 1, r.Cycle * 4 do
+		if #vus > 0 then
+			break
+		end
+		poser(m, c, place)
+		poser(cote, c, place + x.Cadre.LookVector * (r.Long + 6))
+		serveur.avancer(0.25)
+	end
+	assert(#vus > 0 and vus[1][1] == "Presse" and vus[1][3][1].Modele == m, "la presse n'écrase pas")
+	assert(vus[1][3][1].Poussee.Magnitude > 20 and math.abs(vus[1][3][1].Poussee:Dot(x.Cadre.RightVector)) < 1, "la presse ne le recrache pas")
+	print(`presse : corps à {vie(m, "Corps")} % ; {math.round(libre / 6 * 10) / 10} s pour passer`)
+	assert(vie(m, "Corps") < 75 and vie(m, "Corps") > 25 and not morts[m] and vie(cote, "Corps") == 100, "la presse ne touche pas comme il faut")
+	m:Destroy()
+	cote:Destroy()
+end
+
+-- ---- Foudre : un cercle au sol, le temps d'en sortir ; qui reste la prend, qui s'écarte n'a rien.
+do
+	local c = Cartes.Tempete
+	local r = Pieges.Foudre
+	assert(r.Rayon / r.Alerte < 13, "pas le temps de sortir du cercle en marchant")
+	local immobile, malin = robot(c, Vector3.new(-40, 0, 60)), robot(c, Vector3.new(60, 0, -40))
+	table.clear(vus)
+	serveur.avancer(Combat.Protection + 0.4)
+	-- Une volée annoncée pendant ce temps : elle tombe avant que l'on commence.
+	for _, v in table.clone(vus) do
+		if v[1] == "Foudre" and v[4] > serveur.monde:GetServerTimeNow() then
+			serveur.avancer(v[4] - serveur.monde:GetServerTimeNow() + 0.3)
+		end
+	end
+	table.clear(vus)
+	local intact = vie(malin, "Corps")
+	local refuge = Vector3.new(60, 0, -40)
+	local volees, prevenu, pire = 0, math.huge, 0
+	for _ = 1, 4 * c.Foudre.Toutes * 20 do
+		poser(immobile, c, Vector3.new(-40, 0, 60))
+		serveur.avancer(0.25)
+		for _, v in vus do
+			if v[1] == "Foudre" then
+				volees += 1
+				prevenu = math.min(prevenu, v[4] - serveur.monde:GetServerTimeNow())
+				-- L'autre s'en va dès que le cercle apparaît : une place sûre, assez près pour y aller en marchant.
+				local loin = nil
+				for pas = 0, Arachnide.Vitesse * (r.Alerte - 0.4), 1 do
+					for angle = 0, 345, 15 do
+						local la = refuge + Vector3.new(math.cos(math.rad(angle)), 0, math.sin(math.rad(angle))) * pas
+						local sur = true
+						for _, place in v[3] do
+							sur = sur and ((la - place) * Vector3.new(1, 0, 1)).Magnitude > r.Rayon + 2.7
+						end
+						if sur and not loin then
+							loin, refuge = pas, la
+						end
+					end
+				end
+				assert(loin, "aucune place sûre à portée")
+				pire = math.max(pire, loin :: number)
+				poser(malin, c, refuge)
+			end
+		end
+		table.clear(vus)
+		-- Elle vise l'un ou l'autre au hasard : on attend que l'immobile ait été visé.
+		if morts[immobile] or volees >= 5 and vie(immobile, "Corps") < 75 then
+			break
+		end
+	end
+	print(`foudre : {volees} volées, prévenu {math.round(prevenu * 10) / 10} s avant ; immobile : {if morts[immobile] then "détruit" else `corps à {vie(immobile, "Corps")} %`}, malin : {vie(malin, "Corps")} %, {pire} studs à marcher au pire`)
+	assert(volees >= 3 and prevenu > 1.3 and vie(immobile, "Corps") < 75 and vie(malin, "Corps") == intact, "foudre")
 end
 
 print("pièges : OK")
