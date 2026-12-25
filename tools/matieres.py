@@ -248,7 +248,81 @@ def faience():
     ecrire("Faience", clair, 9 * biseau - 3 * joint, .12 + .10 * f + .6 * joint + .25 * coule, np.zeros_like(u), .8, None, (1, 1, .97))
 
 
-MATIERES = {"Glacier": glacier, "Neige": neige, "Carreau": carreau, "Faience": faience, "Sable": sable, "Papier": papier, "Moquette": moquette, "Dalle": dalle, "Pont": pont, "Blindage": blindage, "Beton": beton, "Grille": grille, "Terre": terre, "Tole": tole}
+def semer(graine, nombre, petit, grand, pente=2.2):
+    """Places, rayons (en part du motif) et tirages d'objets semés : beaucoup de petits, peu de grands."""
+    h = np.random.default_rng(graine)
+    t = h.random(nombre)
+    r = (petit ** -pente + t * (grand ** -pente - petit ** -pente)) ** (-1 / pente)
+    return sorted(zip(h.random(nombre), h.random(nombre), r, h.random(nombre)), key=lambda x: -x[2])
+
+
+def autour(cx, cy, large):
+    """Points du motif à moins de `large` d'une place, en passant par-dessus les bords : (indices, écarts en x et y)."""
+    k = int(np.ceil(large * N)) + 1
+    d = np.arange(-k, k + 1)
+    ix, iy = np.floor(cx * N).astype(int) + d, np.floor(cy * N).astype(int) + d
+    dx, dy = np.meshgrid((ix + .5) / N - cx, (iy + .5) / N - cy)
+    return np.ix_(iy % N, ix % N), dx, dy
+
+
+def regolithe():
+    """Sol lunaire : poussière fine criblée d'impacts de toutes les tailles, cailloux à demi enfouis, éclats clairs. 44 studs."""
+    n, f, g, m = nuage(3, 1510), nuage(20, 1520), nuage(130, 1530), nuage(48, 1535)
+    grain = np.random.default_rng(1531).random((N, N), np.float32)
+    haut = 5 * (n - .5) + 8 * (f - .5) + 6 * (m - .5) + 2.6 * (g - .5) + .5 * grain
+    clair = .50 + .10 * (n - .5) + .12 * (f - .5) + .16 * (m - .5) + .16 * (g - .5) + .07 * (grain - .5)
+    # Impacts : un creux rond, un bourrelet, et ce qu'ils ont jeté autour, plus clair quand ils sont jeunes.
+    for cx, cy, r, t in semer(1540, 1500, .0024, .036, 2.0):
+        ou, dx, dy = autour(cx, cy, r * 2.6)
+        a = np.arctan2(dy, dx)
+        d = np.hypot(dx, dy) / r * (1 + .05 * np.sin(a * 2 + 9 * t) + .03 * np.sin(a * 3 + 40 * t))
+        vieux = .35 + .65 * t
+        p = r * N * .34 * vieux
+        creux = np.where(d < 1, (d ** 2 - 1), 0) * p
+        bourrelet = np.exp(-((d - 1.02) / .19) ** 2) * p * .42
+        haut[ou] = haut[ou] * (1 - .8 * pas(1.05, .7, d)) + creux + bourrelet
+        rais = .5 + .5 * np.sin(a * (7 + int(9 * t)) + 30 * t) * np.sin(a * 5 + 11 * t)
+        jeune = pas(.55, 1, t)
+        clair[ou] += .16 * jeune * rais * pas(2.5, 1.0, d) * pas(.85, 1.05, d) + .07 * vieux * np.exp(-((d - 1.02) / .16) ** 2) - .13 * vieux * pas(1, .15, d)
+    # Cailloux : une bosse nette et la poussière tassée au pied.
+    for cx, cy, r, t in semer(1550, 1100, .0016, .0085, 2.4):
+        ou, dx, dy = autour(cx, cy, r * 2.2)
+        a, (c, s) = np.arctan2(dy, dx), (np.cos(t * 6.3), np.sin(t * 6.3))
+        d = np.hypot((dx * c + dy * s) * (1 + .5 * t), dy * c - dx * s) / r * (1 + .10 * np.sin(a * 3 + 20 * t) + .08 * np.sin(a * 5 + 50 * t))
+        bosse = np.sqrt(np.clip(1 - d ** 2, 0, 1))
+        dedans = pas(1.04, .92, d)
+        haut[ou] += r * N * .9 * bosse
+        clair[ou] = clair[ou] * (1 - dedans) + (.34 + .34 * t + .10 * bosse) * dedans - .16 * (pas(1.7, 1.0, d) - dedans).clip(0)
+    ecrire("Regolithe", clair, haut, .95 - .05 * g, np.zeros_like(u), .62, None, (1.0, .985, .96))
+
+
+def piste():
+    """Aire d'alunissage : dalles de régolithe fondu, joints pleins de poussière, plots de fixation, fissures. 24 studs."""
+    k = 4
+    rang = np.floor(v * k)
+    x, y = u * k + .5 * (rang % 2), v * k
+    dx, dy = np.abs(x - np.round(x)), np.abs(y - np.round(y))
+    joint = np.maximum(1 - pas(.010, .020, dx), 1 - pas(.010, .020, dy))
+    biseau = np.maximum(1 - pas(.02, .038, dx), 1 - pas(.02, .038, dy)) - joint
+    ton = np.random.default_rng(1610).random((k, k))[rang.astype(int) % k, np.floor(x).astype(int) % k]
+    n, f, g, m = nuage(3, 1620), nuage(18, 1630), nuage(120, 1640), nuage(46, 1645)
+    # Une rainure antidérapante au milieu de chaque dalle, un plot à chaque coin.
+    rainure = .6 * pas(.35, .6, nuage(9, 1690)) * (.5 + .5 * np.sin(2 * np.pi * (x + y) * 14)) ** 3 * pas(.30, .27, np.maximum(np.abs(x % 1 - .5), np.abs(y % 1 - .5)))
+    d = np.hypot(np.abs(x % 1 - .5) - .38, np.abs(y % 1 - .5) - .38)
+    plot, tour = pas(.034, .028, d), pas(.050, .044, d) - pas(.034, .030, d)
+    tord = (nuage(5, 1650) - .5) * .35 + (nuage(24, 1660) - .5) * .05
+    fente = np.zeros_like(u)
+    for i, (a, b, c) in enumerate(((1, 2, .15), (2, -1, .6), (-1, 3, .35))):
+        fente = np.maximum(fente, bord(a * u + b * v + c + tord, .0035) * pas(.52, .66, nuage(4, 1670 + 5 * i)))
+    fente *= 1 - joint
+    poudre = np.clip(pas(.36, .66, nuage(5, 1680)) * (.35 + .7 * m) + .9 * np.exp(-np.minimum(dx, dy) / .05) * pas(.3, .7, f), 0, 1) * (1 - plot)
+    clair = .40 + .09 * (ton - .5) + .06 * (n - .5) + .08 * (f - .5) + .07 * (g - .5) - .09 * rainure - .18 * joint - .22 * fente + .06 * biseau + .10 * plot - .16 * tour
+    clair = clair * (1 - .75 * poudre) + (.55 + .10 * (g - .5)) * .75 * poudre
+    haut = 2.4 * (1 - rainure) - 6 * joint - 2.4 * biseau - 4 * fente + 3.5 * plot - 2 * tour + 1.6 * poudre + .8 * f + .6 * g
+    ecrire("Piste", clair, haut, .62 + .33 * poudre - .25 * plot, .55 * plot, .75, None, (1.0, .99, .97))
+
+
+MATIERES = {"Regolithe": regolithe, "Piste": piste, "Glacier": glacier, "Neige": neige, "Carreau": carreau, "Faience": faience, "Sable": sable, "Papier": papier, "Moquette": moquette, "Dalle": dalle, "Pont": pont, "Blindage": blindage, "Beton": beton, "Grille": grille, "Terre": terre, "Tole": tole}
 if __name__ == "__main__":
     for nom in sys.argv[1:] or MATIERES:
         MATIERES[nom]()

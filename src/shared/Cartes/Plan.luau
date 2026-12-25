@@ -54,6 +54,8 @@ export type Enclos = { Rayon: number } | { Min: Vector2, Max: Vector2 } -- rond,
 export type Porte = { Vers: string?, Cadre: CFrame, Taille: number }
 -- Métal en fusion : une surface qui coule vers +Z de son cadre (`Chute` : une colonne debout qui tombe).
 export type Coulee = { Cadre: CFrame, Taille: Vector3, Chute: boolean, Vitesse: number }
+-- Trace au sol, dessinée par chaque écran (DecorController). `Voile` : transparence, 0 à 1.
+export type Marque = { Image: string, Cadre: CFrame, Large: number, Long: number, Teinte: Color3?, Voile: number? }
 -- Étincelles : en continu, ou une poignée à chaque coup du marteau-pilon (`Coup`). `Bulles` : une colonne de bulles à la place.
 export type Gerbe = { Place: Vector3, Large: number, Force: number, Coup: boolean?, Bulles: boolean? }
 export type Carte = {
@@ -70,6 +72,7 @@ export type Carte = {
 	Lampes: { Lampe },
 	Portes: { Porte },
 	Coulees: { Coulee },
+	Marques: { Marque },
 	Gerbes: { Gerbe },
 	Departs: { CFrame }, -- places de départ des robots, au sol, tournées vers le centre
 	Pilotes: { CFrame }, -- où se tiennent les joueurs
@@ -111,7 +114,7 @@ local Plan = {
 	Marche = 2.6,
 	Couvert = 4.6,
 	-- Nos matières et celle de Roblox qu'elles remplacent (tools/envoyer_modele.py).
-	Matieres = { Pont = "Metal", Blindage = "Metal", Beton = "Concrete", Grille = "Metal", Terre = "Ground", Tole = "CorrodedMetal", Sable = "Sand", Papier = "Fabric", Moquette = "Fabric", Dalle = "Concrete", Glacier = "Ice", Neige = "Snow", Carreau = "CeramicTiles", Faience = "CeramicTiles" } :: { [string]: string },
+	Matieres = { Pont = "Metal", Blindage = "Metal", Beton = "Concrete", Grille = "Metal", Terre = "Ground", Tole = "CorrodedMetal", Sable = "Sand", Papier = "Fabric", Moquette = "Fabric", Dalle = "Concrete", Glacier = "Ice", Neige = "Snow", Regolithe = "Ground", Piste = "Concrete", Carreau = "CeramicTiles", Faience = "CeramicTiles" } :: { [string]: string },
 }
 
 local V, C = Vector3.new, CFrame.new
@@ -238,6 +241,7 @@ local CONTOURS: { [string]: { { any } } } = {
 	Rempart = { { "Bloc", V(18, 13, 9), V(0, 6.5, 1) } },
 	Rocher = { { "Cylindre", V(8, 6.6, 8), V(0, 3.3, 0) }, { "Cylindre", V(4.4, 4.7, 4.4), V(4, 2.35, -2) } },
 	Cratere = {},
+	Cailloux = {}, -- on marche au travers
 	Dome = { { "Cylindre", V(25, 13, 25), V(0, 6.5, 0) }, { "Bloc", V(7.4, 6.6, 6), V(0, 3.3, -13.6) } },
 	Habitacle = { { "Bloc", V(8.8, 9.8, 23.6), V(0, 4.9, 0) } },
 	Alunisseur = {
@@ -278,6 +282,7 @@ function Plan.carte(nom: string, titre: string, texte: string, centre: Vector3, 
 		Lampes = {},
 		Portes = {},
 		Coulees = {},
+		Marques = {},
 		Gerbes = {},
 		Departs = {},
 		Pilotes = {},
@@ -379,6 +384,11 @@ function Plan.piece(c: Carte, nom: string, cadre: CFrame, taille: (number | Vect
 		end
 	end
 	return p
+end
+
+-- Dessin posé à plat sur le sol (tools/marques.py) : des traces, de la poussière. Rien qu'on touche. `long` : vers -Z de `cadre`.
+function Plan.marque(c: Carte, image: string, cadre: CFrame, large: number, long: number, teinte: Color3?, voile: number?)
+	table.insert(c.Marques, { Image = image, Cadre = cadre, Large = large, Long = long, Teinte = teinte, Voile = voile })
 end
 
 -- Rivière de métal en fusion, à plat, qui coule vers +Z de `cadre` (le dessus du métal est à la hauteur du cadre).
@@ -683,6 +693,9 @@ function Plan.agrandir(c: Carte, k: number, hautes: number?, seuil: number?): Ca
 		else
 			x.Cadre, x.Taille = cadrer(x.Cadre), x.Taille * V(k, 1, k)
 		end
+	end
+	for _, m in c.Marques do
+		m.Cadre, m.Large, m.Long = cadrer(m.Cadre), m.Large * k, m.Long * k
 	end
 	for _, g in c.Gerbes do
 		g.Place, g.Large = place(g.Place), g.Large * k

@@ -38,6 +38,7 @@ ecran.services = {
 local CO = "src/client/Controllers/"
 ecran.modules[CO .. "Annonce.luau"] = { preparer = rien, cacher = rien, montrer = function(titre) table.insert(ouvertures, titre) end }
 ecran.modules[CO .. "SonController.luau"] = { boucle = function() return {} end, doser = rien, jouer = rien, ambiance = rien }
+ecran.modules[CO .. "EffetsCarte.luau"] = { lointain = rien } -- les éclairs au loin ne changent rien au voyage
 ecran.communs.Parties = ecran.creer("Folder")
 ecran.communs.Scrutin = ecran.creer("Folder")
 -- Les modèles, comme ModeleService les range. `lenteur` : secondes pour télécharger la forme d'une pièce ; `retenus` : pas encore sur le serveur.

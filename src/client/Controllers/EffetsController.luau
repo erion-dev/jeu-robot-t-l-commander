@@ -110,6 +110,7 @@ type Recette = {
 	Vitesse: { number }?,
 	Angle: number?, -- ouverture ; 180 : toutes les directions
 	Lumiere: number?, -- 1 : lumineux, 0 : éclairé par le décor
+	Vif: number?, -- au-delà de 1, le cœur blanchit et la couleur rayonne autour
 	Freine: number?,
 	Pesanteur: number?,
 	Sens: Enum.ParticleOrientation?,
@@ -135,6 +136,7 @@ local function emetteur(parent: Instance, x: Recette): ParticleEmitter
 	local lumiere = x.Lumiere or 1
 	e.LightEmission = lumiere
 	e.LightInfluence = 1 - lumiere
+	e.Brightness = x.Vif or 1
 	e.Drag = x.Freine or 0
 	e.Acceleration = Vector3.new(0, x.Pesanteur or 0, 0)
 	e.Orientation = x.Sens or Enum.ParticleOrientation.FacingCamera
@@ -170,10 +172,18 @@ end
 -- Éclat bref : une étoile nette et sa lueur.
 local function eclat(parent: Instance, taille: number, couleur: Color3, duree: number)
 	taille *= 0.52
-	emetteur(parent, { Texture = "Halo", Couleur = couleur, Taille = { taille * 1.2, taille * 1.5 }, Transparence = { 0.5, 1 }, Vie = { duree * 1.5, duree * 1.5 } }):Emit(1)
-	local e = emetteur(parent, { Texture = "Eclat", Couleur = BLANC, Taille = { taille * 0.6, taille * 1.5, taille * 0.3 }, Transparence = { 0, 0, 1 }, Vie = { duree, duree }, Tourne = 0 })
+	emetteur(parent, { Texture = "Halo", Couleur = couleur, Taille = { taille * 1.2, taille * 1.7 }, Transparence = { 0.45, 1 }, Vie = { duree * 1.6, duree * 1.6 }, Vif = 1.4 }):Emit(1)
+	local e = emetteur(parent, { Texture = "Eclat", Couleur = ColorSequence.new(BLANC, couleur), Taille = { taille * 0.8, taille * 1.9, taille * 0.4 }, Transparence = { 0, 0, 1 }, Vie = { duree, duree }, Vif = 1.8 })
+	e.Rotation = NumberRange.new(-12, 12)
 	e.ZOffset = 0.5
 	e:Emit(1)
+	if taille >= 1.4 then
+		-- Une gerbe de traits s'ouvre d'un coup, juste derrière.
+		local g = emetteur(parent, { Texture = "Percee", Couleur = ColorSequence.new(BLANC, couleur), Taille = { taille * 0.7, math.min(taille * 2.1, 20), math.min(taille * 2.5, 24) }, Transparence = { 0, 0.15, 1 }, Vie = { duree * 1.25, duree * 1.25 }, Vif = 1.4 })
+		g.Rotation = NumberRange.new(0, 360)
+		g.ZOffset = 0.4
+		g:Emit(1)
+	end
 	if taille >= 2.4 then
 		-- Longue lueur horizontale, comme dans un objectif de cinéma.
 		local l = emetteur(parent, { Texture = "Reflet", Couleur = ColorSequence.new(BLANC, couleur), Taille = { taille * 1.6, math.min(taille * 3, 18), taille * 1.6 }, Transparence = { 0.15, 0.4, 1 }, Vie = { duree * 1.7, duree * 1.7 } })
@@ -189,11 +199,12 @@ local function feu(parent: Instance, nombre: number, taille: number, vie: number
 		Texture = "Feu",
 		Anime = true,
 		Couleur = BLANC,
-		Taille = { taille * 0.7, taille, taille * 1.15 },
-		Transparence = { 0, 0, 0.15 },
-		Vie = { vie * 0.8, vie * 1.2 },
+		Taille = { taille * 1.15, taille * 1.35, taille * 1.5 },
+		Transparence = { 0, 0, 0.1 },
+		Vie = { vie * 0.9, vie * 1.4 },
 		Vitesse = { vitesse * 0.4, vitesse },
-		Lumiere = 0.75,
+		Lumiere = 0.6,
+		Vif = 1.7,
 		Freine = 4,
 		Pesanteur = 3,
 		Tourne = 20,
@@ -205,53 +216,216 @@ local function braises(parent: Instance, nombre: number, couleur: Color3)
 	emetteur(parent, {
 		Texture = "Halo",
 		Couleur = ColorSequence.new(BLANC, couleur),
-		Taille = { 0.26, 0.18, 0 },
+		Taille = { 0.24, 0.15, 0.19, 0.08, 0 }, -- elles palpitent en refroidissant
 		Transparence = { 0, 0, 0.3 },
 		Vie = { 1, 2.4 },
 		Vitesse = { 6, 20 },
 		Freine = 2.2,
 		Pesanteur = 5,
+		Vif = 2.6,
 	}):Emit(nombre)
 end
 
--- Arc électrique entre deux points.
-function EffetsController.arc(de: Vector3, a: Vector3, couleur: Color3?, duree: number?, large: number?)
-	local temps = duree or 0.12
-	local un, deux = support(de, temps + 0.1), support(a, temps + 0.1)
-	local bouts: { Attachment } = {}
-	for _, p in { un, deux } do
-		local attache = Instance.new("Attachment")
-		attache.Parent = p
-		table.insert(bouts, attache)
-	end
-	local b = Instance.new("Beam")
-	b.Attachment0, b.Attachment1 = bouts[1], bouts[2]
-	b.Texture = `rbxassetid://{if hasard:NextNumber() < 0.5 then Textures.Arc else Textures.Arc2}`
-	b.TextureMode = Enum.TextureMode.Stretch
-	local w = large or math.clamp((a - de).Magnitude * 0.24, 0.4, 1.8)
-	b.Width0, b.Width1 = w, w
-	b.Color = ColorSequence.new((couleur or LASER):Lerp(BLANC, 0.35))
-	b.LightEmission, b.LightInfluence = 1, 0
-	b.FaceCamera = true
-	b.Segments = 1
-	b.Transparency = NumberSequence.new(0)
-	b.Parent = un
-	TweenService:Create(b, TweenInfo.new(temps, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Width0 = 0, Width1 = 0 }):Play()
+-- Repère couché : sa droite suit `vers`. C'est par là que part la courbe d'un Beam.
+local function coucher(position: Vector3, vers: Vector3): CFrame
+	local cote = if math.abs(vers.Y) > 0.9 then Vector3.new(1, 0, 0) else HAUT
+	return CFrame.fromMatrix(position, vers, vers:Cross(cote).Unit)
 end
 
--- Arcs qui courent autour d'un point pendant un moment.
+local ARCS = { "Arc", "Arc2", "Arc3" }
+local function imageArc(): string
+	return `rbxassetid://{(Textures :: any)[ARCS[hasard:NextInteger(1, 3)]]}`
+end
+
+-- Arc électrique entre deux points : un trait vif et, autour, un filament plus pâle qui prend un autre chemin. À mi-vie il change de tracé.
+-- `bombe` : il ne va pas tout droit, il contourne de ce côté.
+local BOUTS = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(0.1, 0), NumberSequenceKeypoint.new(0.88, 0), NumberSequenceKeypoint.new(1, 0.8) })
+local PALES = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.55), NumberSequenceKeypoint.new(0.85, 0.55), NumberSequenceKeypoint.new(1, 1) })
+function EffetsController.arc(de: Vector3, a: Vector3, couleur: Color3?, duree: number?, large: number?, bombe: Vector3?)
+	local vers = a - de
+	local long = vers.Magnitude
+	if long < 0.1 then
+		return
+	end
+	local temps = duree or 0.14
+	local p = support(de, temps + 0.1)
+	local depart, fin = Instance.new("Attachment"), Instance.new("Attachment")
+	if bombe then
+		depart.CFrame = coucher(Vector3.zero, (vers / long + bombe).Unit)
+		fin.CFrame = coucher(vers, (vers / long - bombe).Unit)
+	else
+		fin.Position = vers
+	end
+	depart.Parent, fin.Parent = p, p
+	local w = large or math.clamp(long * 0.3, 0.5, 2.6)
+	local traits: { Beam } = {}
+	for n = 1, if LEGER or long < 2 then 1 else 2 do
+		local b = Instance.new("Beam")
+		b.Attachment0, b.Attachment1 = depart, fin
+		b.Texture = imageArc()
+		b.TextureMode = Enum.TextureMode.Stretch
+		b.TextureSpeed = 0
+		local l = if n == 1 then w else w * 1.7
+		b.Width0, b.Width1 = l, l
+		b.Color = ColorSequence.new((couleur or LASER):Lerp(BLANC, if n == 1 then 0.3 else 0.05))
+		b.LightEmission, b.LightInfluence = 1, 0
+		b.Brightness = if n == 1 then 2.6 else 1.6
+		b.FaceCamera = true
+		b.Segments = if bombe then 8 else 1
+		if bombe then
+			b.CurveSize0, b.CurveSize1 = long * 0.4, long * 0.4
+		end
+		b.Transparency = if n == 1 then BOUTS else PALES
+		b.Parent = p
+		table.insert(traits, b)
+		TweenService:Create(b, TweenInfo.new(temps, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Brightness = 0, Width0 = l * 0.45, Width1 = l * 0.45 }):Play()
+	end
+	task.delay(temps * 0.45, function()
+		for _, b in traits do
+			b.Texture = imageArc()
+		end
+	end)
+end
+
+-- Arcs qui courent à la surface d'une boule invisible, autour d'un point, pendant un moment.
 local function crepiter(centre: Vector3, rayon: number, duree: number, couleur: Color3)
 	rayon *= 0.75
 	task.spawn(function()
 		local fin = os.clock() + duree
 		while os.clock() < fin do
+			local camera = workspace.CurrentCamera
+			local regard = if camera then camera.CFrame.LookVector else HAUT
 			for _ = 1, if LEGER then 1 else 2 do
-				local depart = centre + hasard:NextUnitVector() * rayon * hasard:NextNumber(0.2, 0.7)
-				EffetsController.arc(depart, depart + hasard:NextUnitVector() * rayon * hasard:NextNumber(0.6, 1.2), couleur, 0.11)
+				-- Vu de côté : un arc qui vient droit sur nous ne serait qu'une tache.
+				local u = hasard:NextUnitVector()
+				local cote = hasard:NextUnitVector()
+				cote -= regard * cote:Dot(regard) * 0.8
+				local v = (u + cote.Unit * 0.97).Unit
+				if math.abs((v - u).Unit:Dot(regard)) < 0.75 then
+					EffetsController.arc(centre + u * rayon * hasard:NextNumber(0.7, 1), centre + v * rayon * hasard:NextNumber(0.7, 1), couleur, 0.17, nil, (u + v).Unit * 0.6)
+				end
 			end
-			task.wait(0.045)
+			task.wait(0.065)
 		end
 	end)
+end
+
+-- Chemin d'un éclair : chaque morceau est cassé en deux, `fois` fois, de moins en moins fort.
+local function casser(de: Vector3, a: Vector3, fois: number, ecart: number): { Vector3 }
+	local points = { de, a }
+	local e = (a - de).Magnitude * ecart
+	for _ = 1, fois do
+		local plus = { points[1] }
+		for i = 2, #points do
+			local u, v = points[i - 1], points[i]
+			local axe = (v - u).Unit
+			local cote = hasard:NextUnitVector()
+			cote -= axe * cote:Dot(axe)
+			table.insert(plus, u:Lerp(v, hasard:NextNumber(0.38, 0.62)) + cote * e * hasard:NextNumber(0.6, 1.2))
+			table.insert(plus, v)
+		end
+		points, e = plus, e * 0.56
+	end
+	return points
+end
+
+-- Un éclair, ses branches et leurs brindilles : des arcs mis bout à bout. Il frappe, faiblit, frappe encore une fois plus bas, puis s'efface
+-- (`avancerFoudres`). `large` : celle du tronc.
+type Foudre = { Traits: { { Beam: Beam, Large: number, Force: number } }, Debut: number, Duree: number, Change: boolean }
+local foudres: { Foudre } = {}
+local FRAPPE = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.09, 1), NumberSequenceKeypoint.new(0.2, 0.42), NumberSequenceKeypoint.new(0.27, 0.8), NumberSequenceKeypoint.new(0.45, 0.3), NumberSequenceKeypoint.new(1, 0) })
+local function foudre(de: Vector3, a: Vector3, couleur: Color3, large: number, duree: number, branches: number)
+	local p = support(a, duree + 0.2)
+	local f: Foudre = { Traits = {}, Debut = os.clock(), Duree = duree, Change = false }
+	local function poser(points: { Vector3 }, w0: number, w1: number, force: number)
+		local avant: Attachment? = nil
+		for i, ici in points do
+			local attache = Instance.new("Attachment")
+			attache.Position = ici - a
+			attache.Parent = p
+			if avant then
+				local k0, k1 = (i - 2) / (#points - 1), (i - 1) / (#points - 1)
+				local b = Instance.new("Beam")
+				b.Attachment0, b.Attachment1 = avant, attache
+				b.Texture = imageArc()
+				b.TextureMode = Enum.TextureMode.Stretch
+				b.TextureSpeed = 0
+				b.Width0, b.Width1 = w0 + (w1 - w0) * k0, w0 + (w1 - w0) * k1
+				b.Color = ColorSequence.new(couleur:Lerp(BLANC, 0.25))
+				-- Le tronc sort des nuages ; les branches s'effacent vers leur bout.
+				b.Transparency = if force < 1 then NumberSequence.new(k0 * 0.8, k1 * 0.8) else NumberSequence.new(math.max(1 - k0 * 3.4, 0), math.max(1 - k1 * 3.4, 0))
+				b.LightEmission, b.LightInfluence = 1, 0
+				b.Brightness = 3.4 * force
+				b.FaceCamera = true
+				b.Segments = 1
+				b.Parent = p
+				table.insert(f.Traits, { Beam = b, Large = b.Width0, Force = b.Brightness })
+			end
+			avant = attache
+		end
+	end
+	local tronc = casser(de, a, if LEGER then 3 else 4, 0.11)
+	poser(tronc, large, large * 0.8, 1)
+	local long = (a - de).Magnitude
+	for _ = 1, branches do
+		local depart = tronc[hasard:NextInteger(3, #tronc - 3)]
+		local cap = ((a - de).Unit + hasard:NextUnitVector() * 0.8).Unit
+		local branche = casser(depart, depart + cap * long * hasard:NextNumber(0.16, 0.34), 2, 0.12)
+		poser(branche, large * 0.62, large * 0.3, 0.7)
+		if not LEGER then
+			local bout = branche[hasard:NextInteger(2, 3)]
+			poser(casser(bout, bout + (cap + hasard:NextUnitVector() * 0.7).Unit * long * hasard:NextNumber(0.07, 0.15), 1, 0.14), large * 0.4, large * 0.2, 0.45)
+		end
+	end
+	-- L'air s'allume tout autour.
+	local haut, bas = Instance.new("Attachment"), Instance.new("Attachment")
+	haut.Position = de - a
+	haut.Parent, bas.Parent = p, p
+	local lueur = Instance.new("Beam")
+	lueur.Attachment0, lueur.Attachment1 = haut, bas
+	lueur.Texture = `rbxassetid://{Textures.Faisceau}`
+	lueur.TextureMode = Enum.TextureMode.Stretch
+	lueur.Width0, lueur.Width1 = large * 6, large * 3.5
+	lueur.Color = ColorSequence.new(couleur)
+	lueur.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 0.87), NumberSequenceKeypoint.new(1, 0.78) })
+	lueur.LightEmission, lueur.LightInfluence = 1, 0
+	lueur.FaceCamera = true
+	lueur.Segments = 1
+	lueur.ZOffset = -1
+	lueur.Parent = p
+	table.insert(f.Traits, { Beam = lueur, Large = lueur.Width0, Force = 1 })
+	table.insert(foudres, f)
+end
+
+local function avancerFoudres()
+	for i = #foudres, 1, -1 do
+		local f = foudres[i]
+		local k = (os.clock() - f.Debut) / f.Duree
+		if k >= 1 then
+			table.remove(foudres, i)
+			for _, x in f.Traits do
+				x.Beam.Enabled = false
+			end
+			continue
+		end
+		-- Entre deux points de la courbe.
+		local cles, force = FRAPPE.Keypoints, 0
+		for n = 2, #cles do
+			if k <= cles[n].Time then
+				local u, v = cles[n - 1], cles[n]
+				force = u.Value + (v.Value - u.Value) * (k - u.Time) / (v.Time - u.Time)
+				break
+			end
+		end
+		local change = k > 0.2 and not f.Change
+		f.Change = f.Change or change
+		for _, x in f.Traits do
+			x.Beam.Brightness = x.Force * force
+			if change and x.Force ~= 1 then
+				x.Beam.Texture = imageArc() -- la deuxième frappe suit le même chemin, pas le même tracé
+			end
+		end
+	end
 end
 
 -- Colonne de lumière qui jaillit du sol puis s'affine.
@@ -270,6 +444,7 @@ local function colonne(position: Vector3, haut: number, large: number, couleur: 
 		b.Color = ColorSequence.new(x[2] :: Color3)
 		b.Transparency = NumberSequence.new(0.1, 1)
 		b.LightEmission, b.LightInfluence = 1, 0
+		b.Brightness = 1.8
 		b.FaceCamera = true
 		b.Segments = 8
 		b.ZOffset = -n * 0.02
@@ -280,15 +455,16 @@ end
 
 -- Fines étincelles qui filent dans leur direction.
 local TRAITS: Recette = {
-	Texture = "Trait",
+	Texture = "Etincelle",
 	Couleur = ColorSequence.new(VIF, ORANGE),
-	Taille = { 0.9, 0.5, 0 },
-	Transparence = { 0, 0, 0.4 },
-	Vie = { 0.18, 0.42 },
-	Vitesse = { 16, 38 },
-	Freine = 3.5,
-	Pesanteur = -45,
+	Taille = { 1.5, 1.05, 0.2 },
+	Transparence = { 0, 0, 0.3 },
+	Vie = { 0.16, 0.5 },
+	Vitesse = { 14, 48 },
+	Freine = 3.2,
+	Pesanteur = -55,
 	Sens = Enum.ParticleOrientation.VelocityParallel,
+	Vif = 2.6,
 }
 local function etincelles(parent: Instance, nombre: number, couleur: Color3?, angle: number?)
 	local x = table.clone(TRAITS)
@@ -308,24 +484,24 @@ local function eclats(position: Vector3, normale: Vector3, nombre: number)
 		p.Transparency = 0
 		p.Material = Enum.Material.Neon
 		p.Color = VIF
-		p.Size = Vector3.new(hasard:NextNumber(0.06, 0.14), hasard:NextNumber(0.12, 0.28), hasard:NextNumber(0.2, 0.55))
+		p.Size = Vector3.new(hasard:NextNumber(0.04, 0.09), hasard:NextNumber(0.08, 0.2), hasard:NextNumber(0.16, 0.46))
 		p.CollisionGroup = "Debris"
 		p.CanCollide = true
 		p.CFrame *= CFrame.Angles(hasard:NextNumber(0, 6), hasard:NextNumber(0, 6), 0)
 		p.Anchored = false
 		p.AssemblyLinearVelocity = (normale * 1.2 + hasard:NextUnitVector() + HAUT * 0.7) * hasard:NextNumber(10, 22)
 		p.AssemblyAngularVelocity = hasard:NextUnitVector() * 25
-		TweenService:Create(p, TweenInfo.new(1.4), { Color = Color3.fromRGB(110, 26, 8) }):Play()
+		TweenService:Create(p, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Color = Color3.fromRGB(96, 22, 8) }):Play()
 	end
 end
 
 -- Gerbe : des éclats brûlants montent en arc, chacun tire derrière lui un trait fin qui refroidit.
-local function gerbe(position: Vector3, nombre: number, force: number, teinte: Color3?)
+local function gerbe(position: Vector3, nombre: number, force: number, teinte: Color3?, fume: boolean?)
 	if not visible(position, 300) then
 		return
 	end
-	for _ = 1, if LEGER then math.ceil(nombre / 3) else nombre do
-		local p = support(position + HAUT, 1.9)
+	for n = 1, if LEGER then math.ceil(nombre / 3) else nombre do
+		local p = support(position + HAUT, if fume then 2.8 else 1.9)
 		p.Size = Vector3.one * 0.24
 		p.CollisionGroup = "Debris"
 		local haut, bas = Instance.new("Attachment"), Instance.new("Attachment")
@@ -342,8 +518,17 @@ local function gerbe(position: Vector3, nombre: number, force: number, teinte: C
 		t.WidthScale = NumberSequence.new(1.6, 0)
 		t.Lifetime = 0.42
 		t.LightEmission, t.LightInfluence = 1, 0
+		t.Brightness = 2.4
 		t.FaceCamera = true
 		t.Parent = p
+		if fume and n % 2 == 0 and not LEGER then
+			-- Un sur deux traîne derrière lui un mince filet de fumée.
+			local e = emetteur(p, { Texture = "Fumee", Anime = true, Couleur = ColorSequence.new(Color3.fromRGB(196, 116, 70), Color3.fromRGB(74, 74, 80)), Taille = { 0.5, 1.3, 2 }, Transparence = { 0.25, 0.45, 0.8 }, Vie = { 0.6, 1 }, Vitesse = { 0, 0.8 }, Lumiere = 0, Pesanteur = 2, Tourne = 30, Debit = 34 })
+			e.Enabled = true
+			task.delay(0.8, function()
+				e.Enabled = false
+			end)
+		end
 		local vers = hasard:NextUnitVector() * Vector3.new(1, 0, 1)
 		p.Anchored = false
 		p.AssemblyLinearVelocity = (vers * hasard:NextNumber(0.35, 1) + HAUT * hasard:NextNumber(0.7, 1.35)) * 34 * force
@@ -359,7 +544,7 @@ local function dome(position: Vector3, rayon: number, couleur: Color3, duree: nu
 	p.Shape = Enum.PartType.Ball
 	p.Material = Enum.Material.ForceField
 	p.Color = couleur
-	p.Transparency = 0.1
+	p.Transparency = 0.35
 	p.Size = Vector3.one * rayon * 0.3
 	TweenService:Create(p, TweenInfo.new(duree, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = Vector3.one * rayon * 2 }):Play()
 	TweenService:Create(p, TweenInfo.new(duree, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
@@ -368,7 +553,7 @@ end
 -- Petites étincelles d'un robot très abîmé.
 function EffetsController.etincelles(parent: Instance): ParticleEmitter
 	local x = table.clone(TRAITS)
-	x.Taille = { 0.5, 0.3, 0 }
+	x.Taille = { 0.85, 0.6, 0.1 }
 	x.Debit = 5
 	return emetteur(parent, x)
 end
@@ -379,13 +564,18 @@ function EffetsController.flamme(bus: Attachment, taille: number): Flamme
 	local pointe = Instance.new("Attachment")
 	pointe.Parent = bus.Parent
 	local traits = {}
-	for n, x in { { 0.34, COEUR, 0 }, { 0.85, LASER, 0.1 } } do
+	for n, x in { { 0.34, COEUR, 0 }, { 0.85, LASER, 0.1 }, { 1.15, COEUR:Lerp(LASER, 0.35), 0 } } do
+		if n == 3 and LEGER then
+			break
+		end
 		local b = Instance.new("Beam")
 		b.Attachment0, b.Attachment1 = bus, pointe
-		b.Texture = `rbxassetid://{if n == 1 then Textures.Faisceau else Textures.Jet}`
+		b.Texture = `rbxassetid://{if n == 1 then Textures.Faisceau elseif n == 2 then Textures.Jet else Textures.Tuyere}`
 		b.TextureMode = Enum.TextureMode.Stretch
-		b.TextureSpeed = if n == 1 then 0 else 5
-		b.Width0, b.Width1 = (x[1] :: number) * taille, 0
+		b.TextureSpeed = if n == 2 then 5 else 0
+		-- La troisième dessine les losanges de choc ; sa pointe est dans l'image.
+		b.Width0, b.Width1 = (x[1] :: number) * taille, if n == 3 then (x[1] :: number) * taille else 0
+		b.Brightness = if n == 2 then 1.3 else 2
 		b.Color = ColorSequence.new(x[2] :: Color3)
 		b.Transparency = NumberSequence.new(x[3] :: number, 1)
 		b.LightEmission, b.LightInfluence = 1, 0
@@ -436,13 +626,14 @@ function EffetsController.bruler(f: Flamme, allumee: boolean, elan: boolean, dt:
 	end
 end
 
-local function volutes(sombre: Color3, taille: number): Recette
+-- `braise` : la fumée d'une explosion sort encore rougie par le feu.
+local function volutes(sombre: Color3, taille: number, braise: boolean?): Recette
 	taille *= 0.62
 	return {
 		Texture = "Fumee",
 		Anime = true,
-		Couleur = sombre,
-		Taille = { taille * 0.8, taille * 1.35, taille * 1.7 },
+		Couleur = if braise then ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 150, 80)), ColorSequenceKeypoint.new(0.14, sombre:Lerp(Color3.fromRGB(214, 96, 44), 0.5)), ColorSequenceKeypoint.new(0.36, sombre), ColorSequenceKeypoint.new(1, sombre) }) else sombre,
+		Taille = { taille * 1.2, taille * 1.8, taille * 2.2 },
 		Transparence = { 0.1, 0.2, 0.5 },
 		Vie = { 0.8, 1.3 },
 		Vitesse = { 2, 5 },
@@ -514,6 +705,7 @@ local function anneau(position: Vector3, normale: Vector3, taille: number, duree
 		Vitesse = { 0.02, 0.02 },
 		Angle = 0,
 		Sens = Enum.ParticleOrientation.VelocityPerpendicular,
+		Vif = 1.6,
 	}):Emit(1)
 end
 
@@ -527,6 +719,7 @@ function EffetsController.griffe(position: Vector3, couleur: Color3?, taille: nu
 		Taille = { 3.4 * k, 6.4 * k, 7 * k },
 		Transparence = { 0.05, 0.15, 1 },
 		Vie = { 0.2, 0.2 },
+		Vif = 2,
 	})
 	e.Rotation = NumberRange.new(hasard:NextNumber(-60, 60))
 	e.RotSpeed = NumberRange.new(260)
@@ -564,7 +757,7 @@ function EffetsController.impact(position: Vector3, fort: boolean)
 	feu(p, if fort then 3 else 1, if fort then 5 else 2.6, 0.38, 5)
 	if fort then
 		crepiter(position, 3, 0.22, ORANGE)
-		emetteur(p, volutes(Color3.fromRGB(105, 107, 114), 3)):Emit(2)
+		emetteur(p, volutes(Color3.fromRGB(105, 107, 114), 3, true)):Emit(2)
 	end
 	secousse(position, if fort then 0.45 else 0.18)
 	SonController.jouer(if fort then "Arrache" else "Impact", p)
@@ -892,13 +1085,13 @@ function EffetsController.extinction(position: Vector3, taille: number)
 	eclair(p, 40 * taille, 0.18)
 	eclat(p, 12 * taille, ORANGE, 0.22)
 	dome(position, 9 * taille, ORANGE, 0.4)
-	gerbe(position, 7 * math.ceil(taille), 1.1 * taille ^ 0.5)
+	gerbe(position, 7 * math.ceil(taille), 1.1 * taille ^ 0.5, nil, true)
 	anneau(position, HAUT, 24 * taille, 0.45, ORANGE, "Souffle")
 	feu(p, 3, 8 * taille, 0.6, 9 * taille)
 	etincelles(p, if LEGER then 24 else 48)
 	braises(p, 16, ORANGE)
 	crepiter(position, 6 * taille, 1.1, LASER)
-	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 5 * taille)):Emit(4)
+	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 5 * taille, true)):Emit(4)
 	secousse(position, 1.1)
 	SonController.jouer("Explosion", p)
 	-- Un géant saute de partout avant de s'effondrer.
@@ -961,8 +1154,10 @@ function EffetsController.eclater(position: Vector3, parts: { BasePart })
 	braises(p, 18, ORANGE)
 	eclats(position, HAUT, if LEGER then 3 else 8)
 	dome(position, Membre.Epave.Souffle.Rayon * 0.8, ORANGE, 0.4)
-	gerbe(position, 8, 1.25)
-	emetteur(p, volutes(Color3.fromRGB(70, 70, 78), 6)):Emit(if LEGER then 3 else 6)
+	gerbe(position, 8, 1.25, nil, true)
+	local fumee = volutes(Color3.fromRGB(70, 70, 78), 6, true)
+	fumee.Vie = { 1.2, 2.2 }
+	emetteur(p, fumee):Emit(if LEGER then 3 else 6)
 	secousse(position, 1.2)
 	SonController.jouer("Explosion", p)
 	-- Les plus grosses pièces seulement.
@@ -1141,7 +1336,7 @@ function EffetsController.grenade(position: Vector3)
 	eclat(p, 24, ORANGE, 0.4)
 	colonne(position, 110, 24, ORANGE, 1.1)
 	dome(position + HAUT, Combat.Grenade.Rayon, CLAIR, 0.55)
-	gerbe(position, 16, 1.9)
+	gerbe(position, 16, 1.9, nil, true)
 	feu(p, if LEGER then 6 else 12, 24, 1.1, 30)
 	for i, part in { 1, 0.72 } do
 		task.delay((i - 1) * 0.09, anneau, position + HAUT * (0.5 + i), HAUT, Combat.Grenade.Rayon * 2 * part, 0.6, if i == 2 then VIF else ORANGE, "Souffle", true)
@@ -1166,7 +1361,7 @@ function EffetsController.grenade(position: Vector3)
 		end)
 	end
 	task.delay(0.2, function()
-		local fumee = volutes(Color3.fromRGB(66, 64, 70), 16)
+		local fumee = volutes(Color3.fromRGB(66, 64, 70), 16, true)
 		fumee.Vie = { 2.2, 3.6 }
 		fumee.Vitesse = { 8, 22 }
 		emetteur(p, fumee):Emit(if LEGER then 7 else 16)
@@ -1267,12 +1462,32 @@ function EffetsController.eclairer(points: { Vector3 }, vers: Vector3, parts: { 
 	SonController.jouer("Elan", arrivee)
 end
 
+-- Des traits d'air filent avec le robot, tout autour de lui.
+local function filer(position: Vector3, vers: Vector3, taille: number, vitesse: number)
+	local p = support(position, 0.8)
+	p.CFrame = dresser(position, vers)
+	p.Size = Vector3.new(6, 1, 6) * taille
+	emetteur(p, {
+		Texture = "Etincelle",
+		Couleur = ColorSequence.new(BLANC, LASER),
+		Taille = { 1.2 * taille, 3.4 * taille, 1.6 * taille },
+		Transparence = { 0.7, 0.25, 1 },
+		Vie = { 0.16, 0.34 },
+		Vitesse = { vitesse * 0.5 * taille, vitesse * taille },
+		Angle = 3,
+		Freine = 3,
+		Sens = Enum.ParticleOrientation.VelocityParallel,
+		Vif = 1.6,
+	}):Emit(if LEGER then 7 else 18)
+end
+
 -- Départ d'un élan : un cercle de souffle traversé par le robot.
 function EffetsController.elan(position: Vector3, vers: Vector3, taille: number)
 	local p = support(position, 1)
 	eclair(p, 20, 0.12, LASER)
 	anneau(position, vers, 15 * taille, 0.35, LASER, "Souffle")
 	anneau(position + vers * 3 * taille, vers, 10 * taille, 0.45, COEUR)
+	filer(position, vers, taille, 52)
 	secousse(position, 0.2)
 end
 
@@ -1440,6 +1655,7 @@ function EffetsController.doubleSaut(position: Vector3, taille: number)
 	eclair(p, 18, 0.12, LASER)
 	anneau(position, HAUT, 14 * taille, 0.35, LASER, "Souffle")
 	anneau(position - HAUT * 1.5 * taille, HAUT, 9 * taille, 0.45, COEUR)
+	filer(position, -HAUT, taille * 0.8, 40)
 	SonController.jouer("Dash", p)
 end
 
@@ -1759,10 +1975,10 @@ function EffetsController.tenirEcran(e: Ecran, cf: CFrame, force: number, vie: n
 end
 
 -- Un cœur blanc et une seule gaine bleue, aux bords doux.
-type Couche = { Largeur: number, Couleur: Color3, Transparence: number, Texture: string, Vitesse: number?, Longueur: number? }
+type Couche = { Largeur: number, Couleur: Color3, Transparence: number, Texture: string, Vitesse: number?, Longueur: number?, Vif: number? }
 local COUCHES: { Couche } = {
-	{ Largeur = 0.2, Couleur = COEUR, Transparence = 0, Texture = "Faisceau" },
-	{ Largeur = 0.78, Couleur = LASER, Transparence = 0.15, Texture = "Faisceau" },
+	{ Largeur = 0.2, Couleur = COEUR, Transparence = 0, Texture = "Faisceau", Vif = 3 },
+	{ Largeur = 0.78, Couleur = LASER, Transparence = 0.15, Texture = "Faisceau", Vif = 1.7 },
 }
 -- Un tir de rafale, en plus : un filet d'électricité autour (pas sur téléphone).
 local COUCHES_TIR: { Couche } = {
@@ -1818,6 +2034,7 @@ local function laser(origine: Vector3, duree: number, continu: boolean, gros: nu
 		b.Transparency = if continu then NumberSequence.new(couche.Transparence) else NumberSequence.new(1, couche.Transparence)
 		b.LightEmission = 1
 		b.LightInfluence = 0
+		b.Brightness = couche.Vif or 1.4
 		b.FaceCamera = true
 		b.Segments = if continu then 1 else 6
 		b.ZOffset = -n * 0.02
@@ -2146,6 +2363,7 @@ EffetsController.Outils = {
 	feu = feu,
 	braises = braises,
 	crepiter = crepiter,
+	foudre = foudre,
 	colonne = colonne,
 	etincelles = etincelles,
 	eclats = eclats,
@@ -2162,6 +2380,7 @@ local FROLE = 11
 function EffetsController.avancer(dt: number, bouche: (Model) -> CFrame?, moi: Model?)
 	avancerRayons(dt, bouche)
 	avancerLames(dt)
+	avancerFoudres()
 	local maintenant = os.clock()
 	local corps = if moi then moi.PrimaryPart else nil
 	local miens = if moi then `{moi.Name}/` else ""

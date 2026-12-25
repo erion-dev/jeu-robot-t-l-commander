@@ -12,7 +12,7 @@ from mathutils import Matrix, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 B = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # Roblox -> Blender
-STUDS = {"Pont": 16, "Blindage": 22, "Beton": 24, "Grille": 8, "Terre": 28, "Tole": 10, "Sable": 26, "Papier": 12, "Moquette": 14, "Dalle": 16, "Glacier": 30, "Neige": 26, "Carreau": 18, "Faience": 10}
+STUDS = {"Pont": 16, "Blindage": 22, "Beton": 24, "Grille": 8, "Terre": 28, "Tole": 10, "Sable": 26, "Papier": 12, "Moquette": 14, "Dalle": 16, "Glacier": 30, "Neige": 26, "Regolithe": 44, "Piste": 24, "Carreau": 18, "Faience": 10}
 p = argparse.ArgumentParser()
 for x in ("cartes", "nom", "image"): p.add_argument(x)
 p.add_argument("--de", default="0,9,50"); p.add_argument("--vers", default="0,6,0"); p.add_argument("--film"); p.add_argument("--images"); p.add_argument("--part", default="0/1"); p.add_argument("--angle", type=float, default=70)
@@ -57,8 +57,12 @@ def texture(base, teinte, studs=None):
             x.inputs[7].default_value = (*lin(teinte), 1); nt.links.new(n.outputs[0], x.inputs[6]); nt.links.new(x.outputs[2], b.inputs[prise])
             nt.links.new(x.outputs[2], b.inputs["Emission Color"]); b.inputs["Emission Strength"].default_value = sum(lin(amb["Ambiant"])) / 3 * .9  # lumière ambiante
         elif prise: nt.links.new(n.outputs[0], b.inputs[prise])
-        elif not studs:
+        else:
             nm = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(n.outputs[0], nm.inputs["Color"]); nt.links.new(nm.outputs[0], b.inputs["Normal"])
+            if studs:  # sans dépliage, le relief n'est juste que sur ce qui est couché : les sols
+                nm.space = "OBJECT"; ge = nt.nodes.new("ShaderNodeNewGeometry"); po = nt.nodes.new("ShaderNodeSeparateXYZ"); ma = nt.nodes.new("ShaderNodeMath"); ma.operation = "GREATER_THAN"; ma.inputs[1].default_value = .8
+                nt.links.new(ge.outputs["Normal"], po.inputs[0]); nt.links.new(po.outputs[2], ma.inputs[0])
+                me = nt.nodes.new("ShaderNodeMix"); me.data_type = "VECTOR"; nt.links.new(ma.outputs[0], me.inputs[0]); nt.links.new(ge.outputs["Normal"], me.inputs[4]); nt.links.new(nm.outputs[0], me.inputs[5]); nt.links.new(me.outputs[1], b.inputs["Normal"])
     mats[cle] = m
     return m
 def rangee(z): return max(0, min(4, int((56 - z) / 22.4)))  # rangées de lampes de la cinématique, de l'entrée vers le fond
@@ -70,12 +74,15 @@ def neon(c, force=1.6, rang=None):
     return mats[cle]
 T = os.path.join(ROOT, "assets", "textures"); M = os.path.join(ROOT, "assets", "matieres")
 
+jeux = {}  # pièces qui ont un jeu de textures à elles
 def lire(glb, fiche, prefixe=""):
     bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models", glb))
     r = {}
     for l in open(os.path.join(ROOT, fiche), encoding="utf-8"):
-        m = re.search(r'Nom = "(\w+)", Segment = "(\w+)".*?Centre = Vector3.new\(([^)]*)\)', l)
-        if m: r.setdefault(m[2], []).append((m[1], bpy.data.objects[m[1]].data, Vector([float(x) for x in m[3].split(",")])))
+        m = re.search(r'Nom = "(\w+)", Segment = "(\w+)", (?:Jeu = "(\w+)", )?.*?Centre = Vector3.new\(([^)]*)\)', l)
+        if m:
+            r.setdefault(m[2], []).append((m[1], bpy.data.objects[m[1]].data, Vector([float(x) for x in m[4].split(",")])))
+            if m[3]: jeux[m[2]] = m[3]
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     return r
 decor = lire("Decor.glb", "src/shared/Cartes/DecorFiche.luau")
@@ -83,7 +90,7 @@ forge = lire("Forge.glb", "src/shared/Cartes/ForgeFiche.luau"); decor |= forge
 abysse = lire("Abysse.glb", "src/shared/Cartes/AbysseFiche.luau"); decor |= abysse
 paquets = {n: "Forge_Tout" for n in forge} | {n: "Abysse_Tout" for n in abysse}
 for x in ("Banquise", "Gare", "Usine", "Tempete", "Lune"):
-    lot = lire(f"{x}.glb", f"src/shared/Cartes/{x}Fiche.luau"); decor |= lot; paquets |= {n: f"{x}_Tout" for n in lot}
+    lot = lire(f"{x}.glb", f"src/shared/Cartes/{x}Fiche.luau"); decor |= lot; paquets |= {n: f"{x}_{jeux.get(n, 'Tout')}" for n in lot}
 robot = lire("Arachnide.glb", "src/shared/Robots/ArachnideFiche.luau")
 txt = open(os.path.join(ROOT, "src/shared/Robots/Arachnide.luau")).read()
 K_TETE, K_PINCE = float(re.search(r"ECHELLE_TETE = ([\d.]+)", txt)[1]), float(re.search(r"EchellePince = ([\d.]+)", txt)[1])
@@ -119,6 +126,16 @@ for b in carte["Blocs"]:
     # Dans Roblox, la lumière ambiante traverse les plafonds.
     if b.get("Verre"): o.visible_shadow = o.visible_diffuse = False
     if carte.get("Plafond") and b["Cadre"][1] > carte["Plafond"]: o.visible_diffuse = o.visible_shadow = o.visible_glossy = False
+for q in carte["Marques"]:
+    cle = ("marque", q["Image"], tuple(q.get("Teinte") or (1, 1, 1)), q.get("Voile") or 0)
+    if cle not in mats:
+        m = mats[cle] = mat("marque", (1, 1, 1), .95); nt = m.node_tree; b = nt.nodes["Principled BSDF"]; t = nt.nodes.new("ShaderNodeTexImage"); t.image = image(os.path.join(ROOT, "assets", "effets", q["Image"] + ".png"), False)
+        x = nt.nodes.new("ShaderNodeMix"); x.data_type = "RGBA"; x.blend_type = "MULTIPLY"; x.inputs[0].default_value = 1; x.inputs[7].default_value = (*lin(cle[2]), 1)
+        nt.links.new(t.outputs[0], x.inputs[6]); nt.links.new(x.outputs[2], b.inputs["Base Color"])
+        k = nt.nodes.new("ShaderNodeMath"); k.operation = "MULTIPLY"; k.inputs[1].default_value = 1 - cle[3]; nt.links.new(t.outputs[1], k.inputs[0]); nt.links.new(k.outputs[0], b.inputs["Alpha"])
+    if "marque" not in formes:
+        me = bpy.data.meshes.new("marque"); me.from_pydata([(-.5, -.5, 0), (.5, -.5, 0), (.5, .5, 0), (-.5, .5, 0)], [], [[0, 1, 2, 3]]); uv = me.uv_layers.new(); [setattr(uv.data[i], "uv", p_) for i, p_ in enumerate(((0, 0), (1, 0), (1, 1), (0, 1)))]; formes["marque"] = me
+    pose(formes["marque"], cf(q["Cadre"]) @ Matrix.Diagonal((q["Large"], q["Long"], 1, 1)), mats[cle]).visible_shadow = False
 for l in carte["Lampes"]:
     if l.get("Tube"): pose(forme("Bloc", l["Tube"]), cf(l["Place"] + [1, 0, 0, 0, 1, 0, 0, 0, 1]), neon(l["Couleur"], 3)).visible_shadow = False
 ORANGE = (1, .478, .094)

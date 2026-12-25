@@ -84,6 +84,8 @@
 - Décor : `python3 tools/modeles/decor.py` (`--formes image.png` : sans textures, rapide) puis `envoyer_modele.py Decor`. Les géants de la fonderie : `tools/modeles/forge.py`, puis
   `envoyer_modele.py Forge` (chargés seulement dans une carte qui s'en sert). Métal en fusion : `Plan.canal` (rigole), `Plan.chute` (coulée), `c.Gerbes` (étincelles ; `Coup` : au choc du pilon). Matières qui se répètent :
   `tools/matieres.py` puis `envoyer_modele.py --matieres` (donne `assets/variantes`, teintées par la couleur des blocs).
+- Lune : trois jeux de textures (`Lune_Roche`, `Lune_Base`, `Lune_Engins`), un par sorte de pièces : la fiche dit lequel (`Jeu`), `ModeleService` le suit. `decor.elaguer` retire les faces cachées avant de peindre.
+  Marques au sol (traces de roues, pas, poussière, suie, rais des cratères) : `Plan.marque`, un Decal sur une plaque invisible, sans collision. Cuisson complète : une dizaine de minutes, à lancer en arrière-plan.
 - Aperçu sans Studio : `lune run dev/tests/cartes.test.luau cartes.json` puis `tools/modeles/apercu_carte.py`.
 
 ## Paramètres
@@ -268,8 +270,12 @@
 - Pattes qui ne se croisent pas : garde côte à côte (`gestes`), pieds de chaque robot de son côté (`Voisins` dans
   `Demarche`), robots écartés de 9,5 studs (`Conduite.ecarter`). Mesuré dans `combat.test.luau`.
 - Effets : un éclat bref, une forme nette, un reste qui s'efface. Feu et fumée : planches de 64 images (`Anime`). Recettes communes dans `EffetsController.Outils` (`gerbe` : traits brûlants, `dome` : bulle de
-  choc). `effets.test` les joue tous, vérifie qu'ils rangent tout et donne ce que chacun coûte. Arc rouge ou bleu autour du viseur (`VisionController.indiquer`) : d'où vient le coup. Secousse : `VisionController.secouer` (jamais de lacet ni de site). Textures de `tools/effets.py` envoyées par `tools/envoyer_modele.py --effets`. Pas de textures
+  choc). `effets.test` les joue tous, vérifie qu'ils rangent tout et donne ce que chacun coûte. Arc rouge ou bleu autour du viseur (`VisionController.indiquer`) : d'où vient le coup. Secousse : `VisionController.secouer` (jamais de lacet ni de site). Textures de `tools/effets.py`, feu et fumée de `tools/fumees.py` (simulation de fluide), marques au sol de `tools/marques.py`, envoyées par `tools/envoyer_modele.py --effets [noms]`. `Vif` (Brightness) : le cœur blanchit, la couleur rayonne. Pas de textures
   de particules de Roblox. Cratère : `EffetsController.atterrir`, visuel seulement (aucun effet sur la marche).
+- Voir un effet sans Roblox : `lune run dev/effets_film.luau film.json impact foudre` (sans nom : la liste) puis `python3 tools/apercu_effets.py film.json sortie.png` : une ligne par effet, une case par instant.
+  Une image neuve doit être envoyée avant d'être filmée (deux ids à 0 se confondent). Nouvel effet : lui ajouter une scène.
+- Éclairs : `arc` (un trait vif, un filament pâle, le tracé change à mi-vie), `crepiter` (arcs qui longent l'objet), `foudre` (tronc brisé, branches, lueur ; frappe, creux, seconde frappe plus douce, jamais de clignotement).
+  Tempête : `EffetsCarte.foudre` (avec `Ramure`, le dessin brûlé au sol) et `lointain` (éclair à l'horizon, appelé par `CielCarte`). Les trois images `Arc` commencent et finissent à mi-hauteur : elles s'enchaînent.
 - Choix de l'utilisateur : effets petits et fins, robot gris et non blanc (le blanc éblouissait). Seuls les anneaux qui montrent la
   portée d'une attaque ont leur vraie taille (`anneau`, `zone`).
 - Ombres : soleil à 15 h et `ShadowSoftness` dans `default.project.json` ; `OmbreController` ajoute des taches sous le corps et les pieds,

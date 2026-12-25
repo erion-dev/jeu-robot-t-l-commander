@@ -43,11 +43,11 @@ function EffetsCarte.baril(position: Vector3, rayon: number)
 	O.braises(p, if LEGER then 12 else 34, FEU)
 	O.eclats(position + HAUT * 2, HAUT, if LEGER then 4 else 9)
 	O.dome(position + HAUT, rayon * 0.85, FEU, 0.45)
-	O.gerbe(position, 10, 1.4, FEU)
+	O.gerbe(position, 10, 1.4, FEU, true)
 	O.secousse(position, 1.3)
 	SonController.jouer("Baril", p)
 	task.delay(0.12, function()
-		local fumee = O.volutes(Color3.fromRGB(48, 46, 50), 13)
+		local fumee = O.volutes(Color3.fromRGB(48, 46, 50), 13, true)
 		fumee.Vie = { 1.6, 2.8 }
 		fumee.Vitesse = { 6, 15 }
 		O.emetteur(p, fumee):Emit(if LEGER then 4 else 9)
@@ -82,7 +82,7 @@ function EffetsCarte.brulure(): Brulure
 	p.Size = Vector3.new(6, 0.2, 6)
 	local jets = {
 		O.emetteur(p, { Texture = "Feu", Anime = true, Couleur = ColorSequence.new(VIF, FEU), Taille = { 1.6, 2.6, 1.4 }, Transparence = { 0.1, 0.3, 1 }, Vie = { 0.35, 0.6 }, Vitesse = { 3, 7 }, Angle = 20, Tourne = 40, Debit = if LEGER then 9 else 20 }),
-		O.emetteur(p, { Texture = "Trait", Couleur = ColorSequence.new(VIF, FEU), Taille = { 0.4, 0.08 }, Transparence = { 0, 0.4 }, Vie = { 0.3, 0.7 }, Vitesse = { 12, 24 }, Angle = 55, Pesanteur = -50, Sens = Enum.ParticleOrientation.VelocityParallel, Debit = if LEGER then 14 else 36 }),
+		O.emetteur(p, { Texture = "Etincelle", Vif = 2.4, Couleur = ColorSequence.new(VIF, FEU), Taille = { 0.8, 0.2 }, Transparence = { 0, 0.4 }, Vie = { 0.3, 0.7 }, Vitesse = { 12, 24 }, Angle = 55, Pesanteur = -50, Sens = Enum.ParticleOrientation.VelocityParallel, Debit = if LEGER then 14 else 36 }),
 	}
 	local x = O.volutes(Color3.fromRGB(50, 46, 48), 4)
 	x.Debit = if LEGER then 3 else 7
@@ -204,58 +204,40 @@ function EffetsCarte.viser(place: Vector3, rayon: number, delai: number)
 	end
 end
 
--- Trait brisé, du ciel au sol : un cœur blanc et fin, une lueur autour, qui s'éteignent aussitôt.
-local function briser(depart: Vector3, fin: Vector3, pas: number, large: number, duree: number): { Vector3 }
-	local p = O.support(fin, duree + 0.1)
-	local points = {}
-	local cote = CFrame.lookAt(depart, fin)
-	local avant: Attachment? = nil
-	for i = 0, pas do
-		local u = i / pas
-		local ecart = if i == 0 or i == pas then 0 else (depart - fin).Magnitude * 0.055
-		local ici = depart:Lerp(fin, u) + cote.RightVector * (math.random() * 2 - 1) * ecart + cote.UpVector * (math.random() * 2 - 1) * ecart
-		points[i + 1] = ici
-		local a = Instance.new("Attachment")
-		a.Position = ici - fin
-		a.Parent = p
-		if avant then
-			for n, x in { { large, BLANC, 0 }, { large * 5, FOUDRE, 0.45 } } do
-				local b = Instance.new("Beam")
-				b.Attachment0, b.Attachment1 = avant, a
-				b.Texture = `rbxassetid://{Assets.Effets.Faisceau}`
-				b.TextureMode = Enum.TextureMode.Stretch
-				b.Width0, b.Width1 = x[1] :: number, x[1] :: number
-				b.Color = ColorSequence.new(x[2] :: Color3)
-				b.Transparency = NumberSequence.new(x[3] :: number)
-				b.LightEmission, b.LightInfluence = 1, 0
-				b.FaceCamera = true
-				b.Segments = 1
-				b.ZOffset = -n * 0.05
-				b.Parent = p
-				TweenService:Create(b, TweenInfo.new(duree, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Width0 = 0, Width1 = 0 }):Play()
-			end
-		end
-		avant = a
-	end
-	return points
-end
-
--- Elle tombe. Le cercle disait où : tout ce qui est dedans la prend.
+-- Elle tombe. Le cercle disait où : tout ce qui est dedans la prend. Un éclair ramifié, sa trace qui court sur le sol, de la vapeur.
+local VIOLET = Color3.fromRGB(116, 96, 255)
 function EffetsCarte.foudre(place: Vector3, rayon: number)
-	local p = O.support(place + HAUT * 1.2, 2.5)
-	local points = briser(place + Vector3.new(math.random(-30, 30), 190, math.random(-30, 30)), place, if LEGER then 7 else 12, 0.7, 0.34)
-	for _ = 1, if LEGER then 1 else 3 do
-		local depart = points[math.random(3, #points - 2)]
-		briser(depart, depart + Vector3.new(math.random(-46, 46), -math.random(18, 44), math.random(-46, 46)), 4, 0.3, 0.22)
-	end
+	local p = O.support(place + HAUT * 1.2, 3)
+	O.foudre(place + Vector3.new(math.random(-46, 46), 190, math.random(-46, 46)), place, FOUDRE, 7.5, 0.62, if LEGER then 1 else 4)
 	O.eclair(p, 64, 0.3, FOUDRE)
-	O.eclat(p, 20, FOUDRE, 0.13)
+	O.eclat(p, 17, FOUDRE, 0.13)
+	-- Ses racines, à plat : elles s'éteignent des pointes vers le centre.
+	local sol = O.support(place, 2)
+	sol.CFrame = O.dresser(place + HAUT * 0.25, HAUT)
+	local racines = O.emetteur(sol, { Texture = "Ramure", Couleur = ColorSequence.new(FOUDRE:Lerp(BLANC, 0.4), VIOLET), Taille = { rayon * 1.5, rayon * 2.05, rayon * 2.1 }, Transparence = { 0, 0.05, 0.35, 0.75, 1 }, Vie = { 0.95, 0.95 }, Vitesse = { 0.02, 0.02 }, Angle = 0, Sens = Enum.ParticleOrientation.VelocityPerpendicular, Tourne = 0 })
+	racines.Brightness = 3
+	racines:Emit(1)
 	O.anneau(place, HAUT, rayon * 2, 0.4, FOUDRE, "Souffle", true)
 	O.etincelles(p, if LEGER then 14 else 40, Color3.fromRGB(214, 226, 255), 75)
-	O.crepiter(place + HAUT * 1.6, 9, 0.5, FOUDRE)
+	O.crepiter(place + HAUT * 2, 9, 0.55, FOUDRE)
 	O.brulure(place, HAUT, 9)
 	O.secousse(place, 1.4)
 	SonController.jouer("Foudre", p)
+	task.delay(0.1, function()
+		local vapeur = O.volutes(Color3.fromRGB(150, 160, 184), 7)
+		vapeur.Vie, vapeur.Vitesse, vapeur.Angle = { 0.8, 1.6 }, { 5, 13 }, 60
+		vapeur.Transparence = { 0.45, 0.6, 1 }
+		O.emetteur(p, vapeur):Emit(if LEGER then 3 else 7)
+	end)
+end
+
+-- Un éclair au loin, derrière la carte : on le voit, puis le tonnerre arrive (CielCarte).
+function EffetsCarte.lointain(centre: Vector3, force: number)
+	local camera = workspace.CurrentCamera
+	local regard = if camera then camera.CFrame.LookVector else Vector3.new(0, 0, -1)
+	local cap = math.atan2(regard.X, regard.Z) + (math.random() - 0.5) * 1.8 -- plutôt devant nous
+	local pied = centre + Vector3.new(math.sin(cap), 0, math.cos(cap)) * math.random(620, 900) - HAUT * 20
+	O.foudre(pied + Vector3.new(math.random(-110, 110), 470, math.random(-110, 110)), pied, FOUDRE, 16 + 12 * force, 0.7, if LEGER then 2 else 5)
 end
 
 return EffetsCarte

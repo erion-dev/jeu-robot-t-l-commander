@@ -23,6 +23,7 @@ ROOT = A.ROOT
 # Matière de chaque face : coque peinte, mécanique noire, orange, rayures de danger, acier nu, caoutchouc, roche, vivant (corail, algue).
 C, N, O, H, S, K, R, V = range(8)
 G, W, T = 8, 9, 10  # glace, neige, carrelage
+F, L = 11, 12  # feuille d'or froissée, cellules solaires (peintes par lune.py)
 
 
 # ---- Formes : (sommets, faces)
@@ -462,7 +463,41 @@ def maille(nom, formes, classes=None):
     return ob
 
 
-def construire(liste):
+def elaguer(ob, autres=()):
+    """Retire les faces que personne ne verra jamais : dans une autre forme, ou contre le sol. La place gagnée dans les textures va au reste."""
+    from mathutils.bvhtree import BVHTree
+    v, f = [], []
+    for o in (ob, *autres):
+        n = len(v)
+        v += [x.co.copy() for x in o.data.vertices]
+        f += [[i + n for i in q.vertices] for q in o.data.polygons]
+    arbre = BVHTree.FromPolygons(v, f)
+    h = np.random.default_rng(1)
+    vers = h.normal(size=(40, 3))
+    vers = [Vector(d / np.linalg.norm(d)) for d in vers]
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+
+    def vue(q):
+        n, m = q.normal, q.calc_center_median()
+        for p in [m] + [m.lerp(s.co, .82) for s in q.verts] + [m.lerp((a.co + b.co) / 2, .8) for a, b in zip(q.verts, [*q.verts[1:], q.verts[0]])]:
+            p = p + n * .012
+            for d in vers:
+                d = d if d.dot(n) > 0 else -d
+                if d.dot(n) < .06 or (d.z < 0 and p.z < -d.z * 1.2):
+                    continue
+                if arbre.ray_cast(p, d, 300)[0] is None:
+                    return True
+        return False
+    caches = [q for q in bm.faces if not vue(q)]
+    avant = len(bm.faces)
+    bmesh.ops.delete(bm, geom=caches, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    print(f"  {ob.name} : {len(caches)} faces cachées retirées sur {avant}")
+
+
+def construire(liste, cachees=True):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     pieces = []
     for nom, faire in liste:
@@ -470,6 +505,8 @@ def construire(liste):
         pieces.append((f"{nom}_Corps", nom, maille(f"{nom}_Corps", [m for _, m in p.corps], [c for c, _ in p.corps])))
         if p.lumiere:
             pieces.append((f"{nom}_Lumiere", nom, maille(f"{nom}_Lumiere", p.lumiere)))
+        if not cachees:
+            elaguer(*[o for n, s, o in pieces if s == nom][:1], [o for n, s, o in pieces if s == nom][1:])
     return pieces
 
 
@@ -564,7 +601,8 @@ def texturer(pieces, nom, plaque=1.0, suie=0.0):
     P.enregistrer(peindre(r, [o.name for o in obs], plaque, suie), f"{nom}_Tout", os.path.join(ROOT, "assets", "textures"))
 
 
-def exporter(pieces, fichier, liste, pas=34.0):
+def exporter(pieces, fichier, liste, pas=34.0, jeux=None):
+    """`jeux` : {pièce : jeu de textures}, si elles n'ont pas toutes le même (« Tout »)."""
     lignes = []
     rangs = {n: (24 + (i % 5) * pas, (i // 5) * pas * 1.18) for i, (n, _) in enumerate(liste)}  # place de chaque pièce dans le fichier
     for nom, segment, ob in pieces:
@@ -574,7 +612,7 @@ def exporter(pieces, fichier, liste, pas=34.0):
         ob.location = Vector(c + o)
         ob.data.transform(Matrix.Translation(-Vector(c)))
         rbx = lambda a: ", ".join(f"{q:.4f}" for q in (a[0], a[2], -a[1]))
-        lignes.append(f'\t\t{{ Nom = "{nom}", Segment = "{segment}", Triangles = {len(ob.data.polygons)}, Centre = Vector3.new({rbx(c)}), '
+        lignes.append(f'\t\t{{ Nom = "{nom}", Segment = "{segment}", {f'Jeu = "{jeux[segment]}", ' if jeux else ''}Triangles = {len(ob.data.polygons)}, Centre = Vector3.new({rbx(c)}), '
                       f'Taille = Vector3.new({rbx((t[0], -t[1], t[2]))}), Envoi = Vector3.new({rbx(c + o)}) }},')
     with open(os.path.join(ROOT, "src", "shared", "Cartes", f"{fichier}Fiche.luau"), "w", encoding="utf-8") as f:
         f.write(f"--!strict\n-- Écrit par tools/modeles/{fichier.lower()}.py : ne pas modifier à la main.\n"
@@ -590,7 +628,7 @@ def formes(pieces, chemin, pas=32, haut=6):
         b.inputs["Base Color"].default_value = (*c, 1); b.inputs["Roughness"].default_value = rough; b.inputs["Metallic"].default_value = met
         b.inputs["Emission Color"].default_value = (*c, 1); b.inputs["Emission Strength"].default_value = emit
         return m
-    mats = [mat(tuple(P.BLANC)), mat((.05, .055, .07), .4, .5), mat(tuple(P.ORANGE)), mat((.35, .09, .01)), mat((.3, .3, .32), .35, .9), mat((.02, .02, .02)), mat((.2, .21, .22), .9), mat((.8, .3, .35)), mat((.3, .55, .7), .2), mat((.8, .85, .92), .95), mat((.6, .62, .58), .2)]
+    mats = [mat(tuple(P.BLANC)), mat((.05, .055, .07), .4, .5), mat(tuple(P.ORANGE)), mat((.35, .09, .01)), mat((.3, .3, .32), .35, .9), mat((.02, .02, .02)), mat((.2, .21, .22), .9), mat((.8, .3, .35)), mat((.3, .55, .7), .2), mat((.8, .85, .92), .95), mat((.6, .62, .58), .2), mat((.8, .4, .05), .3, .8), mat((.02, .04, .2), .2)]
     lum = mat((1, .25, .03), emit=2.5)
     noms = []
     for nom, segment, ob in pieces:
@@ -626,10 +664,11 @@ def formes(pieces, chemin, pas=32, haut=6):
     bpy.ops.render.render(write_still=True)
 
 
-def main(fichier, liste, pas=34.0, plaque=1.0, suie=0.0, haut=6):
+def main(fichier, liste, pas=34.0, plaque=1.0, suie=0.0, haut=6, peintres=None):
+    """`peintres` : {jeu : (pièces, fonction(relevés, noms))}, pour des textures à part ; sinon, tout est peint par `peindre`."""
     args = sys.argv[1:]
     choix = args[2:] if "--formes" in args else []
-    pieces = construire([x for x in liste if not choix or x[0] in choix])
+    pieces = construire([x for x in liste if not choix or x[0] in choix], not peintres)
     total = 0
     for nom, _, ob in pieces:
         total += len(ob.data.polygons)
@@ -637,8 +676,14 @@ def main(fichier, liste, pas=34.0, plaque=1.0, suie=0.0, haut=6):
     print(f"total : {total}")
     if "--formes" in args:
         return formes(pieces, args[args.index("--formes") + 1], pas, haut)
-    texturer(pieces, fichier, plaque, suie)
-    exporter(pieces, fichier, liste, pas)
+    if peintres:
+        for jeu, (noms, faire) in peintres.items():
+            obs = [o for n, s, o in pieces if n.endswith("Corps") and s in noms]
+            P.deplier(obs, serre=True)
+            P.enregistrer(faire(P.releves(obs, 1.4, 0.11, True), [o.name for o in obs]), f"{fichier}_{jeu}", os.path.join(ROOT, "assets", "textures"))
+    else:
+        texturer(pieces, fichier, plaque, suie)
+    exporter(pieces, fichier, liste, pas, {s: j for j, (noms, _) in peintres.items() for s in noms} if peintres else None)
 
 
 if __name__ == "__main__":

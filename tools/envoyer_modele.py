@@ -35,7 +35,7 @@ def requete(methode, url, corps=None, entetes=None):
 # Matière de Roblox remplacée, et taille du motif en studs. La première est aussi dans src/shared/Cartes/Plan.luau.
 MATIERES = {"Pont": ("Metal", 16), "Blindage": ("Metal", 22), "Beton": ("Concrete", 24), "Grille": ("Metal", 8), "Terre": ("Ground", 28), "Tole": ("CorrodedMetal", 10),
             "Sable": ("Sand", 26), "Papier": ("Fabric", 12), "Moquette": ("Fabric", 14), "Dalle": ("Concrete", 16),
-            "Glacier": ("Ice", 30), "Neige": ("Snow", 26), "Carreau": ("CeramicTiles", 18), "Faience": ("CeramicTiles", 10)}
+            "Glacier": ("Ice", 30), "Neige": ("Snow", 26), "Regolithe": ("Ground", 44), "Piste": ("Concrete", 24), "Carreau": ("CeramicTiles", 18), "Faience": ("CeramicTiles", 10)}
 CARTES = {"Couleur": "ColorMap", "Relief": "NormalMap", "Rugosite": "RoughnessMap", "Metal": "MetalnessMap"}
 
 
@@ -113,7 +113,7 @@ def matieres(choisies):
 
 # Les seules peintures en 2048 points : ce qu'on voit en grand ou de tout près. Le reste, et tous les reliefs, en 1024 : quatre fois moins
 # à télécharger avant de voir le jeu, sans différence à l'écran.
-GRANDES = re.compile(r"^(Arachnide_Pattes|Arachnide_Tronc|Decor_Tout|Forge_Tout|Abysse_Tout|Banquise_Tout|Gare_Tout|Usine_Tout|Tempete_Tout|Lune_Tout)_Couleur\.png$")
+GRANDES = re.compile(r"^(Arachnide_Pattes|Arachnide_Tronc|Decor_Tout|Forge_Tout|Abysse_Tout|Banquise_Tout|Gare_Tout|Usine_Tout|Tempete_Tout|Lune_Base|Lune_Engins|Lune_Roche)_Couleur\.png$|^Lune_Roche_Relief\.png$")
 
 
 def alleger(dossier, motif):

@@ -13,8 +13,8 @@ ORANGE, NOIR = np.array([0.62, 0.135, 0.013]), np.array([0.022, 0.024, 0.029])
 BLANC, ACIER, GRIS = np.array([0.30, 0.32, 0.355]), np.array([0.34, 0.345, 0.36]), np.array([0.055, 0.06, 0.074])
 
 
-def deplier(obs, agrandis=()):
-    """Un seul dépliage partagé par tous les objets, à densité égale (sauf les noms `agrandis`)."""
+def deplier(obs, agrandis=(), serre=False):
+    """Un seul dépliage partagé par tous les objets, à densité égale (sauf les noms `agrandis`). `serre` : range aussi dans le creux des anneaux."""
     vl = bpy.context.view_layer
     for o in bpy.data.objects:
         o.select_set(False)
@@ -38,7 +38,7 @@ def deplier(obs, agrandis=()):
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(margin=0.0035, rotate=True, shape_method="AABB")
+    bpy.ops.uv.pack_islands(margin=0.0035, rotate=True, shape_method="CONCAVE" if serre else "AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
@@ -201,8 +201,8 @@ def peindre(r, noms, disque):
     return finir(r, couleur * ombre[..., None], metal, rugo, haut, joint, coque, brule)
 
 
-def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0, propre=None):
-    """Saleté, usure, rayures et relief, communs au robot et aux armes. `coque` : surfaces peintes."""
+def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0, propre=None, crasse=(0.23, 0.19, 0.15)):
+    """Saleté, usure, rayures et relief, communs au robot et aux armes. `coque` : surfaces peintes. `crasse` : ce que la saleté laisse de la couleur."""
     p, ao, numero = r["pos"], r["ao"][..., 0], np.round(r["id"][..., 0]).astype(int)
     arete = np.clip(r["arete"][..., 0] * 5, 0, 1)
     gros, fin, tache = nuage(p, 1.6, 5), nuage(p, 7.0, 11), nuage(p, 3.1, 23)
@@ -212,7 +212,7 @@ def finir(r, couleur, metal, rugo, haut, joint, coque, brule=None, usure=1.0, pr
     sale = np.clip(creux * (0.55 + 0.6 * gros) + pas(0.56, 0.8, gros) * 0.32 + joint * 0.6, 0, 0.92)[..., None]
     if propre is not None:
         sale = np.where(propre[..., None], sale * 0.15, sale)
-    couleur = couleur * (1 - sale) + couleur * np.array([0.23, 0.19, 0.15]) * sale
+    couleur = couleur * (1 - sale) + couleur * np.array(crasse) * sale
     rugo = rugo + 0.3 * sale[..., 0] + (fin - 0.5) * 0.16
     # Usure : peinture partie sur les arêtes, éclats et rayures, le métal apparaît.
     use = np.clip(pas(0.16, 0.5, arete * (0.35 + 1.1 * tache)) + pas(0.71, 0.77, tache) * 0.9 + pas(0.6, 0.68, rayure) * 0.7, 0, 1)

@@ -9,6 +9,7 @@
 	  ecran.arbre(objet)                                          tableau pour tools/apercu_menu.py
 	  ecran.horloge = 0                                           os.clock() donne ce nombre
 	  ecran.taches = { delay = ... }                              remplace `task` : le test fait passer le temps lui-même
+	  ecran.emettre = function(emetteur, nombre) end               prévenu à chaque bouffée de particules (dev/effets_film.luau)
 ]]
 
 local fs = require("@lune/fs")
@@ -25,7 +26,7 @@ local ecran = { horloge = nil :: number?, communs = {} :: { [string]: any }, ser
 			end
 		end }
 	end },
-} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any } }
+} :: { [string]: any }, modules = {} :: { [string]: any }, taille = roblox.Vector2.new(1280, 720), envois = {} :: { any }, emettre = nil :: ((any, number) -> ())?, CFrame = nil :: any }
 
 local SIGNAUX = {}
 for _, nom in {
@@ -182,8 +183,11 @@ function methodes.SetAttribute(o: any, nom: string, valeur: any)
 		ecran.tirer(o, "AttributeChanged", nom)
 	end
 end
-function methodes.Emit(o: any, _: number)
+function methodes.Emit(o: any, nombre: number)
 	assert(infos[o].Vrai:IsA("ParticleEmitter"))
+	if ecran.emettre then
+		ecran.emettre(o, nombre)
+	end
 end
 function methodes.IsFocused(o: any): boolean
 	return infos[o].Actif == true
@@ -216,7 +220,7 @@ function objet.__index(o: any, cle: string): any
 		return roblox.Vector3.zero
 	elseif cle == "LocalTransparencyModifier" and i.Vrai:IsA("BasePart") then
 		return 0
-	elseif cle == "Position" and i.Vrai:IsA("BasePart") then
+	elseif cle == "Position" and (i.Vrai:IsA("BasePart") or i.Vrai:IsA("Attachment")) then
 		return o.CFrame.Position
 	elseif DANS_LE_MONDE[cle] and i.Vrai:IsA("Attachment") then
 		local cadre = (if i.Parent and infos[i.Parent].Vrai:IsA("BasePart") then i.Parent.CFrame else roblox.CFrame.identity) * o.CFrame
@@ -246,6 +250,10 @@ function objet.__newindex(o: any, cle: string, valeur: any)
 	if DANS_LE_MONDE[cle] and i.Vrai:IsA("Attachment") then
 		local parent = if i.Parent and infos[i.Parent].Vrai:IsA("BasePart") then i.Parent.CFrame else roblox.CFrame.identity
 		o.CFrame = parent:ToObjectSpace(if cle == "WorldPosition" then o.WorldCFrame.Rotation + valeur else valeur)
+		return
+	end
+	if cle == "Position" and (i.Vrai:IsA("Attachment") or i.Vrai:IsA("BasePart")) then
+		o.CFrame = o.CFrame.Rotation + valeur -- la même chose, dite autrement
 		return
 	end
 	if i.Plus[cle] or VITESSES[cle] or cle == "LocalTransparencyModifier" then
@@ -331,6 +339,17 @@ local function noeud(chemin: string): any
 	})
 end
 
+-- Le lookAt et le lookAlong de Lune regardent à l'envers ; ceux-ci font comme Roblox.
+local function regarder(de: any, vers: any, haut: any?): any
+	local arriere = -vers.Unit
+	local droite = (haut or roblox.Vector3.new(0, 1, 0)):Cross(arriere)
+	droite = if droite.Magnitude < 1e-4 then roblox.Vector3.new(1, 0, 0) else droite.Unit
+	return roblox.CFrame.fromMatrix(de, droite, arriere:Cross(droite), arriere)
+end
+ecran.CFrame = setmetatable({ lookAlong = regarder, lookAt = function(de: any, a: any, haut: any?): any
+	return regarder(de, a - de, haut)
+end }, { __index = roblox.CFrame })
+
 local env: { [string]: any } = {
 	Instance = { new = function(classe: string, parent: any)
 		local o = ecran.creer(classe)
@@ -356,9 +375,11 @@ local env: { [string]: any } = {
 		}
 	end },
 	PhysicalProperties = roblox.PhysicalProperties,
-	Enum = roblox.Enum, Rect = roblox.Rect, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
+	Enum = roblox.Enum, Rect = roblox.Rect, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = ecran.CFrame, Color3 = roblox.Color3, UDim = roblox.UDim,
 	UDim2 = roblox.UDim2, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange,
-	TweenInfo = { new = function() return {} end }, RaycastParams = { new = function() return {} end },
+	TweenInfo = { new = function(temps: number?, style: any, sens: any, fois: number?, retour: boolean?, attente: number?)
+		return { Temps = temps or 1, Style = if style then style.Name else "Quad", Sens = if sens then sens.Name else "Out", Fois = fois or 0, Retour = retour == true, Attente = attente or 0 }
+	end }, RaycastParams = { new = function() return {} end },
 	os = setmetatable({ clock = function()
 		return ecran.horloge or os.clock()
 	end }, { __index = os }),

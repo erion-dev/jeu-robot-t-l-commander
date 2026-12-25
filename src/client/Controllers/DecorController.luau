@@ -684,6 +684,21 @@ local function lever(nom: string, haut: boolean)
 	end
 end
 
+-- Les traces au sol : un dessin éclairé comme le reste, sur un support invisible.
+local function marquer(c: Plan.Carte, dossier: Folder)
+	for _, m in c.Marques do
+		local p = forme(Vector3.new(m.Large, 0.05, m.Long), m.Cadre + c.Centre, BLANC, Enum.Material.SmoothPlastic, dossier)
+		p.Name = "Marque"
+		p.Transparency = 1
+		local d = Instance.new("Decal")
+		d.Face = Enum.NormalId.Top
+		d.Texture = `rbxassetid://{(Assets.Effets :: any)[m.Image]}`
+		d.Color3 = m.Teinte or BLANC
+		d.Transparency = m.Voile or 0
+		d.Parent = p
+	end
+end
+
 local function construire(c: Plan.Carte): Prete
 	local dossier = Instance.new("Folder")
 	dossier.Name = c.Nom
@@ -783,6 +798,7 @@ local function construire(c: Plan.Carte): Prete
 		end
 	end
 	eclairer(c, dossier, prete.Tubes, rangs.Lampes)
+	marquer(c, dossier)
 	if c.Ambiance.Son then
 		table.insert(prete.Bruits, SonController.boucle(c.Ambiance.Son, dossier))
 	end

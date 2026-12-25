@@ -222,13 +222,33 @@
       }
     },
     {
-      "Name": "Lune_Tout",
+      "Name": "Lune_Base",
       "ClassName": "SurfaceAppearance",
       "Properties": {
-        "ColorMap": "rbxassetid://130012751282677",
-        "MetalnessMap": "rbxassetid://137056813003460",
-        "NormalMap": "rbxassetid://107144766420541",
-        "RoughnessMap": "rbxassetid://111356932879182"
+        "ColorMap": "rbxassetid://119195017545668",
+        "MetalnessMap": "rbxassetid://140420811432454",
+        "NormalMap": "rbxassetid://120483699931788",
+        "RoughnessMap": "rbxassetid://76544921384633"
+      }
+    },
+    {
+      "Name": "Lune_Engins",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://96688891768375",
+        "MetalnessMap": "rbxassetid://129748357368231",
+        "NormalMap": "rbxassetid://131831358603212",
+        "RoughnessMap": "rbxassetid://84952435555696"
+      }
+    },
+    {
+      "Name": "Lune_Roche",
+      "ClassName": "SurfaceAppearance",
+      "Properties": {
+        "ColorMap": "rbxassetid://85305130214072",
+        "MetalnessMap": "rbxassetid://118117680199549",
+        "NormalMap": "rbxassetid://113836020293798",
+        "RoughnessMap": "rbxassetid://113202478860471"
       }
     }
   ]

@@ -125,7 +125,7 @@ local function preparer(nom: string, contenu: Instance, fiche: any, couleurs: an
 		if arme and piece.Material == Enum.Material.Neon then
 			piece.Color = arme.Couleur
 		end
-		local jeu = if arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Banquise" or nom == "Gare" or nom == "Usine" or nom == "Tempete" or nom == "Lune" or nom == "Telecommande" or nom == "Modifs" or nom == "Boss" or nom == "Chassis" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
+		local jeu = if fichePiece.Jeu then fichePiece.Jeu elseif arme or nom == "Decor" or nom == "Forge" or nom == "Abysse" or nom == "Banquise" or nom == "Gare" or nom == "Usine" or nom == "Tempete" or nom == "Lune" or nom == "Telecommande" or nom == "Modifs" or nom == "Boss" or nom == "Chassis" then "Tout" elseif fichePiece.Segment:match("[DG]$") then "Pattes" else "Tronc"
 		local surface = (ServerStorage :: any).Surfaces:FindFirstChild(`{nom}_{jeu}`)
 		local verre = fichePiece.Segment == "Vitre" and fichePiece.Nom ~= "Vitre_Corps" -- sans peinture : RobotPieces lui donne sa matière
 		if surface and piece.Material ~= Enum.Material.Neon and not verre then

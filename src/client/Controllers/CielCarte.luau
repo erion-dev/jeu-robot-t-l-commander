@@ -8,6 +8,7 @@ local SoundService = game:GetService("SoundService")
 local Assets = require(game:GetService("ReplicatedStorage").Shared.Assets)
 local Plan = require(game:GetService("ReplicatedStorage").Shared.Cartes.Plan)
 local Appareil = require(script.Parent.Appareil)
+local EffetsCarte = require(script.Parent.EffetsCarte)
 local SonController = require(script.Parent.SonController)
 
 local CielCarte = {}
@@ -154,6 +155,7 @@ function CielCarte.demarrer()
 			prochain = os.clock() + math.random(35, 100) / 10
 			local force, loin = math.random(35, 70) / 100, math.random(8, 26) / 10
 			CielCarte.eclairer(force)
+			EffetsCarte.lointain(carte.Centre, force)
 			task.delay(loin, function() -- le son arrive après
 				if carte and carte.Ciel == "Orage" then
 					SonController.jouer("Tonnerre", SoundService, 1, 0.5 + force)

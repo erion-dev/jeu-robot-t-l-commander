@@ -29,10 +29,34 @@ def ecrire(nom, alpha, rvb=None):
 x, y, r, a = grille(256)
 bord = pas(1, .8, r)
 ecrire("Halo", np.exp(-(r / .36) ** 2) * bord)
-# Éclat : cœur net et quatre branches fines, deux longues et deux courtes.
+
+
+def aiguilles(graine, nombre, r, a, longues, epais, depart=(0, 0)):
+    """Rayons fins et irréguliers autour du centre, pointus au bout."""
+    g = np.random.default_rng(graine)
+    tout = np.zeros_like(r)
+    for i in range(nombre):
+        t = (i + g.uniform(-.42, .42)) * 2 * np.pi / nombre
+        long, debut, fort = g.uniform(*longues) * g.uniform(.7, 1), g.uniform(*depart), g.uniform(.45, 1)
+        ecart = np.angle(np.exp(1j * (a - t)))
+        k = np.clip((r - debut) / (long - debut), 0, 1)
+        l = epais * g.uniform(.6, 1.4) * (.25 + .75 * np.sin(np.pi * np.clip(k, .02, 1) ** .6))
+        d = np.where(np.abs(ecart) < 1.2, np.abs(np.sin(ecart)) * r, 9)
+        tout = np.maximum(tout, fort * (np.exp(-(d / l) ** 2) + .22 * np.exp(-d / (l * 4))) * pas(long, long * .45, r) * pas(debut - .02, debut + .06, r))
+    return tout
+
+
+# Éclat : cœur net, quatre branches très fines et une couronne de rayons courts, tous différents.
+x, y, r, a = grille(512)
 branche = lambda u, v, long, large: np.exp(-np.abs(v) / (large * np.clip(1 - np.abs(u) / long, 1e-3, 1))) * pas(long, 0, np.abs(u))
 d1, d2 = (x + y) / 2 ** .5, (x - y) / 2 ** .5
-ecrire("Eclat", (branche(x, y, .98, .05) + branche(y, x, .98, .05) + .6 * branche(d1, d2, .5, .04) + .6 * branche(d2, d1, .5, .04) + 1.2 * np.exp(-(r / .15) ** 2)))
+ecrire("Eclat", branche(x, y, .98, .026) + branche(y, x, .98, .026) + .5 * branche(d1, d2, .46, .018) + .5 * branche(d2, d1, .46, .018) + .7 * aiguilles(5, 34, r, a, (.2, .52), .007) + 1.2 * np.exp(-(r / .10) ** 2) + .34 * np.exp(-(r / .24) ** 2))
+# Percée : la gerbe de traits d'un choc, vide au centre ; elle s'ouvre d'un coup.
+ecrire("Percee", aiguilles(12, 46, r, a, (.45, 1), .0105, (.08, .34)) + .6 * aiguilles(31, 70, r, a, (.25, .62), .006, (.04, .16)) + 1.1 * np.exp(-(r / .11) ** 2) + .25 * np.exp(-(r / .3) ** 2))
+x, y, r, a = grille(256)
+# Étincelle : une aiguille, tête blanche en haut et longue queue qui s'éteint.
+t = (y + .86) / 1.8  # 0 à la tête, 1 au bout de la queue
+ecrire("Etincelle", (np.exp(-(x / (.030 * np.clip(1 - t, .12, 1))) ** 2) + .20 * np.exp(-np.abs(x) / (.07 * np.clip(1 - t, .1, 1)))) * pas(-.05, .04, t) * np.clip(1 - t, 0, 1) ** 1.25 + .9 * np.exp(-((x / .055) ** 2 + ((y + .80) / .085) ** 2)))
 # Trait : étincelle fine, pointue aux deux bouts, plus vive en tête (en haut).
 ecrire("Trait", np.exp(-(x / (.13 * np.clip(1 - np.abs(y) ** 1.6, 1e-3, 1))) ** 2) * pas(1, .55, np.abs(y)) * (.45 + .55 * pas(1, -.6, y)))
 # Anneau : bord extérieur net, lueur vers l'intérieur.
@@ -122,78 +146,90 @@ def bruit3(taille, images, grain, graine):
     return b / b.std()
 
 
-def planche(nom, image):
-    """64 images de 128 pixels (8 x 8), lues dans l'ordre par une particule."""
-    n, N = 128, 8
-    tout = np.zeros((n * N, n * N, 4))
-    for i in range(N * N):
-        a, c = image(i, i / (N * N - 1))
-        l, k = divmod(i, N)
-        tout[l * n:(l + 1) * n, k * n:(k + 1) * n] = np.dstack([c, a])
-    ecrire(nom, tout[..., 3], tout[..., :3])
+# Feu et fumée : tools/fumees.py.
+
+# Arcs électriques : trois tracés, un cœur fin d'épaisseur inégale, sa lueur, et des brindilles qui s'éteignent. Le tracé part du milieu et y
+# revient : mis bout à bout, ils font un éclair de n'importe quelle longueur (EffetsController.foudre).
+AL, AH = 1024, 256
+ayy, axx = np.mgrid[0:AH, 0:AL].astype(np.float32)
 
 
-x, y, r, a = grille(128)
-cadre = pas(.98, .84, r)
-B1, B2 = bruit3(128, 96, 5, 1), bruit3(128, 96, 9, 2)
-RAMPE = np.array([(0, .10, .04, .03), (.22, .42, .07, .02), (.45, .95, .30, .04), (.68, 1, .66, .18), (.86, 1, .93, .62), (1, 1, 1, .95)])
+def casser(g, a, b, amp, fois, garde=.54):
+    """Ligne brisée de a à b : chaque morceau est cassé en deux, de moins en moins fort."""
+    p = np.array([a, b], float)
+    for _ in range(fois):
+        m = (p[1:] + p[:-1]) / 2
+        d = p[1:] - p[:-1]
+        n = np.stack([-d[:, 1], d[:, 0]], 1) / np.maximum(np.hypot(*d.T), 1e-6)[:, None]
+        m = m + n * (g.uniform(.35, 1, len(m)) * g.choice([-1, 1], len(m)))[:, None] * amp + d * g.uniform(-.12, .12, len(m))[:, None]
+        q = np.empty((len(p) + len(m), 2))
+        q[::2], q[1::2] = p, m
+        p, amp = q, amp * garde
+    return p
 
 
-def rampe(h):
-    return np.dstack([np.interp(h, RAMPE[:, 0], RAMPE[:, i]) for i in (1, 2, 3)])
+def tracer(champ, lueur, p, larges, forces, xx, yy, loin, bouts=None):
+    """Ajoute une ligne : `champ` reçoit son cœur, `lueur` ce qui rayonne autour."""
+    for (x0, y0), (x1, y1), l0, l1, f0, f1 in zip(p[:-1], p[1:], larges[:-1], larges[1:], forces[:-1], forces[1:]):
+        i0, i1 = int(max(min(x0, x1) - loin, 0)), int(min(max(x0, x1) + loin, xx.shape[1]))
+        j0, j1 = int(max(min(y0, y1) - loin, 0)), int(min(max(y0, y1) + loin, xx.shape[0]))
+        if i0 >= i1 or j0 >= j1:
+            continue
+        X, Y = xx[j0:j1, i0:i1] - x0, yy[j0:j1, i0:i1] - y0
+        dx, dy = x1 - x0, y1 - y0
+        k = np.clip((X * dx + Y * dy) / max(dx * dx + dy * dy, 1e-6), 0, 1)
+        d = np.hypot(X - k * dx, Y - k * dy)
+        l, f = l0 + (l1 - l0) * k, f0 + (f1 - f0) * k
+        champ[j0:j1, i0:i1] = np.maximum(champ[j0:j1, i0:i1], f * pas(l + 1.1, l - .5, d))
+        lueur[j0:j1, i0:i1] = np.maximum(lueur[j0:j1, i0:i1], f * np.minimum(l / 2.2, 1.2) * (.34 * np.exp(-d / 7) + .16 * np.exp(-d / 26) * (1 if bouts is None else bouts[j0:j1, i0:i1])) * pas(loin, loin * .5, d))
 
 
-def feu(i, t):
-    R = .30 + .58 * (1 - (1 - t) ** 3)
-    n = .62 * np.roll(B1[i], int(i * .5), 0) + .38 * B2[(i * 2) % 96]
-    d = (1 - r / R) * 1.5 + n * (.10 + .38 * t) + .75 * (1 - t) ** 2 - 1.15 * t ** 1.5
-    a = pas(-.02, .22, d) * cadre * pas(1, .8, t)
-    h = np.clip(d * (.95 - .35 * t) + .30 * (1 - t) ** 2.5 + .02, 0, 1)
-    return a, rampe(h)
-
-
-g = np.random.default_rng(12)
-# Bouffées rondes, de l'arrière vers l'avant : angle, distance au centre, rayon, retard, dérive.
-BOUFFEES = sorted([(g.uniform(0, 6.28), g.uniform(.1, 1) ** .7, g.uniform(.22, .36), g.uniform(0, .25), g.uniform(-.5, .5)) for _ in range(20)], key=lambda b: -b[1])
-
-
-def fumee(i, t):
-    px = x + .022 * B2[(i // 2) % 96]; py = y + .022 * B2[(i // 2 + 40) % 96]
-    A, L = np.zeros_like(r), np.zeros_like(r)
-    ouvre = 1 - (1 - t) ** 2.4
-    for ang, dist, ray, retard, tourne in BOUFFEES:
-        ici = np.clip((t - retard * .5) / (1 - retard * .5), 0, 1)
-        k = dist * (.14 + .40 * ouvre)
-        cx, cy = k * np.cos(ang + tourne * t), k * np.sin(ang + tourne * t) - .10 * t
-        R = ray * (.55 + .65 * ouvre)
-        dx, dy = (px - cx) / R, (py - cy) / R
-        q = np.hypot(dx, dy)
-        al = pas(1, .45, q) * pas(1, .35 + .3 * retard, ici) * .85
-        lum = np.clip(.78 - .30 * dy - .12 * dx - .10 * q, .4, 1)
-        L = L * (1 - al) + lum * al
-        A = 1 - (1 - A) * (1 - al)
-    return A * cadre, np.dstack([np.clip(L / np.maximum(A, .02), .4, 1)] * 3)
-
-
-planche("Feu", feu)
-planche("Fumee", fumee)
-
-# Arcs électriques : deux tracés différents, un cœur net et sa lueur.
-yy, xx = np.mgrid[0:128, 0:512]
-for nom, graine in (("Arc", 3), ("Arc2", 8)):
+for nom, graine in (("Arc", 3), ("Arc2", 8), ("Arc3", 21)):
     g = np.random.default_rng(graine)
-    def trace(amp, morceaux):
-        p = np.zeros(2)
-        for _ in range(morceaux):
-            p = np.insert(p, np.arange(1, len(p)), (p[1:] + p[:-1]) / 2 + g.normal(size=len(p) - 1) * amp); amp *= .56
-        return np.interp(np.arange(512), np.linspace(0, 511, len(p)), p)
-    lum = np.zeros((128, 512))
-    base = trace(17, 6)
-    for k, (l, f) in enumerate(((1.5, 1), (.8, .55), (.8, .5))):
-        ligne = 64 + np.clip(base if k == 0 else base + trace(12, 6), -44, 44)
-        e = np.abs(yy - ligne)
-        lum = np.maximum(lum, f * (pas(l + 1.4, l - .6, e) + .5 * np.exp(-e / 5)))
-    ecrire(nom, lum * pas(0, 14, yy) * pas(127, 113, yy))
+    coeur, lueur = np.zeros((AH, AL), np.float32), np.zeros((AH, AL), np.float32)
+    p = casser(g, (0, AH / 2), (AL, AH / 2), 60, 7, .6)
+    p[:, 1] = np.clip(p[:, 1], 52, AH - 52)
+    n = len(p)
+    epais = 3.1 * (1 + .45 * np.interp(np.arange(n), np.linspace(0, n - 1, 9), g.uniform(-1, 1, 9)))
+    epais[[0, -1]] = 3.1
+    # La grande lueur s'arrête avant les bouts : deux arcs qui se suivent en coude se raccordent sans marque.
+    tracer(coeur, lueur, p, epais, np.ones(n), axx, ayy, 90, pas(0, 130, axx) * pas(AL, AL - 130, axx))
+    for _ in range(7):
+        i = int(g.uniform(.08, .82) * n)
+        sens = g.choice([-1, 1])
+        long = g.uniform(70, 190)
+        bout = p[i] + np.array([long, sens * long * g.uniform(.3, .75)])
+        bout[1] = np.clip(bout[1], 26, AH - 26)
+        q = casser(g, p[i], bout, long * .13, 4)
+        m = np.linspace(1, 0, len(q))
+        tracer(coeur, lueur, q, .5 + 1.5 * m, .85 * m ** .7, axx, ayy, 60)
+    tout = np.clip(np.maximum(coeur, lueur), 0, 1) * pas(0, 26, ayy) * pas(AH - 1, AH - 27, ayy)
+    ecrire(nom, np.asarray(Image.fromarray((tout * 255).astype(np.uint8)).resize((AL // 2, AH // 2), Image.LANCZOS)) / 255)
+
+# Ramure : ce que la foudre dessine au sol, des branches qui se divisent en s'éloignant.
+n = 1024
+ryy, rxx = np.mgrid[0:n, 0:n].astype(np.float32)
+coeur, lueur = np.zeros((n, n), np.float32), np.zeros((n, n), np.float32)
+g = np.random.default_rng(33)
+
+
+def pousser(a, cap, long, large, force, rang):
+    b = a + long * np.array([np.cos(cap), np.sin(cap)])
+    if np.hypot(*(b - n / 2)) > n * .47:
+        return
+    q = casser(g, a, b, long * .16, 3)
+    k = np.linspace(0, 1, len(q))
+    tracer(coeur, lueur, q, large * (1 - .35 * k), force * (1 - .28 * k), rxx, ryy, 46)
+    if rang == 0:
+        return
+    for i in range(2 if g.random() < .8 else 3):
+        pousser(q[-1] if i == 0 else q[int(g.uniform(.35, .95) * (len(q) - 1))], cap + (g.uniform(-.28, .28) if i == 0 else g.choice([-1, 1]) * g.uniform(.4, .95)), long * g.uniform(.62, .92), large * (.74 if i == 0 else .55), force * (.8 if i == 0 else .66), rang - 1)
+
+
+for i in range(9):
+    pousser(np.array([n / 2, n / 2]) + g.uniform(-8, 8, 2), i * 2 * np.pi / 9 + g.uniform(-.25, .25), g.uniform(95, 150), 3.6, 1, 5)
+r = np.hypot(rxx - n / 2, ryy - n / 2) / (n / 2)
+ecrire("Ramure", np.clip(np.maximum(coeur, lueur) * pas(1, .55, r) + .8 * np.exp(-(r / .07) ** 2) + .16 * np.exp(-(r / .3) ** 2), 0, 1))
 
 # Bouclier : alvéoles nettes, plus vives au bord, dans un disque.
 x, y, r, a = grille(512)
@@ -209,11 +245,12 @@ h = alveole(*q)
 trait = pas(.055, .015, h) + .5 * np.exp(-h / .07)
 ecrire("Bouclier", pas(.97, .93, r) * (.10 + trait * (.18 + .75 * r ** 3) + .9 * np.exp(-((.93 - r) / .018) ** 2) + .4 * np.exp(-(.93 - r).clip(0) / .09)))
 
-# Croissant : la trace d'un coup de pince.
+# Croissant : la trace d'un coup de pince, filée comme un mouvement trop rapide pour l'œil.
+fils = np.interp(np.clip(r, 0, 1) * 220 + 6 * np.cos(a * 2), np.arange(256), np.random.default_rng(14).random(256))
 t = np.clip(1 - np.abs(np.angle(np.exp(1j * (a - np.pi / 2)))) / 1.45, 0, 1)  # 1 au milieu, 0 aux pointes
 large = .30 * t ** 1.3 + 1e-3
 de = (.95 - r) / large  # 0 au tranchant, 1 au dos
-ecrire("Croissant", pas(-.03, .02, .95 - r) * np.clip(1 - de, 0, 1) ** 1.8 * pas(0, .25, t) * (de > -.2) + .9 * np.exp(-((.94 - r) / .012) ** 2) * pas(0, .4, t))
+ecrire("Croissant", pas(-.03, .02, .95 - r) * np.clip(1 - de, 0, 1) ** 1.8 * (.38 + .62 * fils) * pas(0, .25, t) * (de > -.2) + .9 * np.exp(-((.94 - r) / .012) ** 2) * pas(0, .4, t))
 
 # Jet de turbo : filets qui défilent, sans couture dans la longueur (de gauche à droite).
 L = np.zeros((128, 256))
@@ -225,9 +262,24 @@ for _ in range(16):
     L += np.exp(-((v - p) / l) ** 2) * (.5 + .5 * np.sin(u * g.integers(1, 4) + g.uniform(0, 6.3))) ** 3
 ecrire("Jet", (np.exp(-(v / .42) ** 2) * (.45 + .8 * L / L.max())) * pas(1, .8, np.abs(v)))
 
-# Souffle : onde de choc, bord franc et stries qui partent du centre.
-stries = np.interp((a + np.pi) / (2 * np.pi) * 360, np.arange(361), np.append(s := np.random.default_rng(9).random(360) ** 2, s[0]))
-ecrire("Souffle", pas(.97, .93, r) * (np.exp(-((.93 - r).clip(0) / .016)) + (.2 + .8 * stries) * .42 * np.exp(-(.93 - r).clip(0) / .09)))
+# Tuyère : la flamme d'un turbo, de la gauche (la buse) à la pointe, avec ses losanges de choc.
+v, u = np.mgrid[0:128, 0:512]
+v, u = (v + .5) / 64 - 1, (u + .5) / 512
+large = .62 * (1 - u) ** .55 * (1 + .16 * np.cos(u * 34) * (1 - u))
+losange = sum(np.exp(-((np.abs(u - c) / .036 + np.abs(v) / (.40 * (1 - c))) ** 1.5)) * (1 - c) ** 1.1 for c in (.045, .165, .285, .405, .525, .645))
+ecrire("Tuyere", (.50 * np.exp(-(v / large.clip(1e-3)) ** 2 * 2.2) * (1 - u) ** .8 + .55 * np.exp(-(np.abs(np.abs(v) - large * .72) / .055) ** 2) * (1 - u) ** 1.6 + .95 * losange) * pas(0, .05, u) * pas(1, .8, u) * pas(1, .82, np.abs(v)))
+
+# Souffle : onde de choc. Un bord très fin, plus ou moins vif, que suivent des filaments déchirés.
+tour = (a + np.pi) / (2 * np.pi)
+def autour(graine, n, k=1):
+    s = np.random.default_rng(graine).random(n) ** k
+    return np.interp(tour * n, np.arange(n + 1), np.append(s, s[0]))
+vif = .45 + .75 * autour(3, 22)
+dedans = (.93 - r).clip(0)
+stries = .5 * autour(9, 420, 2.2) + .5 * autour(10, 150, 2)
+longs = .035 + .20 * autour(17, 64, 2)
+second = np.exp(-((r - .83 - .035 * (autour(23, 14) - .5)) / .007) ** 2) * pas(.45, .8, autour(29, 26))
+ecrire("Souffle", pas(.955, .932, r) * (vif * np.exp(-dedans / .009) + .75 * stries * np.exp(-dedans / longs) + .10 * np.exp(-dedans / .16)) + .32 * second)
 
 # Cercle : anneaux techniques, graduations et arcs interrompus.
 def cercle(rayon, e):
