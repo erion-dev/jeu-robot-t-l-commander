@@ -471,10 +471,10 @@ local function rafraichir(dt: number)
 	if message.Visible and maintenant > messageJusqua then
 		message.Visible = false
 	end
-	panneau.Visible = modele ~= nil
+	panneau.Visible = modele ~= nil and not Habillage.Vote
 	local tactile = UserInputService.TouchEnabled and UserInputService:GetLastInputType() == Enum.UserInputType.Touch
 	for _, b in { boutonTir, boutonCoup, boutonArrache, boutonBloque, boutonRemettre, boutonSaut, boutonDash, boutonSprint, boutonMode, boutonGrenade, boutonSpecial } do
-		b.Objet.Visible = modele ~= nil and tactile
+		b.Objet.Visible = modele ~= nil and tactile and not Habillage.Vote
 	end
 	compter(modele)
 	if PreferencesController.bloque() then
@@ -495,7 +495,6 @@ local function rafraichir(dt: number)
 		AideController.montrer(false, {}, {}, if SortieController.tenu() and not tactile then {
 			{ Touche = "Sauter", Texte = "vite, plusieurs fois : te dégager", Vif = true },
 		} elseif SortieController.aPied() and not tactile and not PreferencesController.bloque() then conseilsAPied() elseif DecorController.arene() or tactile or PreferencesController.bloque() then {} else {
-			{ Touche = "Invoquer", Texte = "jouer", Vif = true },
 			{ Touche = "Dash", Texte = "foncer" },
 			{ Touche = "Sprint", Texte = "courir" },
 			{ Touche = "Reglages", Texte = "paramètres" },
@@ -560,7 +559,7 @@ local function rafraichir(dt: number)
 		Habillage.dessiner(iconeSpecial, fiche.Icone)
 		Habillage.dessiner(boutonSpecial.Icone :: ImageLabel, fiche.Icone)
 	end
-	boutonSpecial.Objet.Visible = tactile and special ~= nil
+	boutonSpecial.Objet.Visible = boutonSpecial.Objet.Visible and special ~= nil
 	Habillage.allumer(boutonSpecial, ORANGE, special == "Pret" or special == "Active")
 	boutonMode.Texte.Text = if mode == "Rafale" then "RAFALE" else "RAYON"
 	Habillage.dessiner(boutonMode.Icone :: ImageLabel, if mode == "Rafale" then "Rafale" else "Rayon")
@@ -569,7 +568,7 @@ local function rafraichir(dt: number)
 	local carcasse = modele:GetAttribute("Carcasse") == true
 	ViseeController.bouclier(bouclier, if casse then Color3.fromRGB(150, 156, 168) else EffetsController.couleurBouclier(bouclier), not carcasse and (bouclier < 1 or next(gardes) ~= nil))
 	Habillage.allumer(boutonBloque, GARDE, not casse)
-	boutonBloque.Objet.Visible = tactile and not carcasse
+	boutonBloque.Objet.Visible = boutonBloque.Objet.Visible and not carcasse
 	if sonne and not etaitSonne then
 		VisionController.troubler(0.55)
 	end

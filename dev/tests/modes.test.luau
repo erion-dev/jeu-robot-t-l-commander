@@ -1,5 +1,5 @@
 --[[
-	Menu du vote, annonce en haut de l'écran et scores : fait tourner le vrai code sur un faux écran (lib/ecran), appuie sur tous les boutons, regarde ce
+	Barre du vote en bas de l'écran, menu du combat libre et scores : fait tourner le vrai code sur un faux écran (lib/ecran), appuie sur tous les boutons, regarde ce
 	qui part vers le serveur et ce que le joueur lit.
 	  lune run dev/tests/modes.test.luau [vues.json]    (le fichier sert à tools/apercu_menu.py)
 ]]
@@ -35,11 +35,16 @@ ecran.services.RunService = horloge
 local choisi = {}
 ecran.services.GuiService = choisi
 ecran.services.SoundService = ecran.creer("Folder")
-ecran.services.TweenService = { Create = function()
-	return { Play = rien }
+ecran.services.TweenService = { Create = function(_, o, _, buts) -- on est tout de suite à l'arrivée
+	return { Play = function()
+		for cle, x in buts do
+			o[cle] = x
+		end
+	end }
 end }
 ecran.services.ContextActionService = { BindAction = rien, BindActionAtPriority = rien, UnbindAction = rien }
-ecran.services.UserInputService = service(ecran.creer("Folder"), {
+local entrees = ecran.creer("Folder")
+ecran.services.UserInputService = service(entrees, {
 	TouchEnabled = false, KeyboardEnabled = true, MouseEnabled = true, MouseIconEnabled = false,
 	GetLastInputType = function()
 		return Enum.UserInputType.Keyboard
@@ -61,11 +66,17 @@ ecran.modules["src/client/Controllers/SonController.luau"] = { jouer = function(
 end }
 ecran.modules["src/client/Controllers/EffetsController.luau"] = {}
 ecran.modules["src/client/Controllers/ZoneController.luau"] = { montrer = rien, cacher = rien }
-ecran.modules["src/client/Controllers/ViseeController.luau"] = { liberer = rien }
+local libre, pilote = false, false -- la souris est rendue au joueur ; il pilote un robot
+ecran.modules["src/client/Controllers/ViseeController.luau"] = { liberer = function(oui)
+	libre = oui
+end, tir = function()
+	return if pilote then {} else nil
+end }
 ecran.modules["src/client/Controllers/ReglagesController.luau"] = { montrer = rien }
 
 local Liste = ecran.charger("src/shared/Cartes/Liste.luau")
 local Modes = ecran.charger("src/shared/Modes.luau")
+local PartieVue = ecran.charger("src/client/Controllers/PartieVue.luau")
 local ici = Liste.Accueil
 ecran.modules["src/client/Controllers/DecorController.luau"] = { arene = function()
 	return ici ~= Liste.Accueil
@@ -101,12 +112,12 @@ local Preferences = ecran.charger("src/client/Controllers/PreferencesController.
 Preferences.demarrer()
 local Partie = ecran.charger("src/client/Controllers/PartieController.luau")
 Partie.demarrer()
-local Annonce = ecran.charger("src/client/Controllers/VoteController.luau")
-Annonce.demarrer()
+local Barre = ecran.charger("src/client/Controllers/VoteController.luau")
+Barre.demarrer()
 local Menu = ecran.charger("src/client/Controllers/MenuController.luau")
 Menu.demarrer()
 local guiMenu, guiPartie, guiVote = dossier:WaitForChild("MenuRobot"), dossier:WaitForChild("Partie"), dossier:WaitForChild("Vote")
-local annonce = guiVote:WaitForChild("Annonce")
+local barre, fichePartie, pastille = guiVote:WaitForChild("Barre"), guiVote:WaitForChild("Fiche"), guiVote:WaitForChild("Pastille")
 local cadre, ouvrir = guiMenu:WaitForChild("Menu"), guiMenu:WaitForChild("Ouvrir")
 
 task.delay(30, function() -- le menu guette le portail sans fin : une erreur ne doit pas laisser le test ouvert
@@ -191,7 +202,7 @@ local function separes(o: any)
 	end
 end
 
--- Le vote, comme le serveur l'écrit ; l'écran le relit quatre fois par seconde.
+-- Le vote, comme le serveur l'écrit ; l'écran le relit cinq fois par seconde.
 local function voter(valeurs: { [string]: any })
 	for cle in scrutin:GetAttributes() do
 		scrutin:SetAttribute(cle, nil)
@@ -199,7 +210,28 @@ local function voter(valeurs: { [string]: any })
 	for cle, x in valeurs do
 		scrutin:SetAttribute(cle, x)
 	end
-	task.wait(0.3)
+	task.wait(0.25)
+end
+local function cliquer(o: any): any
+	assert(o.Visible, `{o.Name} caché`)
+	table.clear(ecran.envois)
+	ecran.tirer(o, "Activated")
+	return ecran.envois[1]
+end
+local function montre(): string
+	return table.concat({ if barre.Visible then "Barre" else "", if fichePartie.Visible then "Fiche" else "", if pastille.Visible then "Pastille" else "" })
+end
+local function cartons(): { any }
+	local liste = {}
+	for _, e in barre:GetChildren() do
+		if e:IsA("GuiButton") and e.Visible and (Modes.ParCle[e.Name] or Liste.Cartes[e.Name]) and e.Name ~= "Libre" then
+			table.insert(liste, e)
+		end
+	end
+	return liste
+end
+local function taper(touche: any)
+	ecran.tirer(entrees, "InputBegan", { KeyCode = touche, UserInputType = Enum.UserInputType.Keyboard }, false)
 end
 local function gros(): string
 	return cadre:WaitForChild("Lancer").Texte.Text
@@ -213,88 +245,168 @@ local function ecrit(o: any, morceau: string): boolean
 	return false
 end
 
--- ---- Dans le hangar : chaque mode, chaque force de robots, chaque arène ; sans robots tant qu'on n'en demande pas
-local FORCES = { "Sans", "Facile", "Normal", "Difficile", "Extrême" }
+-- ---- Au hangar, la barre du bas : chaque mode, puis chaque arène, d'un clic
 aller(Liste.Accueil)
-assert(ouvrir.Texte.Text:find("JOUER"), ouvrir.Texte.Text)
 fiche = parties:WaitForChild("Arene")
-voter({ Etat = "Vote", Votants = 0 })
-ouvert()
-assert(cadre:WaitForChild("Sans").Choisi.Visible and not annonce.Visible, "des robots IA sont choisis d'avance")
-assert(ecrit(cadre, "Tu es seul ici"), "seul et sans robots, rien ne le dit")
-for i, mode in Modes.Liste do
-	ouvert()
-	appuyer(mode.Cle)
-	local force = i % 5
-	appuyer(FORCES[force + 1])
-	local nom = arenes[(i - 1) % #arenes + 1]
-	appuyer(nom)
-	dansLeCadre(cadre)
-	separes(cadre)
-	assert(ecrit(cadre, mode.Texte), `la règle de {mode.Nom} n'est pas écrite`)
-	if mode.Cle == "Equipes" then
-		photo("Hangar", guiMenu, guiVote)
-	end
-	local e = appuyer("Lancer")
-	if mode.Cle == "Libre" then
-		assert(e and e[1] == "Vote" and e[2] == "Libre" and e[3] == nom and not cadre.Visible, serde.encode("json", e))
-	else
-		assert(e and e[1] == "Vote" and e[2] == "Voter" and e[3] == mode.Cle and e[4] == nom and e[5] == force, `{mode.Nom} : {serde.encode("json", e)}`)
-		assert(cadre.Visible, "on ne voit pas les votes")
-	end
+voter({ Etat = "Mode", Votants = 0, Fin = HEURE + 14 })
+assert(montre() == "Barre" and #cartons() == #Modes.Liste - 1, `{montre()}, {#cartons()} modes`)
+assert(barre.AnchorPoint.Y == 1 and barre.Position.Y.Scale == 1, "la barre n'est pas en bas")
+assert(barre:WaitForChild("Titre").Text == "VOTE : LE MODE" and barre:WaitForChild("Compte").Text == "14 s", barre:WaitForChild("Titre").Text)
+assert(barre:WaitForChild("Robots").Texte.Text == "Robots IA : sans", "des robots IA sont choisis d'avance")
+dansLeCadre(barre)
+separes(barre)
+photo("Vote du mode, hangar", guiMenu, guiVote)
+for _, b in cartons() do
+	local e = cliquer(b)
+	assert(e and e[1] == "Vote" and e[2] == "Voter" and e[3] == "Mode" and e[4] == b.Name, serde.encode("json", e))
+	ecran.tirer(b, "MouseEnter")
+	assert(barre:WaitForChild("Dire").Text == Modes.ParCle[b.Name].Texte, `la règle de {b.Name} n'est pas écrite`)
+	ecran.tirer(b, "MouseLeave")
 end
--- Notre vote est compté : on ne peut que le changer. Deux autres joueurs sont là.
+-- Un chiffre du clavier vote aussi.
+table.clear(ecran.envois)
+taper(Enum.KeyCode.Two)
+assert(ecran.envois[1] and ecran.envois[1][4] == cartons()[2].Name, "les chiffres ne votent pas")
+-- Seul et sans robots : on le dit.
+joueur:SetAttribute("VoteMode", "Duel")
+voter({ Etat = "Mode", Votants = 1, Fin = HEURE + 14, Mode_Duel = 1, Robots_0 = 1 })
+assert(ecrit(barre, "Tu es seul ici"), "seul et sans robots, rien ne le dit")
+local e = cliquer(barre:WaitForChild("Robots"))
+assert(e[3] == "Robots" and e[4] == 1, serde.encode("json", e))
+joueur:SetAttribute("VoteRobots", 4)
+assert(barre.Robots.Texte.Text == "Robots IA : extrême" and cliquer(barre.Robots)[4] == 0 and not ecrit(barre, "Tu es seul ici"), barre.Robots.Texte.Text)
+joueur:SetAttribute("VoteRobots", nil)
 for _ = 1, 2 do
 	table.insert(presents, ecran.creer("Folder"))
 end
-appuyer("Duel")
-appuyer("Sans")
-appuyer("Casse")
-joueur:SetAttribute("Vote", "Duel/Casse/0")
-voter({ Etat = "Vote", Votants = 3, Fin = HEURE + 14, Mode_Duel = 2, Mode_Royale = 1, Carte_Casse = 1, Carte_Abysses = 2, Robots_0 = 2, Robots_2 = 1 })
-assert(gros() == "VOTE ENVOYÉ" and appuyer("Lancer") == nil and ecrit(cadre, "Fin du vote dans 14 s · 3 votes"), gros())
-assert(cadre:WaitForChild("Duel").Voix.Visible and cadre:WaitForChild("Duel").Voix:FindFirstChildWhichIsA("TextLabel").Text == "2" and not cadre:WaitForChild("Survie").Voix.Visible, "voix mal comptées")
-photo("Le vote", guiMenu, guiVote)
-appuyer("Royale")
-assert(gros() == "CHANGER MON VOTE", gros())
-ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
--- L'annonce du haut ouvre le menu.
-assert(annonce.Visible and annonce.Titre.Text == "VOTE : 14 s" and annonce.Agir.Texte.Text == "CHANGER", annonce.Titre.Text)
-joueur:SetAttribute("Vote", nil)
-task.wait(0.3)
-assert(annonce.Agir.Texte.Text == "VOTER")
-photo("Annonce du vote", guiMenu, guiVote)
-ecran.tirer(annonce.Agir, "Activated")
-assert(cadre.Visible, "l'annonce n'ouvre pas le menu")
--- La partie choisie se joue ailleurs : on la rejoint quand on veut, d'ici ou de l'annonce.
-ecrire({ Mode = "Royale", Etat = "Attente", Fin = HEURE + 9, Meneur = 7 })
+voter({ Etat = "Mode", Votants = 3, Fin = HEURE + 9, Mode_Duel = 1, Mode_Royale = 2, Robots_0 = 3 })
+assert(barre.Duel.Voix.Visible and barre.Duel.Voix:FindFirstChildWhichIsA("TextLabel").Text == "1" and barre.Duel.Choisi.Visible and not barre.Survie.Voix.Visible and not barre.Royale.Choisi.Visible, "voix mal comptées")
+photo("Vote du mode, trois votes", guiMenu, guiVote)
+-- L'arène ensuite : seulement celles du cycle.
+joueur:SetAttribute("VoteMode", nil)
+local proposees = {}
+for i = 1, math.min(6, #arenes) do
+	proposees[i] = arenes[i]
+end
+voter({ Etat = "Carte", Votants = 0, Fin = HEURE + 12, Mode = "Royale", Arenes = table.concat(proposees, ",") })
+assert(barre.Titre.Text == "BATTLE ROYALE : L'ARÈNE" and #cartons() == #proposees, `{barre.Titre.Text}, {#cartons()} arènes`)
+dansLeCadre(barre)
+separes(barre)
+for _, b in cartons() do
+	e = cliquer(b)
+	assert(e[3] == "Carte" and e[4] == b.Name and table.find(proposees, b.Name), serde.encode("json", e))
+	ecran.tirer(b, "MouseEnter")
+	assert(barre.Dire.Text == Liste.Cartes[b.Name].Texte)
+	ecran.tirer(b, "MouseLeave")
+end
+photo("Vote de l'arène", guiMenu, guiVote)
+-- On la replie : une pastille ; elle le reste au cycle suivant, puis on la déplie.
+cliquer(barre:WaitForChild("Plier"))
+assert(montre() == "Pastille", montre())
+voter({ Etat = "Mode", Votants = 0, Fin = HEURE + 14 })
+assert(montre() == "Pastille" and pastille.Texte.Text == "Vote : le mode · 14 s", pastille.Texte.Text)
+photo("Repliée", guiMenu, guiVote)
+cliquer(pastille:WaitForChild("Agir"))
+assert(montre() == "Barre", montre())
+-- La partie se joue ailleurs : on la rejoint d'un clic, sans avoir voté.
+ecrire({ Mode = "Equipes", Etat = "Attente", Fin = HEURE + 9, Meneur = 7 })
+voter({ Etat = "Partie", Votants = 0, Mode = "Equipes", Carte = "Arene", Robots = 0 })
+assert(montre() == "Fiche" and fichePartie.Titre.Text == PartieVue.majuscules(Modes.ParCle.Equipes.Nom) and ecrit(fichePartie, "dans 9 s"), fichePartie.Sous.Text)
+dansLeCadre(fichePartie)
+separes(fichePartie)
+ecrire({ Mode = "Equipes", Etat = "Jeu", Meneur = 7 })
+task.wait(0.25)
+assert(fichePartie.Rejoindre.Texte.Text == "REJOINDRE" and ecrit(fichePartie, "Tu joues dès que tu arrives"), fichePartie.Regle.Text)
+photo("Rejoindre la partie", guiMenu, guiVote)
+e = cliquer(fichePartie.Rejoindre)
+assert(e[1] == "Vote" and e[2] == "Rejoindre")
+-- Sauf un battle royale lancé : on regarde.
+ecrire({ Mode = "Royale", Etat = "Jeu", Meneur = 7 })
 voter({ Etat = "Partie", Votants = 0, Mode = "Royale", Carte = "Arene", Robots = 0 })
-assert(gros() == "REJOINDRE : BATTLE ROYALE" and ecrit(cadre, "dans 9 s"), gros())
-photo("Rejoindre", guiMenu, guiVote)
-local e = appuyer("Lancer")
-assert(e[1] == "Vote" and e[2] == "Rejoindre" and not cadre.Visible)
-ecrire({ Mode = "Royale", Etat = "Jeu", Fin = HEURE, Meneur = 7 })
-task.wait(0.3)
-assert(annonce.Visible and annonce.Titre.Text == "BATTLE ROYALE" and annonce.Sous.Text:find("en cours"), annonce.Sous.Text)
-photo("Annonce d'une partie", guiMenu, guiVote)
-table.clear(ecran.envois)
-ecran.tirer(annonce.Agir, "Activated")
-assert(ecran.envois[1][2] == "Rejoindre")
+assert(fichePartie.Rejoindre.Texte.Text == "REGARDER" and ecrit(fichePartie, "Une seule vie"), fichePartie.Regle.Text)
+photo("Battle royale lancé", guiMenu, guiVote)
+ecrire({ Mode = "Survie", Etat = "Jeu", Meneur = 7 })
+voter({ Etat = "Partie", Votants = 0, Mode = "Survie", Carte = "Arene", Robots = 0 })
+assert(fichePartie.Rejoindre.Texte.Text == "REJOINDRE" and ecrit(fichePartie, "prochaine vague"), fichePartie.Regle.Text)
+-- Petit écran : deux rangées, dans l'écran ; une fois qu'on a voté, elle se replie.
+local grandEcran = ecran.taille
+do
+	ecran.taille = roblox.Vector2.new(844, 354)
+	voter({ Etat = "Mode", Votants = 2, Mode_Roi = 2, Fin = HEURE + 14 })
+	ecran.tirer(guiVote, "@AbsoluteSize")
+	local k = barre:FindFirstChildWhichIsA("UIScale").Scale
+	assert(montre() == "Barre" and barre.Size.X.Offset * k <= 844 - 24 and barre.Size.Y.Offset * k <= 354 * 0.43, `{barre.Size.X.Offset * k} x {barre.Size.Y.Offset * k}`)
+	dansLeCadre(barre)
+	separes(barre)
+	photo("Vote du mode, petit écran", guiMenu, guiVote)
+	vues[#vues].Taille = { 844, 354 }
+	voter({ Etat = "Carte", Votants = 0, Fin = HEURE + 12, Mode = "Royale", Arenes = table.concat(proposees, ",") })
+	dansLeCadre(barre)
+	separes(barre)
+	photo("Vote de l'arène, petit écran", guiMenu, guiVote)
+	vues[#vues].Taille = { 844, 354 }
+	cliquer(cartons()[1])
+	joueur:SetAttribute("VoteCarte", cartons()[1].Name)
+	task.wait(0.25)
+	assert(montre() == "Pastille" and pastille.Texte.Text:find("^Voté : "), pastille.Texte.Text)
+	joueur:SetAttribute("VoteCarte", nil)
+	ecran.taille = grandEcran
+	ecran.tirer(guiVote, "@AbsoluteSize")
+end
+
+-- ---- Le menu du combat libre : chaque arène, chaque force de robots
+local FORCES = { "Sans", "Facile", "Normal", "Difficile", "Extrême" }
+voter({ Etat = "Mode", Votants = 0, Fin = HEURE + 14 })
+assert(montre() == "Barre")
+ecran.tirer(barre:WaitForChild("Libre"), "Activated")
+assert(cadre.Visible and montre() == "", "la barre n'ouvre pas le combat libre")
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+assert(montre() == "Barre", "la barre ne revient pas")
+for i, nom in arenes do
+	ouvert()
+	appuyer(FORCES[(i - 1) % 5 + 1])
+	appuyer(nom)
+	dansLeCadre(cadre)
+	separes(cadre)
+	assert(ecrit(cadre, Liste.Cartes[nom].Texte), `{nom} : sa particularité n'est pas écrite`)
+	assert(gros() == `ENTRER : {Liste.Cartes[nom].Titre}`, gros())
+	if i == 4 then
+		photo("Combat libre", guiMenu, guiVote)
+	end
+	e = appuyer("Lancer")
+	assert(e and e[1] == "Vote" and e[2] == "Libre" and e[3] == nom and not cadre.Visible, serde.encode("json", e))
+end
+for i = 1, 5 do -- cinq forces au moins, même avec moins d'arènes
+	ouvert()
+	appuyer(FORCES[i])
+	assert(cadre:WaitForChild(FORCES[i]).Choisi.Visible)
+end
+ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
 
 -- ---- Dans une arène, seul
 presents[2], presents[3] = nil, nil
 ecrire({})
-voter({ Etat = "Vote", Votants = 0 })
+voter({ Etat = "Mode", Votants = 0, Fin = HEURE + 14 })
 aller("Arene")
+-- On pilote : le vote n'est qu'une pastille, au-dessus des jauges. Le déplier rend la souris ; voter la garde, un clic à côté la reprend.
+pilote = true
+task.wait(0.25)
+assert(montre() == "Pastille" and pastille.Position.Y.Offset < -90 and not libre, montre())
+photo("Dans une arène, repliée", guiMenu, guiVote)
+assert(Barre.basculer() and montre() == "Barre" and libre, "le vote ne se déplie pas dans une arène")
+assert(cliquer(cartons()[3])[2] == "Voter" and libre)
+ecran.tirer(entrees, "InputBegan", { KeyCode = Enum.KeyCode.Unknown, UserInputType = Enum.UserInputType.MouseButton1 }, false)
+assert(montre() == "Pastille" and not libre, "un clic à côté ne rend pas la main au robot")
+pilote = false
 ouvert()
 assert(not cadre:WaitForChild("Retirer").Visible)
-appuyer("Libre")
+appuyer("Arene")
 appuyer("Sans")
 assert(gros() == "CHOISIS UN ROBOT IA" and appuyer("Lancer") == nil, gros())
 appuyer("Extrême")
 assert(gros() == "INVOQUER UN ROBOT : EXTRÊME", gros())
 e = appuyer("Lancer")
-assert(e[1] == "Invoquer" and e[2] == 4)
+assert(e[1] == "Invoquer" and e[2] == 4, serde.encode("json", e))
 invoquer:SetAttribute("Niveau_Arene", 4)
 ouvert()
 separes(cadre)
@@ -302,12 +414,14 @@ dansLeCadre(cadre)
 photo("Dans une arène, un robot IA invoqué", guiMenu, guiVote)
 assert(appuyer("Retirer")[2] == 0)
 invoquer:SetAttribute("Niveau_Arene", 0)
+-- La partie du vote est ailleurs : ce menu y mène aussi.
+voter({ Etat = "Partie", Votants = 0, Mode = "Survie", Carte = "Casse", Robots = 0 })
 ouvert()
-appuyer("Survie")
-appuyer("Sans")
-assert(not ecrit(cadre, "Tu es seul ici"), "la survie se joue seul")
-assert(appuyer("Lancer")[3] == "Survie")
+appuyer("Casse")
+assert(gros() == `REJOINDRE LA PARTIE : {Liste.Cartes.Casse.Titre}`, gros())
+appuyer("Arene")
 ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+voter({ Etat = "Mode", Votants = 0, Fin = HEURE + 14 })
 
 -- ---- Une partie : ce que dit l'écran, et le bouton du menu à chaque moment
 local BASE = { Mode = "Duel", Meneur = moi, Manche = 1, Score1 = 1, Score2 = 0, Titre1 = "Léa", Titre2 = "Vérin", Vivants = 2, Total = 2, Depuis = HEURE - 42, [`Camp_{moi}`] = 1, [`Points_{moi}`] = 1 }
@@ -323,6 +437,8 @@ local function texte(nom: string): string
 	return if not t.Visible then "" elseif t:IsA("GuiButton") then t.Texte.Text else t.Text
 end
 partie({ Etat = "Attente", Fin = HEURE + 8, Manche = 0 })
+task.wait(0.25)
+assert(montre() == "" and not Barre.basculer(), "le vote se montre pendant notre partie")
 photo("On attend les autres", guiPartie, guiVote, guiMenu)
 ouvert()
 assert(appuyer("Lancer")[2] == "Commencer")
@@ -343,32 +459,32 @@ photo("Compte à rebours", guiPartie, guiMenu)
 partie({ Etat = "Jeu", Depuis = HEURE - 0.2 })
 assert(texte("Grand") == "COMBAT !")
 partie({ Etat = "Jeu" })
-assert(texte("Grand") == "" and texte("Petit") == "" and texte("Voter") == "")
+assert(texte("Grand") == "" and texte("Petit") == "")
 photo("Duel", guiPartie, guiMenu)
 ouvert()
 assert(appuyer("Lancer")[2] == "Arreter")
 partie({ Etat = "Pause", Gagnant = "2", Fin = HEURE + 3 })
 assert(texte("Grand") == "MANCHE PERDUE")
 partie({ Etat = "Fin", Gagnant = "1", Score1 = 2, GagnantTitre = "Léa", [`Rang_{moi}`] = 1 })
-assert(texte("Grand") == "VICTOIRE" and texte("Voter") ~= "")
+assert(texte("Grand") == "VICTOIRE")
 photo("Victoire", guiPartie, guiMenu)
 assert(table.concat(bruits, " ") == "Compte Compte Compte Depart Victoire", table.concat(bruits, " "))
--- Le vote suivant est lancé : le bouton ouvre le menu ; sinon il s'ouvre tout seul après le résultat, une seule fois.
-ecran.tirer(guiPartie:WaitForChild("Voter"), "Activated")
-assert(cadre.Visible, "on ne peut pas voter après une partie")
-ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+-- Le vote suivant est lancé : la barre se déplie après le résultat, une seule fois.
 partie({ Etat = "Jeu" })
-voter({ Etat = "Vote", Votants = 0, Fin = HEURE + 25 })
+voter({ Etat = "Mode", Votants = 0, Fin = HEURE + 14 })
 partie({ Etat = "Fin", Gagnant = "1", Score1 = 2, GagnantTitre = "Léa", [`Rang_{moi}`] = 1 })
-task.wait(4)
-assert(not cadre.Visible, "le menu cache le résultat")
-task.wait(1.6)
-assert(cadre.Visible and not annonce.Visible, "le vote suivant ne s'affiche pas")
+task.wait(2.3)
+assert(montre() == "Pastille", "la barre cache le résultat")
+task.wait(1.4)
+assert(montre() == "Barre" and libre and not cadre.Visible, "le vote suivant ne s'affiche pas")
 photo("Vote après une partie", guiPartie, guiVote, guiMenu)
-ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
-task.wait(0.6)
-assert(not cadre.Visible, "le menu se rouvre tout seul")
-voter({ Etat = "Vote", Votants = 0 })
+Barre.basculer()
+task.wait(0.5)
+assert(montre() == "Pastille" and not libre, "la barre se rouvre toute seule")
+Barre.basculer()
+partie({ Etat = "Compte", Fin = HEURE + 3 })
+task.wait(0.25)
+assert(montre() == "" and not libre, "la partie commence, le vote garde la souris")
 partie({ Etat = "Fin", Gagnant = "2", GagnantTitre = "Vérin", [`Camp_{moi}`] = "rien" })
 assert(texte("Grand") == "VÉRIN GAGNE", texte("Grand"))
 partie({ Mode = "Equipes", Etat = "Jeu", Score1 = 4, Score2 = 7, [`Camp_{moi}`] = 2 })
@@ -380,7 +496,6 @@ photo("Battle royale", guiPartie, guiMenu)
 partie({ Mode = "Royale", Etat = "Fin", Gagnant = "IA_Arene_8", GagnantTitre = "Étincelle", Vivants = 1, Total = 8, [`Camp_{moi}`] = 0, [`Rang_{moi}`] = 3 })
 assert(texte("Grand") == "3e SUR 8" and texte("Petit") == "Étincelle gagne la partie")
 photo("Battle royale, perdu", guiPartie, guiMenu)
-local grandEcran = ecran.taille
 -- Téléphone : un résultat ne s'écrit pas sur les scores.
 ecran.taille = roblox.Vector2.new(667, 339)
 ecran.tirer(guiPartie, "@AbsoluteSize")
@@ -473,7 +588,7 @@ if process.args[1] then
 	fs.writeFile(process.args[1], serde.encode("json", vues))
 end
 
--- Le portail du milieu, dans le hangar, ouvre ce menu quand on le traverse ; il faut en ressortir pour qu'il s'ouvre encore.
+-- Le portail du milieu, dans le hangar, fait rejoindre la partie quand on le traverse ; il faut en ressortir pour qu'il serve encore.
 table.clear(presents)
 table.insert(presents, joueur)
 aller(Liste.Accueil)
@@ -486,21 +601,36 @@ local function marcher(z: number)
 	corps.Position = ((porte.Cadre + hangar.Centre) * roblox.CFrame.new(0, 3, z)).Position
 	task.wait(0.25)
 end
+local function demandes(): number
+	local n = 0
+	for _, x in ecran.envois do
+		n += if x[1] == "Vote" and x[2] == "Rejoindre" then 1 else 0
+	end
+	table.clear(ecran.envois)
+	return n
+end
+voter({ Etat = "Partie", Votants = 0, Mode = "Duel", Carte = "Arene", Robots = 0 })
 marcher(30)
-assert(not cadre.Visible, "le menu s'ouvre loin du portail")
+assert(demandes() == 0, "le portail agit de loin")
 marcher(1)
-assert(cadre.Visible, "traverser le portail n'ouvre pas le menu")
-ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+assert(demandes() == 1, "traverser le portail ne fait pas rejoindre la partie")
 marcher(0.5)
 marcher(-0.5)
-assert(not cadre.Visible, "le menu fermé se rouvre tout seul")
+assert(demandes() == 0, "le portail agit deux fois")
 marcher(8)
 marcher(-8)
-assert(cadre.Visible, "un dash à travers le portail n'ouvre pas le menu")
-ecran.tirer(cadre:WaitForChild("Fermer"), "Activated")
+assert(demandes() == 1, "un dash à travers le portail ne fait rien")
+-- Sans partie, il déplie le vote.
+voter({ Etat = "Mode", Votants = 0, Fin = HEURE + 14 })
+cliquer(barre.Plier)
+marcher(12)
+assert(montre() == "Pastille")
+marcher(0)
+assert(montre() == "Barre" and demandes() == 0, "le portail ne montre pas le vote")
 aller("Arene")
+voter({ Etat = "Partie", Votants = 0, Mode = "Duel", Carte = "Casse", Robots = 0 })
 marcher(12)
 marcher(0)
-assert(not cadre.Visible, "le portail agit depuis une arène")
+assert(demandes() == 0, "le portail agit depuis une arène")
 print("modes : OK")
 process.exit(0) -- le menu guette le portail sans fin

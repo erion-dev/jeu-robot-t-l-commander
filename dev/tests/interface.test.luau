@@ -143,6 +143,13 @@ end }, { __index = function()
 	return rien
 end })
 ecran.charger(C .. "ReglagesController.luau").demarrer()
+local scrutin = ecran.creer("Folder", { Name = "Scrutin" })
+ecran.communs.Scrutin = scrutin
+for cle, x in { Etat = "Mode", Votants = 2, Mode_Duel = 2, Fin = os.clock() + 1e4 } :: any do
+	scrutin:SetAttribute(cle, x)
+end
+local Vote = ecran.charger(C .. "VoteController.luau")
+Vote.demarrer()
 ecran.charger(C .. "MenuController.luau").demarrer()
 ecran.charger(C .. "AideController.luau").demarrer()
 ecran.charger(C .. "SortieController.luau").demarrer()
@@ -162,6 +169,9 @@ local function photo(nom: string, taille: { number })
 	table.insert(vues, { Nom = nom, Bas = 0, Taille = taille, Arbre = arbre })
 end
 local function image()
+	local vue = camera.ViewportSize
+	ecran.taille = roblox.Vector2.new(vue.X, vue.Y - (if tactile then 36 else 0))
+	ecran.tirer(dossier:WaitForChild("Vote"), "@AbsoluteSize") -- le vote connaît la taille de l'écran
 	ecran.taille = roblox.Vector2.new(460, 40) -- largeur de la rangée de conseils
 	for _ = 1, 3 do
 		images.Combat(1 / 60)
@@ -206,7 +216,11 @@ local function verifier(taille: { number }): number
 	if jauges.Visible and conseils.Visible then
 		local _, haut = place(jauges, taille)
 		local _, _, _, bas = place(conseils, taille)
-		assert(bas <= haut and bas > haut - 14, `les conseils (bas : {bas}) et les jauges (haut : {haut})`)
+		local vote = dossier:WaitForChild("Vote")
+		for _, nom in { "Pastille", "Barre", "Fiche" } do
+			haut = if vote:WaitForChild(nom).Visible then select(2, place(vote:WaitForChild(nom), taille)) else haut
+		end
+		assert(bas <= haut and bas > haut - 14, `les conseils (bas : {bas}) et ce qui est en dessous (haut : {haut})`)
 	end
 	return #poses
 end
@@ -219,7 +233,8 @@ arene = false
 joueur:SetAttribute("Carte", "Hangar")
 Preferences.changer()
 image()
-assert(verifier(PC) == 2, "dans le hangar : jouer et paramètres")
+assert(dossier:WaitForChild("Vote"):WaitForChild("Barre").Visible, "le vote ne se montre pas au hangar")
+assert(verifier(PC) == 3, "dans le hangar : combat libre, paramètres et vote")
 assert(not gui:WaitForChild("Etat").Visible)
 photo("À pied, dans le hangar", PC)
 
@@ -251,7 +266,27 @@ assert(pourcents(mien):find("Tête 100 %%") and pourcents(mien):find("Corps 100 
 assert(select(2, pourcents(mien):gsub("100 %%", "")) == 11, "huit pattes, la tête, le corps et le bouclier")
 assert(pourcents(sien):find("Étincelle") and pourcents(sien):find("—") and pourcents(sien):find("45 %%") and pourcents(sien):find("80 %%"), pourcents(sien))
 verifier(PC)
+assert(dossier:WaitForChild("Vote"):WaitForChild("Pastille").Visible, "le vote ne se montre pas dans l'arène")
 photo("En combat, tout va bien", PC)
+-- On déplie le vote sans quitter le robot : rien ne se recouvre, même dans une petite fenêtre.
+for nom, taille in { ["sur PC"] = PC, ["dans une petite fenêtre"] = { 1024, 700 } } do
+	camera.ViewportSize = roblox.Vector2.new(taille[1], taille[2])
+	image()
+	assert(Vote.basculer())
+	image()
+	assert(dossier:WaitForChild("Vote"):WaitForChild("Barre").Visible)
+	for _, g in { "MonRobot", "Adversaire" } do
+		local _, _, x2 = place(gui:WaitForChild(g), taille)
+		local x, _, fin = place(dossier.Vote.Barre, taille)
+		local debut = place(gui:WaitForChild(g), taille)
+		assert(x2 <= x or debut >= fin, `{nom} : le vote recouvre {g}`)
+	end
+	photo(`Voter en combat, {nom}`, taille)
+	verifier(taille)
+	Vote.basculer()
+end
+camera.ViewportSize = roblox.Vector2.new(PC[1], PC[2])
+image()
 
 -- Abîmé, avec un marteau, une grenade, une série, bouclier brisé.
 for cle, v in { Tete = 14, Corps = 60, PattesPourcent = "0,55,100,25,80,100,0,100", Pattes = "09999909", Equilibre = 30, Eliminations = 4, Grenades = 1, Bouclier = 10, BouclierCasse = true } :: any do
@@ -315,6 +350,14 @@ for nom, taille in { Petit = { 667, 339 }, Tablette = { 1024, 732 }, Moyen = TEL
 		assert(not b:IsA("ImageButton") or b.Size.X.Offset >= 44, `{nom} : bouton {b.Name} trop petit`)
 	end
 	photo(`Au doigt : {nom}`, taille)
+	-- On déplie le vote : il prend la main, les boutons du robot s'effacent.
+	assert(Vote.basculer())
+	image()
+	assert(dossier:WaitForChild("Vote"):WaitForChild("Barre").Visible, `{nom} : pas de vote`)
+	photo(`Voter au doigt : {nom}`, taille)
+	verifier(taille)
+	Vote.basculer()
+	image()
 end
 local boutons = 0
 for _, b in gui:GetChildren() do

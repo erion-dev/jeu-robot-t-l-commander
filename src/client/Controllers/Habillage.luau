@@ -401,6 +401,18 @@ function Habillage.jauges(ecran: Vector2, tactile: boolean, reglage: number): (n
 	return k, (if tactile then 6 else 10) + Habillage.Jauges.Y * k
 end
 
+-- Hauteur que le vote prend en bas de l'écran (VoteController) : les conseils (AideController) restent au-dessus.
+Habillage.Reserve = 0
+Habillage.Vote = false -- on vote sans quitter son robot : ses jauges, ses boutons tactiles et les conseils laissent la place
+
+-- À pied, au doigt : dash et course (MarcheController), à gauche du bouton de saut de Roblox, qui grandit sur tablette. Rend leur côté, puis la
+-- place du dash depuis le coin en bas à droite.
+function Habillage.marche(ecran: Vector2, reglage: number): (number, Vector2)
+	local petit = math.min(ecran.X, ecran.Y) <= 500
+	local cote = (if petit then 62 else 92) * reglage / 100
+	return cote, if petit then Vector2.new(108 + cote / 2, 52) else Vector2.new(186 + cote / 2, 140)
+end
+
 -- Échelle des scores du haut, et où commence ce qui vient dessous.
 function Habillage.scores(ecran: Vector2): (number, number)
 	local k = math.clamp(math.min(ecran.X / 900, ecran.Y / 536), 0.68, 1.3)

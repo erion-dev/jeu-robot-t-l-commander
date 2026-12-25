@@ -1,19 +1,21 @@
 --!strict
--- Le vote du serveur : tout le monde choisit le mode, l'arène et les robots IA de la prochaine partie. Règles pures, communes au serveur
--- (VoteService, qui compte) et au menu.
--- Un cycle : le premier vote lance le compte à rebours ; à la fin, ou dès que tout le monde a voté, la partie se prépare dans l'arène gagnante.
--- La rejoint qui veut, quand il veut. Son résultat à l'écran, le vote suivant est déjà lancé. Si personne ne vote, on attend.
+-- Le vote du serveur, par cycle : d'abord le mode, puis l'arène parmi quelques-unes tirées au sort, puis la partie, puis on recommence. Règles
+-- pures, communes au serveur (VoteService, qui compte) et à la barre du bas de l'écran (VoteController).
+-- Le cycle tourne tout seul. Personne n'a voté pour un mode : il repart sans rien lancer. Tout le monde a voté : l'étape se ferme aussitôt.
+-- Chacun dit aussi s'il veut des robots IA ; ce choix lui reste d'un cycle à l'autre.
 
 local Difficultes = require(script.Parent.Robots.Difficultes)
 local Liste = require(script.Parent.Cartes.Liste)
 local Modes = require(script.Parent.Modes)
 
-export type Voix = { Mode: string, Carte: string, Robots: number } -- `Robots` : 0 sans, sinon leur niveau
+export type Quoi = "Mode" | "Carte" | "Robots"
+export type Voix = { Mode: string?, Carte: string?, Robots: number } -- `Robots` : 0 sans, sinon leur niveau
+export type Resultat = { Mode: string, Carte: string, Robots: number }
 
 local Vote = {
-	Duree = 20, -- secondes, à partir du premier vote
-	Suite = 25, -- à la fin d'une partie, sans attendre un vote
-	Presse = 3, -- tout le monde a voté
+	Duree = { Mode = 16, Carte = 13 }, -- secondes de chaque étape
+	Presse = 1.6, -- tout le monde a voté
+	Propose = 6, -- arènes au choix dans un cycle
 	Modes = {} :: { string },
 	Cartes = {} :: { string },
 	Robots = { 0 } :: { number }, -- sans robots d'abord : ils ne viennent que si on les choisit
@@ -32,16 +34,36 @@ for i in Difficultes do
 	table.insert(Vote.Robots, i)
 end
 
--- Ce qu'envoie un joueur ; nil : ce n'est pas un vote.
-function Vote.valider(mode: any, carte: any, robots: any): Voix?
-	if table.find(Vote.Modes, mode) and table.find(Vote.Cartes, carte) and table.find(Vote.Robots, robots) then
-		return { Mode = mode, Carte = carte, Robots = robots }
+-- Ce choix est-il permis à cette étape ? `proposees` : les arènes de ce cycle. Les robots se choisissent à tout moment du vote.
+function Vote.permis(etape: string, quoi: any, choix: any, proposees: { string }): boolean
+	if quoi == "Robots" then
+		return table.find(Vote.Robots, choix) ~= nil
+	elseif quoi ~= etape then
+		return false
 	end
-	return nil
+	return table.find(if quoi == "Mode" then Vote.Modes else proposees, choix) ~= nil
 end
 
-function Vote.ecrire(v: Voix): string
-	return `{v.Mode}/{v.Carte}/{v.Robots}`
+-- Les arènes du cycle, tirées d'un paquet : on les voit toutes avant d'en revoir une. `paquet` : ce qui reste du précédent, modifié ici.
+-- `tirer(n)` : un nombre au hasard de 1 à n.
+function Vote.proposer(paquet: { string }, tirer: (number) -> number): { string }
+	local choix: { string } = {}
+	local voulu = math.min(Vote.Propose, #Vote.Cartes)
+	while #choix < voulu do
+		if #paquet == 0 then
+			for _, nom in Vote.Cartes do
+				if not table.find(choix, nom) then
+					table.insert(paquet, nom)
+				end
+			end
+		end
+		table.insert(choix, table.remove(paquet, tirer(#paquet)) :: string)
+	end
+	-- Toujours dans le même ordre à l'écran : on retrouve ses arènes.
+	table.sort(choix, function(a: string, b: string): boolean
+		return (table.find(Vote.Cartes, a) :: number) < (table.find(Vote.Cartes, b) :: number)
+	end)
+	return choix
 end
 
 -- Voix de chaque choix : Mode_Duel = 2, Carte_Arene = 1, Robots_0 = 3...
@@ -56,22 +78,19 @@ function Vote.compter(voix: { Voix }): { [string]: number }
 	return n
 end
 
--- Le choix qui a le plus de voix dans chaque liste ; à égalité, un de ceux-là au hasard.
-function Vote.depouiller(voix: { Voix }, tirer: (number) -> number): Voix
+-- Ce qui a le plus de voix ; à égalité, un de ceux-là au hasard ; nil si personne n'a rien dit.
+function Vote.gagnant(voix: { Voix }, quoi: Quoi, choix: { any }, tirer: (number) -> number): any?
 	local n = Vote.compter(voix)
-	local function gagnant(quoi: string, choix: { any }): any
-		local premiers, record = {}, 0
-		for _, x in choix do
-			local v = n[`{quoi}_{x}`] or 0
-			if v > record then
-				premiers, record = { x }, v
-			elseif v == record and v > 0 then
-				table.insert(premiers, x)
-			end
+	local premiers, record = {}, 0
+	for _, x in choix do
+		local v = n[`{quoi}_{x}`] or 0
+		if v > record then
+			premiers, record = { x }, v
+		elseif v == record and v > 0 then
+			table.insert(premiers, x)
 		end
-		return if #premiers > 0 then premiers[tirer(#premiers)] else choix[1]
 	end
-	return { Mode = gagnant("Mode", Vote.Modes), Carte = gagnant("Carte", Vote.Cartes), Robots = gagnant("Robots", Vote.Robots) }
+	return if #premiers > 0 then premiers[tirer(#premiers)] else nil
 end
 
 return Vote

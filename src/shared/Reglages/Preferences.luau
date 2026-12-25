@@ -71,7 +71,7 @@ Preferences.Actions = {
 	{ Cle = "Grenade", Texte = "Grenade", Clavier = "T", Manette = "DPadUp" },
 	{ Cle = "Remettre", Texte = "Remettre une patte, piloter une carcasse", Clavier = "G", Manette = "DPadDown" },
 	{ Cle = "Emote", Texte = "Émotes", Clavier = "V", Manette = "ButtonY" },
-	{ Cle = "Invoquer", Texte = "Menu des modes de jeu", Clavier = "B", Manette = "DPadLeft" },
+	{ Cle = "Invoquer", Texte = "Vote et combat libre", Clavier = "B", Manette = "DPadLeft" },
 	{ Cle = "Hangar", Texte = "Retour au hangar", Clavier = "L", Manette = "" },
 	{ Cle = "Cacher", Texte = "Montrer ou cacher les touches", Clavier = "H", Manette = "ButtonL3" },
 	{ Cle = "Reglages", Texte = "Paramètres", Clavier = "P", Manette = "" },

@@ -209,7 +209,8 @@ local function rafraichir()
 	local ecran = if camera then camera.ViewportSize else Vector2.new(1280, 720)
 	local k, milieu = Habillage.doigt(ecran, PreferencesController.valeurs().BoutonsTactiles)
 	taille.Scale = if tactile then 0.85 else Habillage.grand(ecran)
-	panneau.Position = if tactile then UDim2.new(0, milieu, 1, -6) else UDim2.new(0.5, 0, 1, -10)
+	local bas = Habillage.Reserve + (if tactile then 6 else 10) -- au-dessus du vote
+	panneau.Position = if tactile then UDim2.new(0, milieu, 1, -bas) else UDim2.new(0.5, 0, 1, -bas)
 	for _, b in { bouton, boutonMonter } do
 		b.Objet.Size = UDim2.fromOffset(110 * k, 110 * k)
 		b.Objet.Position = UDim2.new(1, -90 * k, 1, -170 * k)

@@ -104,7 +104,7 @@ function AideController.montrer(piloter: boolean, textes: { [string]: string }, 
 	end
 	panneau.Visible = piloter and montre == true
 	boutonAide.Objet.Visible = piloter and tactile
-	rangee.Visible = #conseils > 0
+	rangee.Visible = #conseils > 0 and not Habillage.Vote
 
 	local camera = workspace.CurrentCamera
 	local ecran = if camera then camera.ViewportSize else Vector2.new(1280, 720)
@@ -118,6 +118,7 @@ function AideController.montrer(piloter: boolean, textes: { [string]: string }, 
 	local boutons = PreferencesController.valeurs().BoutonsTactiles
 	local _, milieu, place = Habillage.doigt(ecran, boutons)
 	local _, jauges = Habillage.jauges(ecran, tactile, boutons)
+	jauges = math.max(if piloter then jauges else 0, Habillage.Reserve)
 	local large = rangee.AbsoluteSize.X / tailleRangee.Scale
 	tailleRangee.Scale = math.clamp((if tactile then place + 22 else ecran.X - 500 * grand) / math.max(large, 1), 0.5, if tactile then 0.8 else grand)
 	rangee.Position = if tactile then UDim2.new(0, milieu, 1, -6 - jauges) else UDim2.new(0.5, 0, 1, -8 - jauges)

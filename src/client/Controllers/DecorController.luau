@@ -54,6 +54,7 @@ type Prete = {
 	Animes: { Anime },
 	Ondes: { { Part: BasePart, Cadre: CFrame, Haut: number, Phase: number } },
 	Panneaux: { Panneau },
+	Jouer: TextLabel?, -- le panneau du portail du milieu
 	Coulees: { { Texture: Texture, Vitesse: number, Travers: number? } }, -- motifs du métal en fusion ou de l'eau, qui défilent
 	Rais: { { Rayon: Beam, Phase: number } }, -- lumière qui descend de la surface
 	Aurore: { { Rayon: Beam, Phase: number, Force: number } }, -- les voiles du ciel polaire
@@ -569,7 +570,7 @@ local function ouvrir(porte: Plan.Porte, centre: Vector3, prete: Prete)
 	ecran.Parent = panneau
 	Habillage.filet(ecran, UDim2.fromScale(0.06, 0.62), UDim2.new(0.88, 0, 0, 3), true, couleur)
 	if not but then
-		ecrire(ecran, "MODES DE JEU", UDim2.fromScale(0.04, 0.08), UDim2.fromScale(0.92, 0.5), couleur)
+		prete.Jouer = ecrire(ecran, "MODES DE JEU", UDim2.fromScale(0.04, 0.08), UDim2.fromScale(0.92, 0.5), couleur)
 		for i, mode in Modes.Liste do
 			Habillage.icone(ecran, mode.Cle, UDim2.fromScale(0.5 + (i - (#Modes.Liste + 1) / 2) * 0.115, 0.77), 58, BLANC)
 		end
@@ -788,6 +789,12 @@ end
 local function compter()
 	if not actuelle then
 		return
+	end
+	if actuelle.Jouer then
+		-- Le portail du milieu mène à la partie en cours, s'il y en a une.
+		local scrutin = ReplicatedStorage:FindFirstChild("Scrutin")
+		local mode = if scrutin and scrutin:GetAttribute("Etat") == "Partie" then Modes.ParCle[(scrutin:GetAttribute("Mode") or "") :: string] else nil
+		actuelle.Jouer.Text = if mode then `REJOINDRE : {PartieVue.majuscules(mode.Nom)}` else "MODES DE JEU"
 	end
 	for _, p in actuelle.Panneaux do
 		local n = 0

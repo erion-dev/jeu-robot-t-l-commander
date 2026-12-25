@@ -45,7 +45,6 @@ local petit: TextLabel
 local gonfle: UIScale
 local bande: Frame -- derrière un résultat, d'un bord à l'autre de l'écran
 local lignes: { Frame } = {} -- ses deux traits
-local boutonVoter: Habillage.Bouton
 local boutonSuivant: Habillage.Bouton
 local repere: BillboardGui
 local but: Attachment -- où flotte le repère vers la zone
@@ -60,7 +59,6 @@ local dehors = false
 local suivi: Model? -- robot regardé quand on n'en a plus
 local suiveurs: { () -> () } = {} -- la caméra doit changer de robot
 local changements: { () -> () } = {} -- le mode ou l'état change
-local voter = function() end -- ouvre le menu
 local cache = false -- le menu est ouvert : pas de texte au milieu
 
 local function heure(): number
@@ -92,10 +90,6 @@ end
 function PartieController.cacher(oui: boolean)
 	cache = oui
 	prochaine = 0
-end
-
-function PartieController.surVoter(faire: () -> ())
-	voter = faire
 end
 
 -- Notre robot est hors de la zone du battle royale.
@@ -258,17 +252,6 @@ local function remplir(c: Case, x: PartieVue.Case?)
 	end
 end
 
-local function bouton(nom: string, y: UDim, taille: UDim2, couleur: Color3, icone: string, faire: () -> ()): Habillage.Bouton
-	local b = Habillage.bouton(gui, nom, " ", UDim2.new(UDim.new(0.5, 0), y), taille, couleur, icone)
-	b.Objet.AnchorPoint = Vector2.new(0.5, 0)
-	b.Objet.Visible = false
-	b.Objet.Selectable = false -- à la manette : une touche
-	b.Objet.Activated:Connect(function()
-		faire()
-	end)
-	return b
-end
-
 -- Où commence ce qui vient sous les scores ; plus bas quand la vie du géant s'y montre.
 local HAUT_BOSS = 32
 function PartieController.dessous(ecran: Vector2): number
@@ -306,8 +289,6 @@ function PartieController.dessiner(v: PartieVue.Vue?)
 	petit.Text = if v and v.Petit then v.Petit else ""
 	petit.Visible = petit.Text ~= "" and not cache
 	bande.Visible = v ~= nil and grand.Visible and (v.Etat == "Fin" or v.Etat == "Pause")
-	boutonVoter.Objet.Visible = v ~= nil and v.Voter and not cache
-	boutonVoter.Texte.Text = "Voter" .. PreferencesController.indice("Invoquer")
 	if not v then
 		return
 	end
@@ -442,10 +423,11 @@ function PartieController.interface(parent: Instance)
 	petit.TextYAlignment = Enum.TextYAlignment.Top
 	Habillage.cerner(grand, 3)
 	Habillage.cerner(petit, 2)
-	boutonVoter = bouton("Voter", UDim.new(0.36, 92), UDim2.fromOffset(210, 44), C.Accent, "Choisi", function()
-		voter()
-	end)
-	boutonSuivant = bouton("Suivant", UDim.new(0, 108), UDim2.fromOffset(380, 32), C.Sombre, "Camera", PartieController.suivant)
+	boutonSuivant = Habillage.bouton(gui, "Suivant", " ", UDim2.new(0.5, 0, 0, 108), UDim2.fromOffset(380, 32), C.Sombre, "Camera")
+	boutonSuivant.Objet.AnchorPoint = Vector2.new(0.5, 0)
+	boutonSuivant.Objet.Visible = false
+	boutonSuivant.Objet.Selectable = false -- à la manette : une touche
+	boutonSuivant.Objet.Activated:Connect(PartieController.suivant)
 	Habillage.grossir(boutonSuivant.Texte, 17, P.Gras)
 
 	repere = Instance.new("BillboardGui")
@@ -468,7 +450,7 @@ function PartieController.interface(parent: Instance)
 		-- Un résultat s'écrit au tiers de l'écran, jamais sur les scores.
 		local y = math.max(gui.AbsoluteSize.Y * 0.36, dessous + 64)
 		grand.Position, petit.Position = UDim2.new(0.5, 0, 0, y), UDim2.new(0.5, 0, 0, y + 34)
-		bande.Position, boutonVoter.Objet.Position = UDim2.new(0.5, 0, 0, y + 12), UDim2.new(0.5, 0, 0, y + 92)
+		bande.Position = UDim2.new(0.5, 0, 0, y + 12)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(ajuster)
 	placer = ajuster

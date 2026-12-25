@@ -219,15 +219,12 @@ local function interface()
 		bouge = os.clock()
 	end)
 	gui.Parent = joueur:WaitForChild("PlayerGui")
-	-- À gauche du bouton de saut de Roblox, qui grandit sur tablette.
 	local function placer()
-		local petit = math.min(gui.AbsoluteSize.X, gui.AbsoluteSize.Y) <= 500
-		local k = PreferencesController.valeurs().BoutonsTactiles / 100
-		local cote = (if petit then 62 else 92) * k
+		local cote, place = Habillage.marche(gui.AbsoluteSize, PreferencesController.valeurs().BoutonsTactiles)
 		bouton.Objet.Size, boutonCourse.Objet.Size = UDim2.fromOffset(cote, cote), UDim2.fromOffset(cote, cote)
 		Habillage.grossir(bouton.Texte, math.max(cote * 0.2, 13))
 		Habillage.grossir(boutonCourse.Texte, math.max(cote * 0.2, 13))
-		bouton.Objet.Position = if petit then UDim2.new(1, -108 - cote / 2, 1, -52) else UDim2.new(1, -186 - cote / 2, 1, -140)
+		bouton.Objet.Position = UDim2.new(1, -place.X, 1, -place.Y)
 		-- La course au-dessus du dash.
 		boutonCourse.Objet.Position = bouton.Objet.Position - UDim2.fromOffset(0, cote + 10)
 	end

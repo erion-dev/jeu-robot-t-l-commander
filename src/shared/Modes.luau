@@ -78,10 +78,25 @@ function Modes.opposes(mode: Mode, camps: { number }): boolean
 	return #camps >= 2
 end
 
--- Arrivé pendant la partie, joue-t-on tout de suite ? `temps` : secondes de jeu. Sinon on regarde (un duel fait entrer à la manche suivante, la
--- survie à la prochaine vague).
-function Modes.entre(mode: Mode, temps: number): boolean
-	return mode.Retour or (mode.Cle == "Royale" and temps < Modes.Etapes[1].Attente)
+-- Arrivé pendant la partie, joue-t-on tout de suite ? `commence` : le combat est lancé. On entre à tout moment quand on y a plusieurs vies ; le
+-- battle royale n'en donne qu'une : une fois lancé, on n'entre plus.
+function Modes.entre(mode: Mode, commence: boolean): boolean
+	return mode.Retour or (mode.Cle == "Royale" and not commence)
+end
+
+-- Ce qui attend quelqu'un qui arrive maintenant : il joue, il jouera à la prochaine manche ou vague, ou il regarde (partie complète, ou battle
+-- royale lancé). `joueurs` : ceux qui y sont déjà ; `niveau` : des robots IA, 0 sans.
+export type Arrivee = "Joue" | "Bientot" | "Regarde"
+function Modes.arrivee(mode: Mode, etat: string, joueurs: number, niveau: number): Arrivee
+	if etat == "Attente" then
+		return "Joue"
+	elseif etat == "Fin" or joueurs >= Modes.joueurs(mode) then
+		return "Regarde"
+	elseif Modes.entre(mode, etat ~= "Compte") then
+		return "Joue"
+	end
+	-- Un duel ne laisse entrer qu'à la place d'un robot IA.
+	return if mode.Cle == "Survie" or (mode.Cle == "Duel" and niveau > 0) then "Bientot" else "Regarde"
 end
 
 -- Robots de la partie pour ce nombre de joueurs, IA comprises (la survie a ses vagues en plus).

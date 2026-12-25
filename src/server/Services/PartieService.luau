@@ -724,8 +724,7 @@ local function arbitrer(joueur: Player, carcasse: boolean): RobotService.Ordre?
 		return {}
 	end
 	local x = placeDe(p, joueur)
-	local temps = if p.Etat == "Jeu" then os.clock() - p.Debut else 0
-	if not x and (p.Etat == "Jeu" or p.Etat == "Compte") and Modes.entre(p.Mode, temps) and (p.Mode.Retour or not p.Partis[joueur]) then
+	if not x and (p.Etat == "Jeu" or p.Etat == "Compte") and Modes.entre(p.Mode, p.Etat == "Jeu") and (p.Mode.Retour or not p.Partis[joueur]) then
 		x = rejoindre(p, joueur)
 		ecrire(p)
 	end

@@ -17,7 +17,6 @@ export type Vue = {
 	Grand: string?, -- au centre de l'écran
 	Petit: string?, -- dessous
 	Ton: Camp, -- couleur du grand texte
-	Voter: boolean, -- le vote suivant est ouvert
 	Boss: { Robot: string, Titre: string, Camp: Camp }?, -- le géant : sa vie se montre sous les scores (PartieController)
 }
 
@@ -39,10 +38,16 @@ local function rang(n: number): string
 	return if n == 1 then "1er" else `{n}e`
 end
 
--- Arrivé en cours de partie, il regarde, mais une place l'attend (voir `Modes.entre`).
-function PartieVue.attend(mode: Modes.Mode, fiche: { [string]: any }, id: number): boolean
+-- Ce qui attend quelqu'un qui arriverait maintenant dans cette partie.
+function PartieVue.arrivee(mode: Modes.Mode, fiche: { [string]: any }): Modes.Arrivee
 	local a: any = fiche
-	return mode.Cle == "Survie" or (mode.Cle == "Duel" and a[Modes.cle("Camp", id)] == nil and (a.Niveau or 0) > 0 and (a.Joueurs or 0) < 2)
+	return Modes.arrivee(mode, a.Etat or "Attente", a.Joueurs or 0, a.Niveau or 0)
+end
+
+-- Il regarde, mais une place l'attend : en survie, même détruit, on revient à la vague suivante.
+function PartieVue.attend(mode: Modes.Mode, fiche: { [string]: any }, id: number): boolean
+	local dedans = fiche[Modes.cle("Camp", id)] ~= nil
+	return if dedans then mode.Cle == "Survie" else PartieVue.arrivee(mode, fiche) == "Bientot"
 end
 
 -- `a` : attributs de la fiche. `id` : ce joueur. `t` : heure du serveur. nil : rien ne se joue.
@@ -56,7 +61,7 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 	local reste = (a.Fin or t) - t
 	local joue = a[Modes.cle("Camp", id)] ~= nil -- sinon il regarde
 	local moi = if a[Modes.cle("Camp", id)] == 2 then 2 else 1
-	local v: Vue = { Mode = mode, Etat = etat, Gauche = nil, Droite = nil, Milieu = majuscules(mode.Nom), Sous = "", Alerte = false, Grand = nil, Petit = nil, Ton = "Neutre", Voter = false, Boss = nil }
+	local v: Vue = { Mode = mode, Etat = etat, Gauche = nil, Droite = nil, Milieu = majuscules(mode.Nom), Sous = "", Alerte = false, Grand = nil, Petit = nil, Ton = "Neutre", Boss = nil }
 	local geant = cle == "Boss" and joue and moi == 2
 	if etat == "Attente" then
 		v.Sous = if a.Manque then "il manque un joueur" elseif reste > 0 then `commence dans {math.ceil(reste)} s` else "les robots entrent"
@@ -152,7 +157,6 @@ function PartieVue.lire(fiche: { [string]: any }, id: number, t: number): Vue?
 			v.Grand = if not gagne then "MANCHE NULLE" elseif not joue then `MANCHE POUR {majuscules(a[`Titre{gagne}`])}` elseif gagne == moi then "MANCHE GAGNÉE" else "MANCHE PERDUE"
 		end
 	elseif etat == "Fin" then
-		v.Voter = true
 		v.Sous = "terminé"
 		local gagne = a.Gagnant or ""
 		if cle == "Survie" then
